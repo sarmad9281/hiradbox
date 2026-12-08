@@ -1,0 +1,557 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { api, ApiError } from '../lib/api';
+import { useApi } from '../lib/useApi';
+import { useToast } from '../lib/toast-hooks';
+import { useAuth } from '../lib/auth-hooks';
+import type { AppSettings, BoardRate, CoverRate, Customer, Paginated } from '../../shared/types';
+import type { QuoteDetailResponse, QuotePreviewResponse } from '../../shared/api-types';
+import {
+  COVER_KIND_LABELS,
+  formatNumber,
+  formatToman,
+} from '../lib/format';
+import { emptyQuoteForm, formFromQuoteInput, toApiQuoteInput, type QuoteFormState } from '../lib/quote-defaults';
+import {
+  Alert,
+  CheckboxField,
+  ErrorState,
+  Loading,
+  NumberField,
+  PageHeader,
+  SelectField,
+  TextField,
+} from '../components/ui';
+import { QuoteSummaryPanel } from '../components/QuoteSummaryPanel';
+
+interface CustomerOption {
+  value: string;
+  label: string;
+}
+
+export default function QuoteFormPage() {
+  const { id } = useParams<{ id: string }>();
+  const isEdit = Boolean(id);
+  const navigate = useNavigate();
+  const toast = useToast();
+  const { user } = useAuth();
+
+  const [form, setForm] = useState<QuoteFormState>(() => emptyQuoteForm(null));
+  const [initialized, setInitialized] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [formError, setFormError] = useState<string | null>(null);
+  const [preview, setPreview] = useState<QuotePreviewResponse | null>(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [previewError, setPreviewError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [finalizing, setFinalizing] = useState(false);
+
+  const customersApi = useApi<Paginated<Customer>>('/customers?page=1&pageSize=100');
+  const boardApi = useApi<BoardRate[]>('/rates/board');
+  const coverApi = useApi<CoverRate[]>('/rates/cover');
+  const settingsApi = useApi<AppSettings>('/settings');
+  const quoteApi = useApi<QuoteDetailResponse>(isEdit && id ? `/quotes/${id}` : null);
+
+  // مقدار پایه فرم از داده‌های بارگذاری‌شده مشتق می‌شود (بدون setState داخل effect)
+  const baseForm = useMemo<QuoteFormState | null>(() => {
+    if (isEdit) {
+      if (!quoteApi.data || quoteApi.data.quote.status !== 'draft') return null;
+      return formFromQuoteInput(quoteApi.data.quote.input);
+    }
+    if (!settingsApi.data) return null;
+    return emptyQuoteForm(settingsApi.data);
+  }, [isEdit, quoteApi.data, settingsApi.data]);
+
+  useEffect(() => {
+    if (initialized || !baseForm) return;
+    const run = async () => {
+      setForm(baseForm);
+      setInitialized(true);
+    };
+    void run();
+  }, [initialized, baseForm]);
+
+  const notDraftMessage =
+    isEdit && quoteApi.data && initialized && quoteApi.data.quote.status !== 'draft'
+      ? 'فقط پیش‌نویس‌ها قابل ویرایش هستند. برای اصلاح سفارش نهایی از «کپی» استفاده کنید.'
+      : null;
+
+  const boardRates = useMemo(() => boardApi.data ?? [], [boardApi.data]);
+  const coverRates = useMemo(() => coverApi.data ?? [], [coverApi.data]);
+
+  // انتخاب خودکار اولین نرخ فعال
+  useEffect(() => {
+    if (!initialized || isEdit) return;
+    const firstBoard = boardRates[0]?.id;
+    const firstCover = coverRates[0]?.id;
+    if (!firstBoard && !firstCover) return;
+    const run = async () => {
+      setForm((prev) => {
+        const next = { ...prev };
+        let changed = false;
+        if (!next.boardRateId && firstBoard) {
+          next.boardRateId = firstBoard;
+          changed = true;
+        }
+        if (!next.coverRateId && firstCover) {
+          next.coverRateId = firstCover;
+          changed = true;
+        }
+        return changed ? next : prev;
+      });
+    };
+    void run();
+  }, [initialized, isEdit, boardRates, coverRates]);
+
+  const customerOptions = useMemo<CustomerOption[]>(
+    () => (customersApi.data?.items ?? []).map((customer) => ({
+      value: customer.id,
+      label: customer.phone ? `${customer.name} — ${customer.phone}` : customer.name,
+    })),
+    [customersApi.data],
+  );
+
+  const boardOptions = useMemo(
+    () =>
+      boardRates.map((rate) => ({
+        value: rate.id,
+        label: `${rate.title} — ${formatNumber(rate.sheetWidthMm)}×${formatNumber(rate.sheetLengthMm)} mm — ${formatToman(
+          rate.pricePerKgToman,
+        )}/kg`,
+      })),
+    [boardRates],
+  );
+
+  const coverOptions = useMemo(
+    () =>
+      coverRates.map((rate) => ({
+        value: rate.id,
+        label: `${rate.title} (${COVER_KIND_LABELS[rate.kind] ?? rate.kind}) — ${formatNumber(
+          rate.sheetWidthMm,
+        )}×${formatNumber(rate.sheetLengthMm)} mm — ${formatToman(rate.pricePerSheetToman)}/شیت`,
+      })),
+    [coverRates],
+  );
+
+  const update = useCallback(<K extends keyof QuoteFormState>(key: K, value: QuoteFormState[K]) => {
+    setForm((prev) => ({ ...prev, [key]: value }));
+  }, []);
+
+  const canPreview = useMemo(() => {
+    return Boolean(
+      form.customerId &&
+        form.boardRateId &&
+        form.coverRateId &&
+        form.widthMm !== '' &&
+        form.lengthMm !== '' &&
+        form.baseHeightMm !== '' &&
+        form.lidHeightMm !== '' &&
+        form.quantity !== '',
+    );
+  }, [form]);
+
+  // پیش‌نمایش زنده محاسبه (با تأخیر کوتاه)
+  const previewSeq = useRef(0);
+  const effectivePreview = initialized && canPreview ? preview : null;
+  useEffect(() => {
+    if (!initialized || !canPreview) {
+      previewSeq.current += 1;
+      return;
+    }
+    const seq = (previewSeq.current += 1);
+    const timer = window.setTimeout(() => {
+      setPreviewLoading(true);
+      api
+        .post<QuotePreviewResponse>('/quotes/preview', toApiQuoteInput(form))
+        .then((data) => {
+          if (previewSeq.current !== seq) return;
+          setPreview(data);
+          setPreviewError(null);
+        })
+        .catch((err: unknown) => {
+          if (previewSeq.current !== seq) return;
+          setPreview(null);
+          setPreviewError(err instanceof ApiError ? err.message : 'محاسبه انجام نشد.');
+        })
+        .finally(() => {
+          if (previewSeq.current === seq) setPreviewLoading(false);
+        });
+    }, 450);
+    return () => window.clearTimeout(timer);
+  }, [form, initialized, canPreview]);
+
+  const validateBeforeSave = (): boolean => {
+    const errors: Record<string, string> = {};
+    if (!form.customerId) errors.customerId = 'مشتری را انتخاب کنید.';
+    if (!form.boardRateId) errors.boardRateId = 'نرخ مقوا را انتخاب کنید.';
+    if (!form.coverRateId) errors.coverRateId = 'نرخ روکش را انتخاب کنید.';
+    if (form.widthMm === '' || form.widthMm <= 0) errors.widthMm = 'عرض داخلی باید مثبت باشد.';
+    if (form.lengthMm === '' || form.lengthMm <= 0) errors.lengthMm = 'طول داخلی باید مثبت باشد.';
+    if (form.baseHeightMm === '' || form.baseHeightMm <= 0) errors.baseHeightMm = 'ارتفاع کفی باید مثبت باشد.';
+    if (form.lidHeightMm === '' || form.lidHeightMm <= 0) errors.lidHeightMm = 'ارتفاع درب باید مثبت باشد.';
+    if (form.quantity === '' || form.quantity <= 0) errors.quantity = 'تیراژ باید عدد صحیح مثبت باشد.';
+    setFieldErrors(errors);
+    if (Object.keys(errors).length > 0) {
+      setFormError('موارد مشخص‌شده را اصلاح کنید.');
+      return false;
+    }
+    return true;
+  };
+
+  const saveDraft = async (): Promise<string | null> => {
+    if (!validateBeforeSave()) return null;
+    setSaving(true);
+    setFormError(null);
+    try {
+      const body = toApiQuoteInput(form);
+      if (isEdit && id) {
+        await api.put<QuoteDetailResponse>(`/quotes/${id}`, body);
+        toast.success('پیش‌نویس ذخیره شد.');
+        return id;
+      }
+      const created = await api.post<QuoteDetailResponse>('/quotes', body);
+      toast.success(`پیش‌نویس ${created.quote.number} ذخیره شد.`);
+      navigate(`/quotes/${created.quote.id}`, { replace: true });
+      return created.quote.id;
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setFormError(err.message);
+        setFieldErrors(err.fieldErrors);
+      } else {
+        setFormError('ذخیره استعلام ناموفق بود.');
+      }
+      return null;
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const saveAndFinalize = async () => {
+    if (!validateBeforeSave()) return;
+    if (!form.manualCostsConfirmed) {
+      setFormError('برای نهایی‌سازی باید تأیید کنید که هزینه‌های دستی و خدمات بررسی شده است.');
+      return;
+    }
+    if (preview && (!preview.result.ok || preview.result.errors.length > 0)) {
+      setFormError('محاسبه معتبر نیست؛ خطاهای نمایش‌داده‌شده را برطرف کنید.');
+      return;
+    }
+    setFinalizing(true);
+    setFormError(null);
+    try {
+      const body = toApiQuoteInput(form);
+      let quoteId = id ?? null;
+      if (isEdit && id) {
+        await api.put<QuoteDetailResponse>(`/quotes/${id}`, body);
+      } else {
+        const created = await api.post<QuoteDetailResponse>('/quotes', body);
+        quoteId = created.quote.id;
+      }
+      if (!quoteId) throw new Error('شناسه استعلام نامشخص است.');
+      await api.post<QuoteDetailResponse>(`/quotes/${quoteId}/finalize`);
+      toast.success('استعلام نهایی شد.');
+      navigate(`/quotes/${quoteId}`, { replace: true });
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setFormError(err.message);
+        setFieldErrors(err.fieldErrors);
+      } else {
+        setFormError('نهایی‌سازی استعلام ناموفق بود.');
+      }
+    } finally {
+      setFinalizing(false);
+    }
+  };
+
+  if (isEdit && quoteApi.loading && !initialized) return <Loading label="در حال دریافت استعلام…" />;
+  if (isEdit && quoteApi.error) return <ErrorState message={quoteApi.error} onRetry={quoteApi.reload} />;
+  if (!isEdit && (customersApi.loading || boardApi.loading || coverApi.loading || settingsApi.loading) && !initialized) {
+    return <Loading label="در حال دریافت اطلاعات پایه…" />;
+  }
+
+  const noActiveBoard = boardRates.length === 0;
+  const noActiveCover = coverRates.length === 0;
+
+  return (
+    <>
+      <PageHeader
+        title={isEdit ? 'ویرایش پیش‌نویس استعلام' : 'استعلام جدید — جعبه دوتکه'}
+        subtitle="محاسبه ابعاد، شیت‌بندی و قیمت جعبه دوتکه معمولی"
+        actions={
+          <Link to={isEdit && id ? `/quotes/${id}` : '/quotes'} className="btn btn--sm">
+            بازگشت
+          </Link>
+        }
+      />
+
+      {noActiveBoard || noActiveCover ? (
+        <Alert kind="warning" title="نرخ فعال لازم است">
+          {noActiveBoard ? (
+            <div>
+              هیچ نرخ مقوای فعالی ثبت نشده است. <Link to="/rates">ثبت نرخ مقوا</Link>
+            </div>
+          ) : null}
+          {noActiveCover ? (
+            <div>
+              هیچ نرخ روکش فعالی ثبت نشده است. <Link to="/rates">ثبت نرخ روکش</Link>
+            </div>
+          ) : null}
+        </Alert>
+      ) : null}
+
+      {notDraftMessage ? (
+        <Alert kind="error">
+          {notDraftMessage} <Link to={`/quotes/${id ?? ''}`}>بازگشت به استعلام</Link>
+        </Alert>
+      ) : null}
+      {formError ? <Alert kind="error">{formError}</Alert> : null}
+
+      <div className="split split--form-aside">
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            void saveDraft();
+          }}
+          noValidate
+        >
+          <div className="card">
+            <h2 className="card__title">مشتری و ورودی‌ها</h2>
+            <SelectField
+              label="مشتری"
+              value={form.customerId}
+              onChange={(value) => update('customerId', value)}
+              options={customerOptions}
+              placeholder={customersApi.loading ? 'در حال دریافت…' : 'انتخاب مشتری'}
+              required
+              error={fieldErrors.customerId}
+            />
+            <div className="row" style={{ marginTop: '-0.5rem', marginBottom: '0.8rem' }}>
+              <Link to="/customers" className="btn btn--sm btn--ghost" target="_blank" rel="noreferrer">
+                مشتری جدید ثبت کنید
+              </Link>
+            </div>
+
+            <div className="grid grid--4">
+              <NumberField
+                label="عرض داخلی (W)"
+                value={form.widthMm}
+                onChange={(value) => update('widthMm', value)}
+                suffix="mm"
+                required
+                error={fieldErrors.widthMm}
+              />
+              <NumberField
+                label="طول داخلی (L)"
+                value={form.lengthMm}
+                onChange={(value) => update('lengthMm', value)}
+                suffix="mm"
+                required
+                error={fieldErrors.lengthMm}
+              />
+              <NumberField
+                label="ارتفاع کفی"
+                value={form.baseHeightMm}
+                onChange={(value) => update('baseHeightMm', value)}
+                suffix="mm"
+                required
+                error={fieldErrors.baseHeightMm}
+              />
+              <NumberField
+                label="ارتفاع درب"
+                value={form.lidHeightMm}
+                onChange={(value) => update('lidHeightMm', value)}
+                suffix="mm"
+                required
+                error={fieldErrors.lidHeightMm}
+              />
+            </div>
+            <div className="grid grid--2">
+              <NumberField
+                label="تیراژ"
+                value={form.quantity}
+                onChange={(value) => update('quantity', value)}
+                suffix="عدد"
+                integer
+                required
+                error={fieldErrors.quantity}
+              />
+              <NumberField
+                label="درصد ضایعات مقوا"
+                value={form.wastePercent}
+                onChange={(value) => update('wastePercent', value)}
+                suffix="٪"
+                hint="پیش‌فرض صفر"
+                error={fieldErrors.wastePercent}
+              />
+            </div>
+          </div>
+
+          <div className="card">
+            <h2 className="card__title">مواد</h2>
+            <SelectField
+              label="نرخ مقوا"
+              value={form.boardRateId}
+              onChange={(value) => update('boardRateId', value)}
+              options={boardOptions}
+              placeholder={boardApi.loading ? 'در حال دریافت…' : 'انتخاب نرخ مقوا'}
+              required
+              error={fieldErrors.boardRateId}
+            />
+            <SelectField
+              label="نرخ روکش کاغذی"
+              value={form.coverRateId}
+              onChange={(value) => update('coverRateId', value)}
+              options={coverOptions}
+              placeholder={coverApi.loading ? 'در حال دریافت…' : 'انتخاب نرخ روکش'}
+              required
+              error={fieldErrors.coverRateId}
+            />
+            <NumberField
+              label="تعداد شیت اضافه روکش"
+              value={form.extraCoverSheets}
+              onChange={(value) => update('extraCoverSheets', value)}
+              suffix="شیت"
+              integer
+              hint="برای دورریز/آزمون؛ پیش‌فرض صفر"
+              error={fieldErrors.extraCoverSheets}
+            />
+          </div>
+
+          <fieldset>
+            <legend>هزینه‌های دستی (تومان)</legend>
+            <div className="grid grid--2">
+              <NumberField
+                label="خدمات و اجرت دستی"
+                value={form.servicesCostToman}
+                onChange={(value) => update('servicesCostToman', value)}
+                suffix="تومان"
+                integer
+                error={fieldErrors.servicesCostToman}
+              />
+              <NumberField
+                label="چاپ و سلفون دستی"
+                value={form.printCostToman}
+                onChange={(value) => update('printCostToman', value)}
+                suffix="تومان"
+                integer
+                error={fieldErrors.printCostToman}
+              />
+              <NumberField
+                label="متعلقات دستی"
+                value={form.accessoriesCostToman}
+                onChange={(value) => update('accessoriesCostToman', value)}
+                suffix="تومان"
+                integer
+                error={fieldErrors.accessoriesCostToman}
+              />
+              <NumberField
+                label="سایر هزینه‌ها"
+                value={form.otherCostToman}
+                onChange={(value) => update('otherCostToman', value)}
+                suffix="تومان"
+                integer
+                error={fieldErrors.otherCostToman}
+              />
+            </div>
+            <p className="tiny muted">
+              محاسبه خودکار قالب، کلیشه، چاپ، سلفون، طلاکوب و اجرت در فاز اول وجود ندارد؛ این موارد را دستی وارد کنید.
+            </p>
+          </fieldset>
+
+          <fieldset>
+            <legend>سود، تخفیف و مالیات</legend>
+            <div className="grid grid--3">
+              <NumberField
+                label="درصد سود"
+                value={form.profitPercent}
+                onChange={(value) => update('profitPercent', value)}
+                suffix="٪"
+                error={fieldErrors.profitPercent}
+                hint={`پیش‌فرض تنظیمات: ${formatNumber(settingsApi.data?.defaultProfitPercent ?? 0)}٪`}
+              />
+              <NumberField
+                label="تخفیف (مبلغ)"
+                value={form.discountToman}
+                onChange={(value) => update('discountToman', value)}
+                suffix="تومان"
+                integer
+                error={fieldErrors.discountToman}
+              />
+              <NumberField
+                label="درصد مالیات"
+                value={form.taxPercent}
+                onChange={(value) => update('taxPercent', value)}
+                suffix="٪"
+                error={fieldErrors.taxPercent}
+                disabled={!form.taxEnabled}
+              />
+            </div>
+            <CheckboxField
+              label="اعمال مالیات"
+              checked={form.taxEnabled}
+              onChange={(checked) => update('taxEnabled', checked)}
+              hint={`پیش‌فرض تنظیمات: ${formatNumber(settingsApi.data?.defaultTaxPercent ?? 0)}٪`}
+            />
+            <p className="tiny muted mt-1">
+              ترتیب محاسبه: جمع پایه ← افزودن سود ← کسر تخفیف ← افزودن مالیات ← مبلغ نهایی
+            </p>
+          </fieldset>
+
+          <div className="card">
+            <h2 className="card__title">توضیحات</h2>
+            <TextField
+              label="توضیحات داخلی"
+              value={form.internalNote}
+              onChange={(value) => update('internalNote', value)}
+              error={fieldErrors.internalNote}
+              hint="در برگه تحلیل کارگاه نمایش داده می‌شود، نه در پیش‌فاکتور مشتری."
+            />
+            <TextField
+              label="توضیحات قابل نمایش به مشتری"
+              value={form.customerNote}
+              onChange={(value) => update('customerNote', value)}
+              error={fieldErrors.customerNote}
+            />
+          </div>
+
+          <div className="card">
+            <CheckboxField
+              label="هزینه‌های دستی و خدمات بررسی شد."
+              checked={form.manualCostsConfirmed}
+              onChange={(checked) => update('manualCostsConfirmed', checked)}
+              hint="بدون این تأیید، استعلام فقط به‌صورت پیش‌نویس ذخیره می‌شود و قابل نهایی‌سازی نیست."
+            />
+            <div className="row mt-2">
+              <button type="button" className="btn btn--primary" onClick={() => void saveDraft()} disabled={saving}>
+                {saving ? 'در حال ذخیره…' : isEdit ? 'ذخیره پیش‌نویس' : 'ذخیره پیش‌نویس'}
+              </button>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => void saveAndFinalize()}
+                disabled={finalizing || saving || !form.manualCostsConfirmed || !canPreview}
+              >
+                {finalizing ? 'در حال نهایی‌سازی…' : 'ذخیره و نهایی‌سازی'}
+              </button>
+              <span style={{ flex: 1 }} />
+              <span className="tiny muted">
+                ثبت‌کننده: {user?.fullName ?? '—'}
+              </span>
+            </div>
+          </div>
+        </form>
+
+        <aside className="aside-sticky">
+          <h2 className="card__title" style={{ marginBottom: '0.5rem' }}>
+            خلاصه محاسبه
+          </h2>
+          <QuoteSummaryPanel
+            preview={effectivePreview}
+            loading={previewLoading && canPreview}
+            error={canPreview ? previewError : null}
+          />
+        </aside>
+      </div>
+    </>
+  );
+}

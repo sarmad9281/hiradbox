@@ -1,0 +1,108 @@
+import type { AppSettings } from '../../shared/types';
+import type { QuoteInput } from '../../shared/api-types';
+
+export interface QuoteFormState {
+  customerId: string;
+  widthMm: number | '';
+  lengthMm: number | '';
+  baseHeightMm: number | '';
+  lidHeightMm: number | '';
+  quantity: number | '';
+  boardRateId: string;
+  coverRateId: string;
+  wastePercent: number | '';
+  extraCoverSheets: number | '';
+  servicesCostToman: number | '';
+  printCostToman: number | '';
+  accessoriesCostToman: number | '';
+  otherCostToman: number | '';
+  discountToman: number | '';
+  profitPercent: number | '';
+  taxEnabled: boolean;
+  taxPercent: number | '';
+  manualCostsConfirmed: boolean;
+  internalNote: string;
+  customerNote: string;
+}
+
+export function emptyQuoteForm(settings: AppSettings | null): QuoteFormState {
+  return {
+    customerId: '',
+    widthMm: '',
+    lengthMm: '',
+    baseHeightMm: '',
+    lidHeightMm: '',
+    quantity: '',
+    boardRateId: '',
+    coverRateId: '',
+    wastePercent: 0,
+    extraCoverSheets: 0,
+    servicesCostToman: 0,
+    printCostToman: 0,
+    accessoriesCostToman: 0,
+    otherCostToman: 0,
+    discountToman: 0,
+    profitPercent: settings ? settings.defaultProfitPercent : 0,
+    taxEnabled: false,
+    taxPercent: settings ? settings.defaultTaxPercent : 0,
+    manualCostsConfirmed: false,
+    internalNote: '',
+    customerNote: '',
+  };
+}
+
+export function formFromQuoteInput(input: QuoteInput): QuoteFormState {
+  return {
+    customerId: input.customerId,
+    widthMm: input.widthMm,
+    lengthMm: input.lengthMm,
+    baseHeightMm: input.baseHeightMm,
+    lidHeightMm: input.lidHeightMm,
+    quantity: input.quantity,
+    boardRateId: input.boardRateId,
+    coverRateId: input.coverRateId,
+    wastePercent: input.wastePercent,
+    extraCoverSheets: input.extraCoverSheets,
+    servicesCostToman: input.servicesCostToman,
+    printCostToman: input.printCostToman,
+    accessoriesCostToman: input.accessoriesCostToman,
+    otherCostToman: input.otherCostToman,
+    discountToman: input.discountToman,
+    profitPercent: input.profitPercent,
+    taxEnabled: input.taxEnabled,
+    taxPercent: input.taxPercent,
+    manualCostsConfirmed: input.manualCostsConfirmed,
+    internalNote: input.internalNote ?? '',
+    customerNote: input.customerNote ?? '',
+  };
+}
+
+function num(value: number | ''): number {
+  return value === '' ? 0 : value;
+}
+
+export function toApiQuoteInput(form: QuoteFormState): QuoteInput {
+  return {
+    customerId: form.customerId,
+    widthMm: num(form.widthMm),
+    lengthMm: num(form.lengthMm),
+    baseHeightMm: num(form.baseHeightMm),
+    lidHeightMm: num(form.lidHeightMm),
+    quantity: num(form.quantity),
+    boardRateId: form.boardRateId,
+    coverRateId: form.coverRateId,
+    wastePercent: num(form.wastePercent),
+    extraCoverSheets: num(form.extraCoverSheets),
+    servicesCostToman: num(form.servicesCostToman),
+    printCostToman: num(form.printCostToman),
+    accessoriesCostToman: num(form.accessoriesCostToman),
+    otherCostToman: num(form.otherCostToman),
+    discountToman: num(form.discountToman),
+    profitPercent: num(form.profitPercent),
+    taxEnabled: form.taxEnabled,
+    taxPercent: num(form.taxPercent),
+    manualCostsConfirmed: form.manualCostsConfirmed,
+    internalNote: form.internalNote.trim() || null,
+    customerNote: form.customerNote.trim() || null,
+  };
+}

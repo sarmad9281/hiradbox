@@ -1,0 +1,483 @@
+import { Hono } from 'hono';
+import type { Env, AuthContext } from '../types';
+import { conflict, forbidden, notFound, validationError } from '../../shared/errors';
+import { nowIso, uuid } from '../lib/util';
+import { Validator, parseBody } from '../lib/validation';
+import { mapBoardRate, mapCoverRate, writeAudit, type BoardRateRow, type CoverRateRow } from '../lib/db';
+
+type AppEnv = { Bindings: Env; Variables: { auth: AuthContext } };
+
+const rates = new Hono<AppEnv>();
+
+function assertAdmin(c: { get: (key: 'auth') => AuthContext }): AuthContext {
+  const auth = c.get('auth');
+  if (auth.user.role !== 'admin') throw forbidden('تغییر نرخ‌ها فقط برای مدیر مجاز است.');
+  return auth;
+}
+
+/* ------------------------------- نرخ مقوا -------------------------------- */
+
+rates.get('/board', async (c) => {
+  const includeInactive = c.req.query('includeInactive') === '1';
+  const rows = await c.env.DB.prepare(
+    `SELECT * FROM board_rates ${includeInactive ? '' : 'WHERE active = 1'} ORDER BY active DESC, effective_from DESC, created_at DESC`,
+  ).all<BoardRateRow>();
+  return c.json({ ok: true, data: (rows.results ?? []).map(mapBoardRate) });
+});
+
+rates.get('/board/:id', async (c) => {
+  const row = await c.env.DB.prepare('SELECT * FROM board_rates WHERE id = ?')
+    .bind(c.req.param('id'))
+    .first<BoardRateRow>();
+  if (!row) throw notFound('نرخ مقوا یافت نشد.');
+  return c.json({ ok: true, data: mapBoardRate(row) });
+});
+
+function boardFields(body: Record<string, unknown>) {
+  const v = new Validator(body);
+  const title = v.string('title', 'عنوان نرخ', { required: true, min: 2, max: 150 });
+  const thicknessMm = v.number('thicknessMm', 'ضخامت', { required: true });
+  const sheetWidthMm = v.number('sheetWidthMm', 'عرض ورق', { required: true, min: 1, max: 5000 });
+  const sheetLengthMm = v.number('sheetLengthMm', 'طول ورق', { required: true, min: 1, max: 5000 });
+  const pricePerKgToman = v.number('pricePerKgToman', 'قیمت هر کیلو', { required: true, min: 0, max: 1_000_000_000, integer: true });
+  const sheetWeightKg = v.number('sheetWeightKg', 'وزن هر ورق', { required: true, min: 0.0001, max: 500 });
+  const effectiveFrom = v.isoDate('effectiveFrom', 'تاریخ مؤثر', { required: true });
+  const active = v.boolean('active');
+  const note = v.string('note', 'توضیحات', { max: 500 });
+  v.throwIfInvalid();
+
+  if (thicknessMm !== 1.5 && thicknessMm !== 2) {
+    throw validationError('اطلاعات ارسالی معتبر نیست.', { thicknessMm: 'ضخامت مقوا باید ۱.۵ یا ۲ میلی‌متر باشد.' });
+  }
+
+  return {
+    title: title!,
+    thicknessMm: thicknessMm!,
+    sheetWidthMm: Math.round(sheetWidthMm!),
+    sheetLengthMm: Math.round(sheetLengthMm!),
+    pricePerKgToman: Math.round(pricePerKgToman!),
+    sheetWeightKg: sheetWeightKg!,
+    effectiveFrom: effectiveFrom!,
+    active: active ?? true,
+    note: note ?? null,
+  };
+}
+
+rates.post('/board', async (c) => {
+  const auth = assertAdmin(c);
+  const body = parseBody(await c.req.json().catch(() => null));
+  const fields = boardFields(body);
+  const id = uuid();
+  const timestamp = nowIso();
+
+  await c.env.DB.prepare(
+    `INSERT INTO board_rates (id, title, thickness_mm, sheet_width_mm, sheet_length_mm, price_per_kg_toman, sheet_weight_kg, effective_from, active, note, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  )
+    .bind(
+      id,
+      fields.title,
+      fields.thicknessMm,
+      fields.sheetWidthMm,
+      fields.sheetLengthMm,
+      fields.pricePerKgToman,
+      fields.sheetWeightKg,
+      fields.effectiveFrom,
+      fields.active ? 1 : 0,
+      fields.note,
+      timestamp,
+      timestamp,
+    )
+    .run();
+
+  await writeAudit(c.env.DB, {
+    actorId: auth.user.id,
+    actorName: auth.user.fullName,
+    action: 'board_rate.create',
+    entityType: 'board_rate',
+    entityId: id,
+    details: fields,
+  });
+
+  const row = await c.env.DB.prepare('SELECT * FROM board_rates WHERE id = ?').bind(id).first<BoardRateRow>();
+  return c.json({ ok: true, data: mapBoardRate(row!) }, 201);
+});
+
+rates.put('/board/:id', async (c) => {
+  const auth = assertAdmin(c);
+  const id = c.req.param('id');
+  const existing = await c.env.DB.prepare('SELECT * FROM board_rates WHERE id = ?').bind(id).first<BoardRateRow>();
+  if (!existing) throw notFound('نرخ مقوا یافت نشد.');
+
+  const body = parseBody(await c.req.json().catch(() => null));
+  const fields = boardFields(body);
+
+  const used = await c.env.DB.prepare('SELECT COUNT(*) AS count FROM quotes WHERE board_rate_id = ?')
+    .bind(id)
+    .first<{ count: number }>();
+  const immutableFieldsChanged =
+    existing.title !== fields.title ||
+    existing.thickness_mm !== fields.thicknessMm ||
+    existing.sheet_width_mm !== fields.sheetWidthMm ||
+    existing.sheet_length_mm !== fields.sheetLengthMm ||
+    existing.price_per_kg_toman !== fields.pricePerKgToman ||
+    existing.sheet_weight_kg !== fields.sheetWeightKg ||
+    existing.effective_from !== fields.effectiveFrom ||
+    (existing.note ?? '') !== (fields.note ?? '');
+  if ((used?.count ?? 0) > 0 && immutableFieldsChanged) {
+    throw conflict('این نرخ در استعلام استفاده شده و سابقه آن قابل تغییر نیست. نسخه جدید نرخ بسازید.');
+  }
+
+  await c.env.DB.prepare(
+    `UPDATE board_rates SET title = ?, thickness_mm = ?, sheet_width_mm = ?, sheet_length_mm = ?, price_per_kg_toman = ?,
+       sheet_weight_kg = ?, effective_from = ?, active = ?, note = ?, updated_at = ? WHERE id = ?`,
+  )
+    .bind(
+      fields.title,
+      fields.thicknessMm,
+      fields.sheetWidthMm,
+      fields.sheetLengthMm,
+      fields.pricePerKgToman,
+      fields.sheetWeightKg,
+      fields.effectiveFrom,
+      fields.active ? 1 : 0,
+      fields.note,
+      nowIso(),
+      id,
+    )
+    .run();
+
+  const changes: Record<string, unknown> = {};
+  if (existing.price_per_kg_toman !== fields.pricePerKgToman) {
+    changes.pricePerKgToman = { from: existing.price_per_kg_toman, to: fields.pricePerKgToman };
+  }
+  if (existing.sheet_weight_kg !== fields.sheetWeightKg) {
+    changes.sheetWeightKg = { from: existing.sheet_weight_kg, to: fields.sheetWeightKg };
+  }
+  if ((existing.active === 1) !== fields.active) changes.active = fields.active;
+  if (existing.effective_from !== fields.effectiveFrom) {
+    changes.effectiveFrom = { from: existing.effective_from, to: fields.effectiveFrom };
+  }
+
+  await writeAudit(c.env.DB, {
+    actorId: auth.user.id,
+    actorName: auth.user.fullName,
+    action: 'board_rate.update',
+    entityType: 'board_rate',
+    entityId: id,
+    details: changes,
+  });
+
+  const row = await c.env.DB.prepare('SELECT * FROM board_rates WHERE id = ?').bind(id).first<BoardRateRow>();
+  return c.json({ ok: true, data: mapBoardRate(row!) });
+});
+
+/** ساخت نسخه جدید از یک نرخ (تاریخچه حفظ می‌شود) */
+rates.post('/board/:id/version', async (c) => {
+  const auth = assertAdmin(c);
+  const id = c.req.param('id');
+  const existing = await c.env.DB.prepare('SELECT * FROM board_rates WHERE id = ?').bind(id).first<BoardRateRow>();
+  if (!existing) throw notFound('نرخ مقوا یافت نشد.');
+
+  const body = parseBody(await c.req.json().catch(() => null));
+  const v = new Validator(body);
+  const pricePerKgToman = v.number('pricePerKgToman', 'قیمت هر کیلو', { required: true, min: 0, max: 1_000_000_000, integer: true });
+  const sheetWeightKg = v.number('sheetWeightKg', 'وزن هر ورق', { min: 0.0001, max: 500 });
+  const effectiveFrom = v.isoDate('effectiveFrom', 'تاریخ مؤثر', { required: true });
+  v.throwIfInvalid();
+
+  const newId = uuid();
+  const timestamp = nowIso();
+  await c.env.DB.batch([
+    c.env.DB.prepare('UPDATE board_rates SET active = 0, updated_at = ? WHERE id = ? AND active = 1').bind(
+      timestamp,
+      existing.id,
+    ),
+    c.env.DB
+      .prepare(
+        `INSERT INTO board_rates (id, title, thickness_mm, sheet_width_mm, sheet_length_mm, price_per_kg_toman, sheet_weight_kg, effective_from, active, note, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`,
+      )
+      .bind(
+        newId,
+        existing.title,
+        existing.thickness_mm,
+        existing.sheet_width_mm,
+        existing.sheet_length_mm,
+        Math.round(pricePerKgToman!),
+        sheetWeightKg ?? existing.sheet_weight_kg,
+        effectiveFrom!,
+        existing.note,
+        timestamp,
+        timestamp,
+      ),
+  ]);
+
+  await writeAudit(c.env.DB, {
+    actorId: auth.user.id,
+    actorName: auth.user.fullName,
+    action: 'board_rate.new_version',
+    entityType: 'board_rate',
+    entityId: newId,
+    details: {
+      previousId: existing.id,
+      pricePerKgToman: { from: existing.price_per_kg_toman, to: Math.round(pricePerKgToman!) },
+      effectiveFrom,
+    },
+  });
+
+  const row = await c.env.DB.prepare('SELECT * FROM board_rates WHERE id = ?').bind(newId).first<BoardRateRow>();
+  return c.json({ ok: true, data: mapBoardRate(row!) }, 201);
+});
+
+rates.delete('/board/:id', async (c) => {
+  const auth = assertAdmin(c);
+  const id = c.req.param('id');
+  const existing = await c.env.DB.prepare('SELECT * FROM board_rates WHERE id = ?').bind(id).first<BoardRateRow>();
+  if (!existing) throw notFound('نرخ مقوا یافت نشد.');
+
+  const used = await c.env.DB.prepare('SELECT COUNT(*) AS count FROM quotes WHERE board_rate_id = ?')
+    .bind(id)
+    .first<{ count: number }>();
+  if ((used?.count ?? 0) > 0) {
+    throw conflict('این نرخ در استعلام‌ها استفاده شده و قابل حذف نیست. آن را غیرفعال کنید.');
+  }
+
+  await c.env.DB.prepare('DELETE FROM board_rates WHERE id = ?').bind(id).run();
+  await writeAudit(c.env.DB, {
+    actorId: auth.user.id,
+    actorName: auth.user.fullName,
+    action: 'board_rate.delete',
+    entityType: 'board_rate',
+    entityId: id,
+    details: { title: existing.title },
+  });
+  return c.json({ ok: true, data: { deleted: true } });
+});
+
+/* ------------------------------- نرخ روکش -------------------------------- */
+
+rates.get('/cover', async (c) => {
+  const includeInactive = c.req.query('includeInactive') === '1';
+  const rows = await c.env.DB.prepare(
+    `SELECT * FROM cover_rates ${includeInactive ? '' : 'WHERE active = 1'} ORDER BY active DESC, effective_from DESC, created_at DESC`,
+  ).all<CoverRateRow>();
+  return c.json({ ok: true, data: (rows.results ?? []).map(mapCoverRate) });
+});
+
+rates.get('/cover/:id', async (c) => {
+  const row = await c.env.DB.prepare('SELECT * FROM cover_rates WHERE id = ?')
+    .bind(c.req.param('id'))
+    .first<CoverRateRow>();
+  if (!row) throw notFound('نرخ روکش یافت نشد.');
+  return c.json({ ok: true, data: mapCoverRate(row) });
+});
+
+function coverFields(body: Record<string, unknown>) {
+  const v = new Validator(body);
+  const title = v.string('title', 'عنوان روکش', { required: true, min: 2, max: 150 });
+  const kind = v.enumValue('kind', 'نوع روکش', ['glossy', 'fantasy', 'printed', 'custom'] as const, { required: true });
+  const sheetWidthMm = v.number('sheetWidthMm', 'عرض شیت', { required: true, min: 1, max: 5000 });
+  const sheetLengthMm = v.number('sheetLengthMm', 'طول شیت', { required: true, min: 1, max: 5000 });
+  const pricePerSheetToman = v.number('pricePerSheetToman', 'قیمت هر شیت', {
+    required: true,
+    min: 0,
+    max: 1_000_000_000,
+    integer: true,
+  });
+  const effectiveFrom = v.isoDate('effectiveFrom', 'تاریخ مؤثر', { required: true });
+  const active = v.boolean('active');
+  const note = v.string('note', 'توضیحات', { max: 500 });
+  v.throwIfInvalid();
+  return {
+    title: title!,
+    kind: kind!,
+    sheetWidthMm: Math.round(sheetWidthMm!),
+    sheetLengthMm: Math.round(sheetLengthMm!),
+    pricePerSheetToman: Math.round(pricePerSheetToman!),
+    effectiveFrom: effectiveFrom!,
+    active: active ?? true,
+    note: note ?? null,
+  };
+}
+
+rates.post('/cover', async (c) => {
+  const auth = assertAdmin(c);
+  const body = parseBody(await c.req.json().catch(() => null));
+  const fields = coverFields(body);
+  const id = uuid();
+  const timestamp = nowIso();
+  await c.env.DB.prepare(
+    `INSERT INTO cover_rates (id, title, kind, sheet_width_mm, sheet_length_mm, price_per_sheet_toman, effective_from, active, note, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  )
+    .bind(
+      id,
+      fields.title,
+      fields.kind,
+      fields.sheetWidthMm,
+      fields.sheetLengthMm,
+      fields.pricePerSheetToman,
+      fields.effectiveFrom,
+      fields.active ? 1 : 0,
+      fields.note,
+      timestamp,
+      timestamp,
+    )
+    .run();
+
+  await writeAudit(c.env.DB, {
+    actorId: auth.user.id,
+    actorName: auth.user.fullName,
+    action: 'cover_rate.create',
+    entityType: 'cover_rate',
+    entityId: id,
+    details: fields,
+  });
+
+  const row = await c.env.DB.prepare('SELECT * FROM cover_rates WHERE id = ?').bind(id).first<CoverRateRow>();
+  return c.json({ ok: true, data: mapCoverRate(row!) }, 201);
+});
+
+rates.put('/cover/:id', async (c) => {
+  const auth = assertAdmin(c);
+  const id = c.req.param('id');
+  const existing = await c.env.DB.prepare('SELECT * FROM cover_rates WHERE id = ?').bind(id).first<CoverRateRow>();
+  if (!existing) throw notFound('نرخ روکش یافت نشد.');
+
+  const body = parseBody(await c.req.json().catch(() => null));
+  const fields = coverFields(body);
+
+  const used = await c.env.DB.prepare('SELECT COUNT(*) AS count FROM quotes WHERE cover_rate_id = ?')
+    .bind(id)
+    .first<{ count: number }>();
+  const immutableFieldsChanged =
+    existing.title !== fields.title ||
+    existing.kind !== fields.kind ||
+    existing.sheet_width_mm !== fields.sheetWidthMm ||
+    existing.sheet_length_mm !== fields.sheetLengthMm ||
+    existing.price_per_sheet_toman !== fields.pricePerSheetToman ||
+    existing.effective_from !== fields.effectiveFrom ||
+    (existing.note ?? '') !== (fields.note ?? '');
+  if ((used?.count ?? 0) > 0 && immutableFieldsChanged) {
+    throw conflict('این نرخ در استعلام استفاده شده و سابقه آن قابل تغییر نیست. نسخه جدید نرخ بسازید.');
+  }
+
+  await c.env.DB.prepare(
+    `UPDATE cover_rates SET title = ?, kind = ?, sheet_width_mm = ?, sheet_length_mm = ?, price_per_sheet_toman = ?,
+       effective_from = ?, active = ?, note = ?, updated_at = ? WHERE id = ?`,
+  )
+    .bind(
+      fields.title,
+      fields.kind,
+      fields.sheetWidthMm,
+      fields.sheetLengthMm,
+      fields.pricePerSheetToman,
+      fields.effectiveFrom,
+      fields.active ? 1 : 0,
+      fields.note,
+      nowIso(),
+      id,
+    )
+    .run();
+
+  const changes: Record<string, unknown> = {};
+  if (existing.price_per_sheet_toman !== fields.pricePerSheetToman) {
+    changes.pricePerSheetToman = { from: existing.price_per_sheet_toman, to: fields.pricePerSheetToman };
+  }
+  if ((existing.active === 1) !== fields.active) changes.active = fields.active;
+
+  await writeAudit(c.env.DB, {
+    actorId: auth.user.id,
+    actorName: auth.user.fullName,
+    action: 'cover_rate.update',
+    entityType: 'cover_rate',
+    entityId: id,
+    details: changes,
+  });
+
+  const row = await c.env.DB.prepare('SELECT * FROM cover_rates WHERE id = ?').bind(id).first<CoverRateRow>();
+  return c.json({ ok: true, data: mapCoverRate(row!) });
+});
+
+rates.post('/cover/:id/version', async (c) => {
+  const auth = assertAdmin(c);
+  const id = c.req.param('id');
+  const existing = await c.env.DB.prepare('SELECT * FROM cover_rates WHERE id = ?').bind(id).first<CoverRateRow>();
+  if (!existing) throw notFound('نرخ روکش یافت نشد.');
+
+  const body = parseBody(await c.req.json().catch(() => null));
+  const v = new Validator(body);
+  const pricePerSheetToman = v.number('pricePerSheetToman', 'قیمت هر شیت', {
+    required: true,
+    min: 0,
+    max: 1_000_000_000,
+    integer: true,
+  });
+  const effectiveFrom = v.isoDate('effectiveFrom', 'تاریخ مؤثر', { required: true });
+  v.throwIfInvalid();
+
+  const newId = uuid();
+  const timestamp = nowIso();
+  await c.env.DB.batch([
+    c.env.DB.prepare('UPDATE cover_rates SET active = 0, updated_at = ? WHERE id = ? AND active = 1').bind(
+      timestamp,
+      existing.id,
+    ),
+    c.env.DB
+      .prepare(
+        `INSERT INTO cover_rates (id, title, kind, sheet_width_mm, sheet_length_mm, price_per_sheet_toman, effective_from, active, note, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`,
+      )
+      .bind(
+        newId,
+        existing.title,
+        existing.kind,
+        existing.sheet_width_mm,
+        existing.sheet_length_mm,
+        Math.round(pricePerSheetToman!),
+        effectiveFrom!,
+        existing.note,
+        timestamp,
+        timestamp,
+      ),
+  ]);
+
+  await writeAudit(c.env.DB, {
+    actorId: auth.user.id,
+    actorName: auth.user.fullName,
+    action: 'cover_rate.new_version',
+    entityType: 'cover_rate',
+    entityId: newId,
+    details: { previousId: existing.id, pricePerSheetToman: Math.round(pricePerSheetToman!), effectiveFrom },
+  });
+
+  const row = await c.env.DB.prepare('SELECT * FROM cover_rates WHERE id = ?').bind(newId).first<CoverRateRow>();
+  return c.json({ ok: true, data: mapCoverRate(row!) }, 201);
+});
+
+rates.delete('/cover/:id', async (c) => {
+  const auth = assertAdmin(c);
+  const id = c.req.param('id');
+  const existing = await c.env.DB.prepare('SELECT * FROM cover_rates WHERE id = ?').bind(id).first<CoverRateRow>();
+  if (!existing) throw notFound('نرخ روکش یافت نشد.');
+
+  const used = await c.env.DB.prepare('SELECT COUNT(*) AS count FROM quotes WHERE cover_rate_id = ?')
+    .bind(id)
+    .first<{ count: number }>();
+  if ((used?.count ?? 0) > 0) {
+    throw conflict('این نرخ در استعلام‌ها استفاده شده و قابل حذف نیست. آن را غیرفعال کنید.');
+  }
+  await c.env.DB.prepare('DELETE FROM cover_rates WHERE id = ?').bind(id).run();
+  await writeAudit(c.env.DB, {
+    actorId: auth.user.id,
+    actorName: auth.user.fullName,
+    action: 'cover_rate.delete',
+    entityType: 'cover_rate',
+    entityId: id,
+    details: { title: existing.title },
+  });
+  return c.json({ ok: true, data: { deleted: true } });
+});
+
+export default rates;

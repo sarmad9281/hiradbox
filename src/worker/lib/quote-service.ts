@@ -1,0 +1,117 @@
+import type { QuoteEngineInput, QuoteEngineMaterials, QuoteEngineResult } from '../../shared/quote-engine';
+import { computeQuote } from '../../shared/quote-engine';
+import type { AppSettings, BoardRate, CoverRate } from '../../shared/types';
+import { mapBoardRate, mapCoverRate, type BoardRateRow, type CoverRateRow } from './db';
+import { formulaConstantsFromSettings } from './settings';
+import { validationError } from '../../shared/errors';
+
+export interface LoadedMaterials {
+  board: BoardRate;
+  cover: CoverRate;
+}
+
+export async function loadActiveRate(
+  db: D1Database,
+  table: 'board_rates' | 'cover_rates',
+  id: string,
+): Promise<BoardRate | CoverRate | null> {
+  if (table === 'board_rates') {
+    const row = await db.prepare('SELECT * FROM board_rates WHERE id = ?').bind(id).first<BoardRateRow>();
+    return row ? mapBoardRate(row) : null;
+  }
+  const row = await db.prepare('SELECT * FROM cover_rates WHERE id = ?').bind(id).first<CoverRateRow>();
+  return row ? mapCoverRate(row) : null;
+}
+
+export function assertRateUsable(board: BoardRate | null, cover: CoverRate | null): LoadedMaterials {
+  if (!board) {
+    throw validationError('نرخ مقوا معتبر نیست.', { boardRateId: 'نرخ مقوای انتخابی یافت نشد.' });
+  }
+  if (!board.active) {
+    throw validationError('نرخ مقوا معتبر نیست.', {
+      boardRateId: 'نرخ مقوای انتخابی غیرفعال است. یک نرخ فعال انتخاب کنید.',
+    });
+  }
+  if (!(board.pricePerKgToman > 0) || !(board.sheetWeightKg > 0) || board.sheetWidthMm <= 0 || board.sheetLengthMm <= 0) {
+    throw validationError('نرخ مقوا معتبر نیست.', {
+      boardRateId: 'نرخ مقوای انتخابی کامل نیست (قیمت، وزن و ابعاد ورق باید ثبت شده باشد).',
+    });
+  }
+  if (!cover) {
+    throw validationError('نرخ روکش معتبر نیست.', { coverRateId: 'نرخ روکش انتخابی یافت نشد.' });
+  }
+  if (!cover.active) {
+    throw validationError('نرخ روکش معتبر نیست.', {
+      coverRateId: 'نرخ روکش انتخابی غیرفعال است. یک نرخ فعال انتخاب کنید.',
+    });
+  }
+  if (!(cover.pricePerSheetToman > 0) || cover.sheetWidthMm <= 0 || cover.sheetLengthMm <= 0) {
+    throw validationError('نرخ روکش معتبر نیست.', {
+      coverRateId: 'نرخ روکش انتخابی کامل نیست (قیمت و ابعاد شیت باید ثبت شده باشد).',
+    });
+  }
+  return { board, cover };
+}
+
+export function materialsForEngine(materials: LoadedMaterials): QuoteEngineMaterials {
+  return {
+    board: {
+      id: materials.board.id,
+      title: materials.board.title,
+      thicknessMm: materials.board.thicknessMm,
+      sheetWidthMm: materials.board.sheetWidthMm,
+      sheetLengthMm: materials.board.sheetLengthMm,
+      pricePerKgToman: materials.board.pricePerKgToman,
+      sheetWeightKg: materials.board.sheetWeightKg,
+    },
+    cover: {
+      id: materials.cover.id,
+      title: materials.cover.title,
+      kind: materials.cover.kind,
+      sheetWidthMm: materials.cover.sheetWidthMm,
+      sheetLengthMm: materials.cover.sheetLengthMm,
+      pricePerSheetToman: materials.cover.pricePerSheetToman,
+    },
+  };
+}
+
+export function runEngine(
+  input: QuoteEngineInput,
+  settings: AppSettings,
+  materials: LoadedMaterials,
+): QuoteEngineResult {
+  return computeQuote(input, formulaConstantsFromSettings(settings), materialsForEngine(materials));
+}
+
+export type QuoteCalculationInput = QuoteEngineInput;
+
+/** اعتبارسنجی منطقی ورودی‌های سفارش که در لایه schema انجام نمی‌شود */
+export function validateQuoteInput(input: QuoteCalculationInput): void {
+  const fields: Record<string, string> = {};
+  if (!(input.widthMm > 0)) fields.widthMm = 'عرض جعبه باید بزرگ‌تر از صفر باشد.';
+  if (!(input.lengthMm > 0)) fields.lengthMm = 'طول جعبه باید بزرگ‌تر از صفر باشد.';
+  if (!(input.baseHeightMm > 0)) fields.baseHeightMm = 'ارتفاع کفی باید بزرگ‌تر از صفر باشد.';
+  if (!(input.lidHeightMm > 0)) fields.lidHeightMm = 'ارتفاع درب باید بزرگ‌تر از صفر باشد.';
+  if (!Number.isInteger(input.quantity) || input.quantity <= 0) fields.quantity = 'تیراژ باید عدد صحیح مثبت باشد.';
+  if (input.quantity > 1_000_000) fields.quantity = 'تیراژ بیش از حد مجاز است.';
+  if (input.wastePercent < 0 || input.wastePercent > 100) fields.wastePercent = 'درصد ضایعات باید بین ۰ تا ۱۰۰ باشد.';
+  if (!Number.isInteger(input.extraCoverSheets) || input.extraCoverSheets < 0) {
+    fields.extraCoverSheets = 'تعداد شیت اضافه روکش باید عدد صحیح نامنفی باشد.';
+  }
+  if (input.profitPercent < -100 || input.profitPercent > 1000) fields.profitPercent = 'درصد سود نامعتبر است.';
+  if (input.taxPercent < 0 || input.taxPercent > 100) fields.taxPercent = 'درصد مالیات باید بین ۰ تا ۱۰۰ باشد.';
+  for (const key of [
+    'servicesCostToman',
+    'printCostToman',
+    'accessoriesCostToman',
+    'otherCostToman',
+    'discountToman',
+  ] as const) {
+    if (!Number.isFinite(input[key]) || input[key] < 0) {
+      fields[key] = 'مبلغ نمی‌تواند منفی باشد.';
+    }
+  }
+  if (Object.keys(fields).length > 0) {
+    throw validationError('اطلاعات سفارش معتبر نیست.', fields);
+  }
+}
