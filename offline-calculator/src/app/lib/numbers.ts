@@ -20,5 +20,6 @@ export function toNumberValue(raw: string): number | '' {
 
 /** فقط نویسه‌های مجاز عددی؛ حروف، برچسب HTML و علائم دیگر حذف می‌شوند. */
 export function sanitizeNumericText(raw: string): string {
-  return raw.replace(/[^0-9\u06F0-\u06F9\u0660-\u0669.,\u066B\u066C\-]/g, '');
+  // خط تیره در انتهای کلاس قرار می‌گیرد تا نیازی به escape نباشد
+  return raw.replace(/[^0-9\u06F0-\u06F9\u0660-\u0669.,\u066B\u066C-]/g, '');
 }
