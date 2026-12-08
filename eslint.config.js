@@ -7,7 +7,19 @@ import reactRefresh from 'eslint-plugin-react-refresh';
 export default tseslint.config(
   {
     // پوشه‌های تولیدی و اسکریپت‌های موقت توسعه (خارج از کنترل نسخه) بررسی نمی‌شوند
-    ignores: ['dist', 'node_modules', '.wrangler', 'coverage', 'tmp', '.dev.vars'],
+    ignores: [
+      'dist',
+      'node_modules',
+      '.wrangler',
+      'coverage',
+      'tmp',
+      '.dev.vars',
+      // پروژه آفلاین جداگانه است (Tauri + Vite) و خروجی ساخت خودش را دارد
+      'offline-calculator/dist',
+      'offline-calculator/node_modules',
+      'offline-calculator/src-tauri/target',
+      'offline-calculator/src-tauri/gen',
+    ],
   },
   js.configs.recommended,
   ...tseslint.configs.recommended,
@@ -32,7 +44,7 @@ export default tseslint.config(
     languageOptions: { ecmaVersion: 2022, globals: { ...globals.serviceworker } },
   },
   {
-    files: ['scripts/**/*.mjs'],
+    files: ['scripts/**/*.mjs', 'offline-calculator/scripts/**/*.mjs'],
     languageOptions: { ecmaVersion: 2022, globals: { ...globals.node } },
   },
   {
