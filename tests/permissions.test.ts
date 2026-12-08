@@ -81,11 +81,25 @@ describe('فهرست ۱۴ مجوز', () => {
     ]);
   });
 
-  it('حساب اصلی همه مجوزها را دارد و کارمند فقط مجوزهای عملیاتی', () => {
+  it('حساب اصلی همه مجوزها را دارد و کارمند فقط هفت مجوز ثابت', () => {
     expect(effectivePermissions({ role: 'staff' })).toEqual(STAFF_PERMISSIONS);
     expect(effectivePermissions({ role: 'admin', isPrimary: true, permissions: [] })).toEqual(ALL_PERMISSIONS);
+
+    // کارمند دقیقاً هفت مجوز دارد
+    expect(STAFF_PERMISSIONS).toEqual([
+      'view_customers',
+      'manage_customers',
+      'view_rates',
+      'view_quotes',
+      'create_quotes',
+      'edit_drafts',
+      'print_customer_quote',
+    ]);
     expect(hasPermission({ role: 'staff' }, 'manage_settings')).toBe(false);
-    expect(hasPermission({ role: 'staff' }, 'view_workshop_analysis')).toBe(true);
+    expect(hasPermission({ role: 'staff' }, 'view_workshop_analysis')).toBe(false);
+    expect(hasPermission({ role: 'staff' }, 'finalize_quotes')).toBe(false);
+    expect(hasPermission({ role: 'staff' }, 'cancel_quotes')).toBe(false);
+    expect(hasPermission({ role: 'staff' }, 'manage_users')).toBe(false);
   });
 });
 

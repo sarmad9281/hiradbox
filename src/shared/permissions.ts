@@ -139,9 +139,11 @@ export const DEFAULT_ADMIN_PERMISSIONS: PermissionKey[] = ALL_PERMISSIONS.filter
 );
 
 /**
- * مجوزهای ثابت یک «کارمند».
- * کارمند سامانه را روزمره استفاده می‌کند ولی به تنظیمات، مدیریت کاربران،
- * ویرایش نرخ‌ها و گزارش فعالیت‌ها دسترسی ندارد.
+ * مجوزهای ثابت یک «کارمند» — دقیقاً هفت مجوز.
+ *
+ * کارمند کار روزمره (مشتریان، دیدن نرخ‌ها و ثبت/ویرایش پیش‌نویس و چاپ پیش‌فاکتور)
+ * را انجام می‌دهد، ولی نهایی‌سازی و لغو استعلام، تحلیل کارگاه، تغییر نرخ‌ها،
+ * تنظیمات، مدیریت کاربران و گزارش فعالیت‌ها برای او باز نیست.
  */
 export const STAFF_PERMISSIONS: PermissionKey[] = [
   'view_customers',
@@ -150,10 +152,7 @@ export const STAFF_PERMISSIONS: PermissionKey[] = [
   'view_quotes',
   'create_quotes',
   'edit_drafts',
-  'finalize_quotes',
-  'cancel_quotes',
   'print_customer_quote',
-  'view_workshop_analysis',
 ];
 
 const PERMISSION_SET = new Set<string>(ALL_PERMISSIONS);
