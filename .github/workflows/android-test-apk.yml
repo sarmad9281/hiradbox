@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build-apk:
@@ -77,7 +77,7 @@ jobs:
         shell: bash
         run: |
           set +e
-          npm run tauri -- android build --debug --apk 2>&1 | tee /tmp/android-build.log
+          npm run tauri -- android build --debug --apk --target aarch64 2>&1 | tee /tmp/android-build.log
           STATUS=${PIPESTATUS[0]}
           set -e
           if [ "$STATUS" -ne 0 ]; then
@@ -96,12 +96,29 @@ jobs:
             exit 1
           fi
           mkdir -p artifacts
-          cp "$APK" artifacts/HiradBox-Calculator-Android-test.apk
+          cp "$APK" artifacts/HiradBox-Calculator-Android-arm64-test.apk
+          ls -lh artifacts/HiradBox-Calculator-Android-arm64-test.apk
 
-      - name: Upload test APK
-        uses: actions/upload-artifact@v4
+      - name: Publish direct APK download
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ASSET='artifacts/HiradBox-Calculator-Android-arm64-test.apk'
+          if gh release view android-test >/dev/null 2>&1; then
+            gh release upload android-test "$ASSET" --clobber
+          else
+            gh release create android-test "$ASSET" \
+              --target "$GITHUB_SHA" \
+              --title 'HiradBox Android test' \
+              --notes 'نسخه آزمایشی آفلاین برای گوشی‌های Android arm64؛ دارای امضای debug و دوره آزمایشی سه‌روزه.' \
+              --prerelease
+          fi
+
+      - name: Upload test APK backup
+        uses: actions/upload-artifact@v5
         with:
-          name: HiradBox-Calculator-Android-test
-          path: offline-calculator/artifacts/HiradBox-Calculator-Android-test.apk
+          name: HiradBox-Calculator-Android-arm64-test
+          path: offline-calculator/artifacts/HiradBox-Calculator-Android-arm64-test.apk
           if-no-files-found: error
           retention-days: 14
