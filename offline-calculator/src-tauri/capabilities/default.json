@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default-offline",
+  "description": "این برنامه هیچ دسترسی شبکه‌ای یا سیستمی اضافه‌ای نمی‌خواهد؛ فقط پنجره اصلی.",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}
