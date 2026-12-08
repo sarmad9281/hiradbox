@@ -1,6 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "hiradbox",
+  "name": "hiradboxsarmad",
   "main": "./src/worker/index.ts",
   "compatibility_date": "2025-11-01",
   "observability": {
@@ -14,8 +14,8 @@
   "d1_databases": [
     {
       "binding": "DB",
-      "database_name": "hiradbox-db",
-      "database_id": "8b778abc-95c1-4e47-8e9b-30deca0e4888",
+      "database_name": "hiradboxsarmad-db",
+      "database_id": "a0702af1-abee-4741-8427-335b2d61c5cf",
       "migrations_dir": "migrations"
     }
   ]

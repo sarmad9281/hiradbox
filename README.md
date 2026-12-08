@@ -3,7 +3,7 @@
 سامانه داخلی محاسبه، ثبت استعلام و صدور پیش‌فاکتور برای **جعبه دوتکه معمولی** (کفی + درب).
 
 - فرانت‌اند: React + Vite + TypeScript (فارسی، RTL، واکنش‌گرا، PWA قابل نصب)
-- بک‌اند: Cloudflare Worker (Hono) + D1 (`hiradbox-db`)
+- بک‌اند: Cloudflare Worker (Hono) + D1 (`hiradboxsarmad-db`)
 - یک دامنه واحد: SPA از `ASSETS` و API روی `/api/*`؛ فرانت‌اند همیشه از مسیر نسبی `/api` استفاده می‌کند.
 
 > فقط مدل «جعبه دوتکه معمولی» پشتیبانی می‌شود. هیچ مدل دیگری در رابط کاربری وجود ندارد و عمداً پیاده نشده است.
@@ -16,7 +16,7 @@
 مرورگر ──► Cloudflare Worker (یک دامنه)
               ├── /api/*        → Hono (احراز هویت، اعتبارسنجی، محاسبه، ثبت)
               ├── ASSETS        → SPA ساخته‌شده در dist/client (SPA fallback)
-              └── DB (D1)       → hiradbox-db
+              └── DB (D1)       → hiradboxsarmad-db
 ```
 
 - **همه محاسبات مرجع سمت Worker است.** کلاینت فقط پیش‌نمایش می‌گیرد؛ هنگام ذخیره/نهایی‌سازی، سرور عددها را از نو محاسبه می‌کند و مقادیر کلاینت را نمی‌پذیرد.
@@ -82,7 +82,7 @@ npm run dev                        # http://localhost:5173
 | نام | نوع | توضیح |
 | --- | --- | --- |
 | `SESSION_SECRET` | راز (Secret) | کلید امضای توکن نشست (حداقل ۳۲ کاراکتر). محلی در `.dev.vars`، در پروداکشن با `wrangler secret put`. |
-| `DB` | اتصال D1 | در `wrangler.jsonc` تعریف شده (`database_name = hiradbox-db`). |
+| `DB` | اتصال D1 | در `wrangler.jsonc` تعریف شده (`database_name = hiradboxsarmad-db`). |
 | `ASSETS` | اتصال Assets | فایل‌های ساخته‌شده SPA. |
 
 `.dev.vars` در `.gitignore` است؛ فقط `.dev.vars.example` (بدون مقدار واقعی) در مخزن است. هیچ راز یا رمزی در مخزن commit نمی‌شود. رمزهای عبور کاربران با PBKDF2-SHA256 (نمک اختصاصی هر کاربر، ۲۱۰٬۰۰۰ تکرار) هش می‌شوند و هرگز به‌صورت متن ساده ذخیره یا لاگ نمی‌شوند.
@@ -91,14 +91,14 @@ npm run dev                        # http://localhost:5173
 
 ## ۴) دیتابیس D1 و مهاجرت‌ها
 
-- نام دیتابیس: `hiradbox-db`، شناسه: `8b778abc-95c1-4e47-8e9b-30deca0e4888`، binding: `DB`
+- نام دیتابیس: `hiradboxsarmad-db`، شناسه: `a0702af1-abee-4741-8427-335b2d61c5cf`، binding: `DB`
 - مهاجرت‌ها شماره‌دار و فقط-افزودنی‌اند: `0001_initial_schema.sql`، `0002_seed_settings.sql`،
   `0003_primary_account_permissions.sql` (حساب اصلی و مجوزها؛ روی دیتابیس دارای کاربر هم بی‌خطر است)
 
 ```bash
 npm run db:migrate:local      # دیتابیس محلی (زیر .wrangler/)
 npm run db:migrate:remote     # دیتابیس واقعی Cloudflare
-npm run db:export:remote      # پشتیبان‌گیری: خروجی SQL در backup-hiradbox-db.sql (در git نیست)
+npm run db:export:remote      # پشتیبان‌گیری: خروجی SQL در backup-hiradboxsarmad-db.sql (در git نیست)
 ```
 
 جدول‌ها: `users`, `sessions`, `customers`, `board_rates`, `cover_rates`, `app_settings`, `quotes`, `quote_snapshots`, `audit_logs`, `login_attempts`, `counters`.
@@ -330,7 +330,7 @@ tests/permissions.test.ts   دامنه manage_users (فقط کارمند)، مح
 
 ```bash
 npx wrangler login
-npx wrangler d1 create hiradbox-db          # اگر از قبل ساخته نشده (شناسه را در wrangler.jsonc بگذارید)
+npx wrangler d1 create hiradboxsarmad-db          # اگر از قبل ساخته نشده (شناسه را در wrangler.jsonc بگذارید)
 npx wrangler secret put SESSION_SECRET      # مقدار بلند تصادفی
 npm run db:migrate:remote
 npm run deploy
