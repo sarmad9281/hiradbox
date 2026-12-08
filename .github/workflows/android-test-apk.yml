@@ -74,7 +74,17 @@ jobs:
         run: npm run android:offline
 
       - name: Build debug APK
-        run: npm run tauri -- android build --debug --apk
+        shell: bash
+        run: |
+          set +e
+          npm run tauri -- android build --debug --apk 2>&1 | tee /tmp/android-build.log
+          STATUS=${PIPESTATUS[0]}
+          set -e
+          if [ "$STATUS" -ne 0 ]; then
+            MESSAGE="$(tail -n 80 /tmp/android-build.log | sed 's/%/%25/g; s/\r/%0D/g' | awk '{printf "%s%%0A", $0}')"
+            echo "::error title=Android build failed::$MESSAGE"
+            exit "$STATUS"
+          fi
 
       - name: Verify APK has no INTERNET permission
         shell: bash
