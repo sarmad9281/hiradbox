@@ -1,0 +1,85 @@
+name: Android test APK
+
+on:
+  push:
+    branches:
+      - arena/01bd957f-hiradbox
+    paths:
+      - '.github/workflows/android-test-apk.yml'
+      - 'offline-calculator/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-apk:
+    name: Build offline debug APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: offline-calculator
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: offline-calculator/package-lock.json
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android platform and NDK
+        shell: bash
+        run: |
+          sdkmanager 'platforms;android-35' 'build-tools;35.0.0' 'ndk;27.0.12077973'
+          echo "NDK_HOME=$ANDROID_SDK_ROOT/ndk/27.0.12077973" >> "$GITHUB_ENV"
+
+      - name: Set up Rust Android targets
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android
+
+      - name: Install JavaScript dependencies
+        run: npm ci
+
+      - name: Initialize Android project
+        run: npm run tauri -- android init --ci
+
+      - name: Remove Android internet permission
+        run: npm run android:offline
+
+      - name: Build debug APK
+        run: npm run tauri -- android build --debug --apk
+
+      - name: Verify APK has no INTERNET permission
+        shell: bash
+        run: |
+          APK="$(find src-tauri/gen/android/app/build/outputs/apk -type f -name '*.apk' | head -n 1)"
+          test -n "$APK"
+          if "$ANDROID_SDK_ROOT/build-tools/35.0.0/aapt" dump permissions "$APK" | grep -q 'android.permission.INTERNET'; then
+            echo 'APK unexpectedly contains INTERNET permission' >&2
+            exit 1
+          fi
+          mkdir -p artifacts
+          cp "$APK" artifacts/HiradBox-Calculator-Android-test.apk
+
+      - name: Upload test APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: HiradBox-Calculator-Android-test
+          path: offline-calculator/artifacts/HiradBox-Calculator-Android-test.apk
+          if-no-files-found: error
+          retention-days: 14
