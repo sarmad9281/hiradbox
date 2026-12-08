@@ -315,10 +315,11 @@ describe('چرخه استعلام', () => {
       body,
     });
     expect(preview.status).toBe(200);
-    expect(preview.data.data.result.dimensions.board.baseWidthMm).toBe(315);
-    expect(preview.data.data.result.dimensions.board.lidLengthMm).toBe(380);
-    expect(preview.data.data.result.quantities.boardSheets).toBe(250);
-    expect(preview.data.data.result.totals.finalTotalToman).toBe(52000000);
+    expect(preview.data.data.totals.finalTotalToman).toBe(52000000);
+    // حساب اصلی مجوز تحلیل کارگاه دارد، پس جزئیات هم می‌آید
+    expect(preview.data.data.analysis.result.dimensions.board.baseWidthMm).toBe(315);
+    expect(preview.data.data.analysis.result.dimensions.board.lidLengthMm).toBe(380);
+    expect(preview.data.data.analysis.result.quantities.boardSheets).toBe(250);
 
     const created = await client.request('/api/quotes', {
       method: 'POST',
@@ -338,7 +339,14 @@ describe('چرخه استعلام', () => {
     });
     expect(finalized.status).toBe(200);
     expect(finalized.data.data.quote.status).toBe('final');
-    expect(finalized.data.data.isSnapshot).toBe(true);
+    // پاسخ نهایی‌سازی حداقلی است و داده داخلی ندارد
+    expect(finalized.data.data.result).toBeUndefined();
+    expect(finalized.data.data.boardRate).toBeUndefined();
+    expect(JSON.stringify(finalized.data.data)).not.toContain('wastePercent');
+    const snapshot = await client.request(`/api/quotes/${quoteId}/workshop-analysis`, {
+      cookie: admin.cookie,
+    });
+    expect(snapshot.data.data.isSnapshot).toBe(true);
 
     // تغییر نرخ باعث تغییر سفارش نهایی نمی‌شود
     await client.request(`/api/rates/board/${rates.boardRateId}`, {
@@ -458,10 +466,16 @@ describe('چرخه استعلام', () => {
     });
     expect(duplicate.status).toBe(201);
     expect(duplicate.data.data.quote.status).toBe('draft');
-    expect(duplicate.data.data.quote.revisionOfNumber).toBe(created.data.data.quote.number);
-    expect(duplicate.data.data.quote.input.manualCostsConfirmed).toBe(false);
-    expect(duplicate.data.data.boardRate.id).toBe(newRateId);
-    expect(duplicate.data.data.result.totals.finalTotalToman).toBeGreaterThan(52000000);
+    // پاسخ کپی حداقلی است و داده داخلی ندارد
+    expect(duplicate.data.data.quote.input).toBeUndefined();
+    expect(duplicate.data.data.boardRate).toBeUndefined();
+
+    const newId = duplicate.data.data.quote.id as string;
+    const detail = await client.request(`/api/quotes/${newId}/workshop-analysis`, { cookie: admin.cookie });
+    expect(detail.data.data.quote.revisionOfNumber).toBe(created.data.data.quote.number);
+    expect(detail.data.data.quote.input.manualCostsConfirmed).toBe(false);
+    expect(detail.data.data.boardRate.id).toBe(newRateId);
+    expect(detail.data.data.result.totals.finalTotalToman).toBeGreaterThan(52000000);
   });
 
   it('جست‌وجو با شماره استعلام و نام مشتری کار می‌کند', async () => {

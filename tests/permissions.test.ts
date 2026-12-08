@@ -606,6 +606,153 @@ describe('۱۰ تا ۱۶ — استعلام‌ها و تفکیک اطلاعات'
   });
 });
 
+describe('۲۰ — پاسخ عملیات استعلام داده داخلی نشت نمی‌دهد', () => {
+  /** کلیدهایی که در پاسخ هر عملیات استعلام ممنوع‌اند */
+  const FORBIDDEN = [
+    'boardRate',
+    'coverRate',
+    'pricePerKgToman',
+    'pricePerSheetToman',
+    'sheetWeightKg',
+    'constants',
+    'boardTrimMm',
+    'lidClearanceMm',
+    'coverTurnInMm',
+    'dimensions',
+    'quantities',
+    'boardSheets',
+    'coverSheets',
+    'coverPlan',
+    'chosenBoardPlan',
+    'layouts',
+    'layout',
+    'wastePercent',
+    'pricing',
+    'baseCostToman',
+    'profitToman',
+    'taxToman',
+    'internalNote',
+    'snapshot',
+    'isSnapshot',
+    'analysis',
+    'result',
+    'input',
+    'settings',
+  ];
+
+  function expectNoInternalData(payload: unknown) {
+    const text = JSON.stringify(payload);
+    for (const key of FORBIDDEN) expect(text).not.toContain(`"${key}"`);
+    const data = (payload as { data: Record<string, unknown> }).data;
+    expect(data).toBeTruthy();
+    // فقط همین پنج/شش کلید مجاز است
+    const allowed = new Set(['id', 'number', 'status', 'finalTotalToman', 'updatedAt', 'revisionOf']);
+    for (const key of Object.keys((data as { quote: Record<string, unknown> }).quote)) {
+      expect(allowed.has(key)).toBe(true);
+    }
+  }
+
+  it('اپراتور بدون view_workshop_analysis از هیچ مسیر mutation داده داخلی نمی‌گیرد', async () => {
+    const { primary, rates, quoteId } = await seedQuote();
+    // مجوزهای عملیاتی کامل، بدون تحلیل کارگاه و بدون نرخ‌ها
+    const operator = await client.createAdminWith(primary, 'opflow1', [
+      'view_quotes',
+      'create_quotes',
+      'edit_drafts',
+      'finalize_quotes',
+      'cancel_quotes',
+    ]);
+    const body = referenceQuoteBody(rates.customerId, rates.boardRateId, rates.coverRateId);
+    const auth = { cookie: operator.cookie, csrf: operator.csrfToken };
+
+    // پیش‌نمایش: فقط totals، بدون analysis
+    const preview = await client.request('/api/quotes/preview', {
+      method: 'POST',
+      ...auth,
+      body: { ...body, manualCostsConfirmed: true },
+    });
+    expect(preview.status).toBe(200);
+    expect(preview.data.data.analysis).toBeUndefined();
+    expect(preview.data.data.totals.finalTotalToman).toBeGreaterThan(0);
+    const previewText = JSON.stringify(preview.data);
+    for (const key of FORBIDDEN) expect(previewText).not.toContain(`"${key}"`);
+
+    // ایجاد
+    const created = await client.request('/api/quotes', {
+      method: 'POST',
+      ...auth,
+      body: { ...body, manualCostsConfirmed: true },
+    });
+    expect(created.status).toBe(201);
+    expectNoInternalData(created.data);
+    const newId = created.data.data.quote.id as string;
+
+    // ویرایش
+    const updated = await client.request(`/api/quotes/${newId}`, {
+      method: 'PUT',
+      ...auth,
+      body: { ...body, manualCostsConfirmed: true, quantity: 1100 },
+    });
+    expect(updated.status).toBe(200);
+    expectNoInternalData(updated.data);
+
+    // نهایی‌سازی
+    const finalized = await client.request(`/api/quotes/${newId}/finalize`, { method: 'POST', ...auth });
+    expect(finalized.status).toBe(200);
+    expect(finalized.data.data.quote.status).toBe('final');
+    expectNoInternalData(finalized.data);
+
+    // کپی
+    const duplicated = await client.request(`/api/quotes/${newId}/duplicate`, { method: 'POST', ...auth });
+    expect(duplicated.status).toBe(201);
+    expectNoInternalData(duplicated.data);
+
+    // لغو
+    const cancelled = await client.request(`/api/quotes/${quoteId}/cancel`, { method: 'POST', ...auth });
+    expect(cancelled.status).toBe(200);
+    expectNoInternalData(cancelled.data);
+  });
+
+  it('همان اپراتور از GET جزئیات هم داده داخلی نمی‌گیرد', async () => {
+    const { primary, quoteId } = await seedQuote();
+    const operator = await client.createAdminWith(primary, 'opflow2', ['view_quotes']);
+    const detail = await client.request(`/api/quotes/${quoteId}`, { cookie: operator.cookie });
+    expect(detail.status).toBe(200);
+    const text = JSON.stringify(detail.data);
+    for (const key of FORBIDDEN) expect(text).not.toContain(`"${key}"`);
+  });
+
+  it('دارنده view_workshop_analysis همان پاسخ کامل را از مسیر تحلیل می‌گیرد', async () => {
+    const { primary, rates } = await seedQuote();
+    const analyst = await client.createAdminWith(primary, 'opflow3', [
+      'view_quotes',
+      'create_quotes',
+      'view_workshop_analysis',
+    ]);
+    const created = await client.request('/api/quotes', {
+      method: 'POST',
+      cookie: analyst.cookie,
+      csrf: analyst.csrfToken,
+      body: referenceQuoteBody(rates.customerId, rates.boardRateId, rates.coverRateId),
+    });
+    expect(created.status).toBe(201);
+    const newId = created.data.data.quote.id as string;
+
+    const preview = await client.request('/api/quotes/preview', {
+      method: 'POST',
+      cookie: analyst.cookie,
+      csrf: analyst.csrfToken,
+      body: referenceQuoteBody(rates.customerId, rates.boardRateId, rates.coverRateId),
+    });
+    expect(preview.data.data.analysis.result.totals.finalTotalToman).toBeGreaterThan(0);
+
+    const analysis = await client.request(`/api/quotes/${newId}/workshop-analysis`, { cookie: analyst.cookie });
+    expect(analysis.status).toBe(200);
+    expect(analysis.data.data.quote.input).toBeTruthy();
+    expect(analysis.data.data.boardRate.pricePerKgToman).toBe(50000);
+  });
+});
+
 describe('۱۸ تا ۱۹ — حساب اصلی در migration و setup', () => {
   it('۱۹) اولین Setup در دیتابیس خالی حساب اصلی می‌سازد', async () => {
     const primary = await client.setupAdmin();

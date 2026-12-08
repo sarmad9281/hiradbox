@@ -3,9 +3,13 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api, ApiError } from '../lib/api';
 import { useApi } from '../lib/useApi';
 import { useToast } from '../lib/toast-hooks';
-import type { QuoteDetailResponse } from '../../shared/api-types';
-import { hasPermission } from '../../shared/permissions';
 import { useAuth } from '../lib/auth-hooks';
+import type {
+  QuoteMutationResponse,
+  QuotePublicResponse,
+  QuoteWorkshopResponse,
+} from '../../shared/api-types';
+import type { QuoteStatus } from '../../shared/types';
 import {
   COVER_KIND_LABELS,
   formatJalaliDate,
@@ -15,6 +19,7 @@ import {
   formatPercent,
   formatToman,
 } from '../lib/format';
+import { hasPermission } from '../../shared/permissions';
 import {
   Alert,
   CheckboxField,
@@ -25,16 +30,27 @@ import {
 } from '../components/ui';
 import { SheetLegend, SheetMap } from '../components/SheetMap';
 
+/**
+ * صفحه داخلی استعلام.
+ *
+ * داده پایه همیشه از `GET /api/quotes/:id` می‌آید (فقط با `view_quotes`).
+ * تحلیل کارگاه (نرخ‌ها، ابعاد گسترده، شیت‌بندی، پرت، ریز هزینه، snapshot و
+ * یادداشت داخلی) از مسیر جداگانه `GET /api/quotes/:id/workshop-analysis` می‌آید
+ * و فقط وقتی نمایش داده می‌شود که کاربر مجوز `view_workshop_analysis` داشته باشد.
+ */
 export default function QuoteDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const toast = useToast();
   const { user } = useAuth();
-  // صفحه داخلی استعلام فقط از endpoint تحلیل کارگاه داده می‌گیرد (نیازمند مجوز اختصاصی)
-  const { data, loading, error, reload } = useApi<QuoteDetailResponse>(
-    id ? `/quotes/${id}/workshop-analysis` : null,
-  );
   const can = (permission: Parameters<typeof hasPermission>[1]) => (user ? hasPermission(user, permission) : false);
+  const canAnalyze = can('view_workshop_analysis');
+
+  const { data, loading, error, reload } = useApi<QuotePublicResponse>(id ? `/quotes/${id}` : null);
+  const analysisApi = useApi<QuoteWorkshopResponse>(
+    id && canAnalyze ? `/quotes/${id}/workshop-analysis` : null,
+  );
+
   const [pending, setPending] = useState<string | null>(null);
   const [confirmManual, setConfirmManual] = useState(false);
 
@@ -42,10 +58,13 @@ export default function QuoteDetailPage() {
   if (error) return <ErrorState message={error} onRetry={reload} />;
   if (!data) return null;
 
-  const { quote, customer, result, boardRate, coverRate, settings, constants } = data;
-  const boardPlan = result.chosenBoardPlan;
+  const { quote, customer } = data;
+  const analysis = canAnalyze ? analysisApi.data : null;
   const isFinal = quote.status === 'final';
   const isDraft = quote.status === 'draft';
+  const finalTotalToman = isFinal && quote.finalTotalToman !== null
+    ? quote.finalTotalToman
+    : (analysis?.result.totals.finalTotalToman ?? quote.finalTotalToman ?? 0);
 
   const runAction = async (label: string, action: () => Promise<unknown>) => {
     setPending(label);
@@ -53,6 +72,7 @@ export default function QuoteDetailPage() {
       await action();
       toast.success('عملیات انجام شد.');
       reload();
+      analysisApi.reload();
     } catch (err) {
       toast.error(err instanceof ApiError ? err.message : 'عملیات ناموفق بود.');
     } finally {
@@ -65,9 +85,13 @@ export default function QuoteDetailPage() {
       toast.error('برای نهایی‌سازی باید تأیید هزینه‌های دستی را علامت بزنید.');
       return;
     }
+    if (!analysis) {
+      toast.error('برای نهایی‌سازی، ورودی کامل استعلام لازم است؛ مجوز «مشاهده تحلیل کارگاه» را بگیرید.');
+      return;
+    }
     await runAction('finalize', async () => {
       await api.put(`/quotes/${quote.id}`, {
-        ...quote.input,
+        ...analysis.quote.input,
         manualCostsConfirmed: true,
       });
       await api.post(`/quotes/${quote.id}/finalize`);
@@ -77,7 +101,7 @@ export default function QuoteDetailPage() {
   const duplicate = async () => {
     setPending('duplicate');
     try {
-      const created = await api.post<QuoteDetailResponse>(`/quotes/${quote.id}/duplicate`);
+      const created = await api.post<QuoteMutationResponse>(`/quotes/${quote.id}/duplicate`);
       toast.success(`پیش‌نویس جدید ${created.quote.number} ساخته شد.`);
       navigate(`/quotes/${created.quote.id}`);
     } catch (err) {
@@ -86,6 +110,11 @@ export default function QuoteDetailPage() {
       setPending(null);
     }
   };
+
+  const result = analysis?.result ?? null;
+  const boardPlan = result?.chosenBoardPlan ?? null;
+  const boardRate = analysis?.boardRate ?? null;
+  const coverRate = analysis?.coverRate ?? null;
 
   return (
     <>
@@ -96,7 +125,7 @@ export default function QuoteDetailPage() {
         }`}
         actions={
           <>
-            <StatusBadge status={quote.status} />
+            <StatusBadge status={quote.status as QuoteStatus} />
             <Link to="/quotes" className="btn btn--sm">
               فهرست
             </Link>
@@ -110,7 +139,7 @@ export default function QuoteDetailPage() {
                 چاپ پیش‌فاکتور
               </Link>
             ) : null}
-            {isFinal && can('view_workshop_analysis') ? (
+            {isFinal && canAnalyze ? (
               <Link to={`/print/analysis/${quote.id}`} className="btn btn--sm" target="_blank" rel="noreferrer">
                 برگه تحلیل کارگاه
               </Link>
@@ -138,7 +167,17 @@ export default function QuoteDetailPage() {
         </Alert>
       ) : null}
 
-      {result.errors.length > 0 ? (
+      {!canAnalyze ? (
+        <Alert kind="info">
+          تحلیل کارگاه (نرخ‌ها، شیت‌بندی، پرت و ریز هزینه‌ها) فقط با مجوز «مشاهده تحلیل کارگاه» نمایش داده می‌شود.
+        </Alert>
+      ) : null}
+
+      {canAnalyze && analysisApi.error ? (
+        <Alert kind="error">دریافت تحلیل کارگاه ناموفق بود: {analysisApi.error}</Alert>
+      ) : null}
+
+      {result && result.errors.length > 0 ? (
         <Alert kind="error" title="خطای محاسبه">
           <ul>
             {result.errors.map((message) => (
@@ -169,110 +208,124 @@ export default function QuoteDetailPage() {
               <dd>جعبه دوتکه معمولی</dd>
               <dt>عرض × طول داخلی</dt>
               <dd className="mono">
-                {formatNumber(quote.input.widthMm)} × {formatNumber(quote.input.lengthMm)} mm
+                {formatNumber(quote.box.widthMm)} × {formatNumber(quote.box.lengthMm)} mm
               </dd>
               <dt>ارتفاع کفی / درب</dt>
               <dd className="mono">
-                {formatNumber(quote.input.baseHeightMm)} / {formatNumber(quote.input.lidHeightMm)} mm
+                {formatNumber(quote.box.baseHeightMm)} / {formatNumber(quote.box.lidHeightMm)} mm
               </dd>
               <dt>تیراژ</dt>
-              <dd className="mono">{formatNumber(quote.input.quantity)} عدد</dd>
-              <dt>مقوا</dt>
-              <dd>
-                {boardRate?.title ?? '—'} ({formatNumber(boardRate?.thicknessMm ?? 0, 1)} mm)
-              </dd>
-              <dt>روکش</dt>
-              <dd>
-                {coverRate?.title ?? '—'}{' '}
-                {coverRate ? `(${COVER_KIND_LABELS[coverRate.kind] ?? coverRate.kind})` : ''}
-              </dd>
-              <dt>ضایعات مقوا</dt>
-              <dd className="mono">{formatPercent(quote.input.wastePercent)}</dd>
-              <dt>شیت اضافه روکش</dt>
-              <dd className="mono">{formatNumber(quote.input.extraCoverSheets)}</dd>
+              <dd className="mono">{formatNumber(quote.box.quantity)} عدد</dd>
+              {analysis ? (
+                <>
+                  <dt>مقوا</dt>
+                  <dd>
+                    {boardRate?.title ?? '—'} ({formatNumber(boardRate?.thicknessMm ?? 0, 1)} mm)
+                  </dd>
+                  <dt>روکش</dt>
+                  <dd>
+                    {coverRate?.title ?? '—'}{' '}
+                    {coverRate ? `(${COVER_KIND_LABELS[coverRate.kind] ?? coverRate.kind})` : ''}
+                  </dd>
+                  <dt>ضایعات مقوا</dt>
+                  <dd className="mono">{formatPercent(analysis.quote.input.wastePercent)}</dd>
+                  <dt>شیت اضافه روکش</dt>
+                  <dd className="mono">{formatNumber(analysis.quote.input.extraCoverSheets)}</dd>
+                </>
+              ) : null}
             </dl>
           </div>
 
-          <div className="card">
-            <h2 className="card__title">ابعاد گسترده</h2>
-            <dl className="print-kv">
-              <dt>مقوای کفی</dt>
-              <dd className="mono">
-                {formatMm(result.dimensions.board.baseWidthMm)} × {formatMm(result.dimensions.board.baseLengthMm)}
-              </dd>
-              <dt>مقوای درب</dt>
-              <dd className="mono">
-                {formatMm(result.dimensions.board.lidWidthMm)} × {formatMm(result.dimensions.board.lidLengthMm)}
-              </dd>
-              <dt>روکش کفی</dt>
-              <dd className="mono">
-                {formatMm(result.dimensions.cover.baseWidthMm)} × {formatMm(result.dimensions.cover.baseLengthMm)}
-              </dd>
-              <dt>روکش درب</dt>
-              <dd className="mono">
-                {formatMm(result.dimensions.cover.lidWidthMm)} × {formatMm(result.dimensions.cover.lidLengthMm)}
-              </dd>
-            </dl>
-          </div>
-
-          {boardPlan ? (
-            <div className="card">
-              <h2 className="card__title">شیت‌بندی مقوا</h2>
-              <div className="print-kv tiny">
-                <dt>چیدمان</dt>
-                <dd>{boardPlan.label}</dd>
-                <dt>کفی / درب در هر ورق</dt>
-                <dd className="mono">
-                  {formatNumber(boardPlan.basePerSheet)} / {formatNumber(boardPlan.lidPerSheet)}
-                </dd>
-                <dt>ورق موردنیاز</dt>
-                <dd className="mono">{formatNumber(result.quantities.boardSheets)}</dd>
-                <dt>پرت</dt>
-                <dd className="mono">{formatPercent(boardPlan.wastePercent)}</dd>
+          {result ? (
+            <>
+              <div className="card">
+                <h2 className="card__title">ابعاد گسترده</h2>
+                <dl className="print-kv">
+                  <dt>مقوای کفی</dt>
+                  <dd className="mono">
+                    {formatMm(result.dimensions.board.baseWidthMm)} × {formatMm(result.dimensions.board.baseLengthMm)}
+                  </dd>
+                  <dt>مقوای درب</dt>
+                  <dd className="mono">
+                    {formatMm(result.dimensions.board.lidWidthMm)} × {formatMm(result.dimensions.board.lidLengthMm)}
+                  </dd>
+                  <dt>روکش کفی</dt>
+                  <dd className="mono">
+                    {formatMm(result.dimensions.cover.baseWidthMm)} × {formatMm(result.dimensions.cover.baseLengthMm)}
+                  </dd>
+                  <dt>روکش درب</dt>
+                  <dd className="mono">
+                    {formatMm(result.dimensions.cover.lidWidthMm)} × {formatMm(result.dimensions.cover.lidLengthMm)}
+                  </dd>
+                </dl>
               </div>
-              <div className="mt-1 grid grid--2">
-                {boardPlan.layouts.map((layout, index) => (
-                  <div key={index}>
-                    <SheetMap
-                      layout={layout}
-                      title={boardPlan.layouts.length > 1 ? (index === 0 ? 'ورق کفی' : 'ورق درب') : 'ورق ترکیبی'}
-                    />
+
+              {boardPlan ? (
+                <div className="card">
+                  <h2 className="card__title">شیت‌بندی مقوا</h2>
+                  <div className="print-kv tiny">
+                    <dt>چیدمان</dt>
+                    <dd>{boardPlan.label}</dd>
+                    <dt>کفی / درب در هر ورق</dt>
+                    <dd className="mono">
+                      {formatNumber(boardPlan.basePerSheet)} / {formatNumber(boardPlan.lidPerSheet)}
+                    </dd>
+                    <dt>ورق موردنیاز</dt>
+                    <dd className="mono">{formatNumber(result.quantities.boardSheets)}</dd>
+                    <dt>پرت</dt>
+                    <dd className="mono">{formatPercent(boardPlan.wastePercent)}</dd>
                   </div>
-                ))}
-              </div>
-              <SheetLegend showLid={boardPlan.layouts.length === 1} />
-            </div>
+                  <div className="mt-1 grid grid--2">
+                    {boardPlan.layouts.map((layout, index) => (
+                      <div key={index}>
+                        <SheetMap
+                          layout={layout}
+                          title={boardPlan.layouts.length > 1 ? (index === 0 ? 'ورق کفی' : 'ورق درب') : 'ورق ترکیبی'}
+                        />
+                      </div>
+                    ))}
+                  </div>
+                  <SheetLegend showLid={boardPlan.layouts.length === 1} />
+                </div>
+              ) : null}
+
+              {result.coverPlan.layouts.length > 0 ? (
+                <div className="card">
+                  <h2 className="card__title">شیت‌بندی روکش</h2>
+                  <div className="print-kv tiny">
+                    <dt>نوع چیدمان</dt>
+                    <dd>{result.coverPlan.pattern === 'combined' ? 'ترکیبی روی یک شیت' : 'شیت‌های جداگانه کفی و درب'}</dd>
+                    <dt>بازده کفی / درب</dt>
+                    <dd className="mono">
+                      {formatNumber(result.coverPlan.basePerSheet)} / {formatNumber(result.coverPlan.lidPerSheet)}
+                    </dd>
+                    <dt>شیت موردنیاز</dt>
+                    <dd className="mono">{formatNumber(result.quantities.coverSheets)}</dd>
+                    <dt>پرت</dt>
+                    <dd className="mono">{formatPercent(result.coverPlan.wastePercent)}</dd>
+                  </div>
+                  <div className="mt-1 grid grid--2">
+                    {result.coverPlan.layouts.map((layout, index) => (
+                      <SheetMap
+                        key={index}
+                        layout={layout}
+                        title={
+                          result.coverPlan.pattern === 'combined'
+                            ? 'شیت روکش ترکیبی'
+                            : index === 0
+                              ? 'شیت روکش کفی'
+                              : 'شیت روکش درب'
+                        }
+                      />
+                    ))}
+                  </div>
+                  <SheetLegend showLid={result.coverPlan.pattern === 'combined'} />
+                </div>
+              ) : null}
+            </>
           ) : null}
 
-          {result.coverPlan.layouts.length > 0 ? (
-            <div className="card">
-              <h2 className="card__title">شیت‌بندی روکش</h2>
-              <div className="print-kv tiny">
-                <dt>نوع چیدمان</dt>
-                <dd>{result.coverPlan.pattern === 'combined' ? 'ترکیبی روی یک شیت' : 'شیت‌های جداگانه کفی و درب'}</dd>
-                <dt>بازده کفی / درب</dt>
-                <dd className="mono">
-                  {formatNumber(result.coverPlan.basePerSheet)} / {formatNumber(result.coverPlan.lidPerSheet)}
-                </dd>
-                <dt>شیت موردنیاز</dt>
-                <dd className="mono">{formatNumber(result.quantities.coverSheets)}</dd>
-                <dt>پرت</dt>
-                <dd className="mono">{formatPercent(result.coverPlan.wastePercent)}</dd>
-              </div>
-              <div className="mt-1 grid grid--2">
-                {result.coverPlan.layouts.map((layout, index) => (
-                  <SheetMap
-                    key={index}
-                    layout={layout}
-                    title={result.coverPlan.pattern === 'combined' ? 'شیت روکش ترکیبی' : index === 0 ? 'شیت روکش کفی' : 'شیت روکش درب'}
-                  />
-                ))}
-              </div>
-              <SheetLegend showLid={result.coverPlan.pattern === 'combined'} />
-            </div>
-          ) : null}
-
-          {quote.internalNote || quote.customerNote ? (
+          {analysis?.quote.internalNote || quote.customerNote ? (
             <div className="card">
               <h2 className="card__title">توضیحات</h2>
               {quote.customerNote ? (
@@ -280,9 +333,9 @@ export default function QuoteDetailPage() {
                   <strong>قابل نمایش به مشتری:</strong> {quote.customerNote}
                 </p>
               ) : null}
-              {quote.internalNote ? (
+              {analysis?.quote.internalNote ? (
                 <p className="mb-0">
-                  <strong>داخلی:</strong> {quote.internalNote}
+                  <strong>داخلی:</strong> {analysis.quote.internalNote}
                 </p>
               ) : null}
             </div>
@@ -303,7 +356,7 @@ export default function QuoteDetailPage() {
                     type="button"
                     className="btn btn--primary"
                     onClick={() => void finalize()}
-                    disabled={pending !== null || !confirmManual}
+                    disabled={pending !== null || !confirmManual || !analysis}
                   >
                     {pending === 'finalize' ? 'در حال نهایی‌سازی…' : 'نهایی‌سازی استعلام'}
                   </button>
@@ -346,74 +399,94 @@ export default function QuoteDetailPage() {
         <aside className="aside-sticky">
           <div className="card">
             <h2 className="card__title">ریز هزینه‌ها (تومان)</h2>
-            <div className="summary-line">
-              <span>مقوا ({formatNumber(result.quantities.boardSheets)} ورق)</span>
-              <span className="summary-line__value">{formatToman(result.pricing.boardCostToman)}</span>
-            </div>
-            <div className="summary-line">
-              <span>روکش ({formatNumber(result.quantities.coverSheets)} شیت)</span>
-              <span className="summary-line__value">{formatToman(result.pricing.coverCostToman)}</span>
-            </div>
-            <div className="summary-line">
-              <span>خدمات و اجرت دستی</span>
-              <span className="summary-line__value">{formatToman(result.pricing.servicesCostToman)}</span>
-            </div>
-            <div className="summary-line">
-              <span>چاپ و سلفون</span>
-              <span className="summary-line__value">{formatToman(result.pricing.printCostToman)}</span>
-            </div>
-            <div className="summary-line">
-              <span>متعلقات</span>
-              <span className="summary-line__value">{formatToman(result.pricing.accessoriesCostToman)}</span>
-            </div>
-            <div className="summary-line">
-              <span>سایر</span>
-              <span className="summary-line__value">{formatToman(result.pricing.otherCostToman)}</span>
-            </div>
-            <div className="summary-line" style={{ fontWeight: 700 }}>
-              <span>جمع پایه</span>
-              <span className="summary-line__value">{formatToman(result.pricing.baseCostToman)}</span>
-            </div>
-            <div className="summary-line">
-              <span>سود ({formatPercent(quote.input.profitPercent)})</span>
-              <span className="summary-line__value">{formatToman(result.pricing.profitToman)}</span>
-            </div>
-            <div className="summary-line">
-              <span>تخفیف</span>
-              <span className="summary-line__value">− {formatToman(result.pricing.discountToman)}</span>
-            </div>
-            <div className="summary-line">
-              <span>مالیات</span>
-              <span className="summary-line__value">{formatToman(result.pricing.taxToman)}</span>
-            </div>
-            <div className="summary-line summary-line--total">
-              <span>مبلغ نهایی</span>
-              <span className="summary-line__value">
-                {formatToman(isFinal && quote.finalTotalToman !== null ? quote.finalTotalToman : result.totals.finalTotalToman)}
-              </span>
-            </div>
-            <p className="tiny muted mt-1 mb-0">
-              قیمت واحد: {formatToman(result.totals.unitPriceToman)} — معادل ریالی:{' '}
-              {formatNumber((isFinal && quote.finalTotalToman !== null ? quote.finalTotalToman : result.totals.finalTotalToman) * 10)} ریال
-            </p>
+            {result ? (
+              <>
+                <div className="summary-line">
+                  <span>مقوا ({formatNumber(result.quantities.boardSheets)} ورق)</span>
+                  <span className="summary-line__value">{formatToman(result.pricing.boardCostToman)}</span>
+                </div>
+                <div className="summary-line">
+                  <span>روکش ({formatNumber(result.quantities.coverSheets)} شیت)</span>
+                  <span className="summary-line__value">{formatToman(result.pricing.coverCostToman)}</span>
+                </div>
+                <div className="summary-line">
+                  <span>خدمات و اجرت دستی</span>
+                  <span className="summary-line__value">{formatToman(result.pricing.servicesCostToman)}</span>
+                </div>
+                <div className="summary-line">
+                  <span>چاپ و سلفون</span>
+                  <span className="summary-line__value">{formatToman(result.pricing.printCostToman)}</span>
+                </div>
+                <div className="summary-line">
+                  <span>متعلقات</span>
+                  <span className="summary-line__value">{formatToman(result.pricing.accessoriesCostToman)}</span>
+                </div>
+                <div className="summary-line">
+                  <span>سایر</span>
+                  <span className="summary-line__value">{formatToman(result.pricing.otherCostToman)}</span>
+                </div>
+                <div className="summary-line" style={{ fontWeight: 700 }}>
+                  <span>جمع پایه</span>
+                  <span className="summary-line__value">{formatToman(result.pricing.baseCostToman)}</span>
+                </div>
+                <div className="summary-line">
+                  <span>سود ({formatPercent(analysis!.quote.input.profitPercent)})</span>
+                  <span className="summary-line__value">{formatToman(result.pricing.profitToman)}</span>
+                </div>
+                <div className="summary-line">
+                  <span>تخفیف</span>
+                  <span className="summary-line__value">− {formatToman(result.pricing.discountToman)}</span>
+                </div>
+                <div className="summary-line">
+                  <span>مالیات</span>
+                  <span className="summary-line__value">{formatToman(result.pricing.taxToman)}</span>
+                </div>
+                <div className="summary-line summary-line--total">
+                  <span>مبلغ نهایی</span>
+                  <span className="summary-line__value">{formatToman(finalTotalToman)}</span>
+                </div>
+                <p className="tiny muted mt-1 mb-0">
+                  قیمت واحد: {formatToman(result.totals.unitPriceToman)} — معادل ریالی:{' '}
+                  {formatNumber(finalTotalToman * 10)} ریال
+                </p>
+              </>
+            ) : (
+              <>
+                <div className="summary-line summary-line--total">
+                  <span>مبلغ نهایی</span>
+                  <span className="summary-line__value">{formatToman(finalTotalToman)}</span>
+                </div>
+                <p className="tiny muted mt-1 mb-0">
+                  ریز هزینه‌ها فقط با مجوز «مشاهده تحلیل کارگاه» نمایش داده می‌شود.
+                </p>
+              </>
+            )}
           </div>
 
           <div className="card">
             <h2 className="card__title">اطلاعات پایه</h2>
             <dl className="print-kv tiny">
-              <dt>ثابت‌های فرمول</dt>
-              <dd className="mono">
-                {formatNumber(constants.boardTrimMm)} / {formatNumber(constants.lidClearanceMm)} /{' '}
-                {formatNumber(constants.coverTurnInMm)}
-              </dd>
+              {analysis ? (
+                <>
+                  <dt>ثابت‌های فرمول</dt>
+                  <dd className="mono">
+                    {formatNumber(analysis.constants.boardTrimMm)} / {formatNumber(analysis.constants.lidClearanceMm)} /{' '}
+                    {formatNumber(analysis.constants.coverTurnInMm)}
+                  </dd>
+                </>
+              ) : null}
               <dt>ثبت‌کننده</dt>
               <dd>{data.createdByName}</dd>
               <dt>نهایی‌کننده</dt>
               <dd>{data.finalizedByName ?? '—'}</dd>
               <dt>مدت اعتبار</dt>
-              <dd>{formatNumber(settings.quoteValidityDays)} روز</dd>
-              <dt>منبع محاسبه</dt>
-              <dd>{data.isSnapshot ? 'snapshot ذخیره‌شده' : 'محاسبه زنده'}</dd>
+              <dd>{formatNumber(data.validityDays)} روز</dd>
+              {analysis ? (
+                <>
+                  <dt>منبع محاسبه</dt>
+                  <dd>{analysis.isSnapshot ? 'snapshot ذخیره‌شده' : 'محاسبه زنده'}</dd>
+                </>
+              ) : null}
               <dt>تاریخ ثبت</dt>
               <dd>{formatJalaliDate(quote.createdAt)}</dd>
             </dl>

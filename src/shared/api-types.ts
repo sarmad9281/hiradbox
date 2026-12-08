@@ -114,12 +114,50 @@ export interface FormulaSnapshot {
   coverTurnInMm: number;
 }
 
+/**
+ * پیش‌نمایش محاسبه (`POST /api/quotes/preview`).
+ *
+ * عدد نهایی/قیمت واحد، خطاها و اخطارها برای همه مجاز است، ولی داده داخلی
+ * (نرخ مقوا و روکش، ثابت‌های فرمول، ریز هزینه، شیت‌بندی، پرت و نقشه چیدمان)
+ * فقط با مجوز `view_workshop_analysis` فرستاده می‌شود.
+ */
 export interface QuotePreviewResponse {
+  /** همیشه: وضعیت محاسبه، خطاها/اخطارها و قیمت واحد */
+  totals: {
+    ok: boolean;
+    errors: string[];
+    warnings: string[];
+    finalTotalToman: number;
+    finalTotalRial: number;
+    unitPriceToman: number;
+    unitPriceRial: number;
+  };
+  /** فقط با مجوز `view_workshop_analysis` */
+  analysis?: QuotePreviewAnalysis | null;
+}
+
+/** داده داخلی پیش‌نمایش — فقط برای دارنده مجوز تحلیل کارگاه */
+export interface QuotePreviewAnalysis {
   result: QuoteEngineResult;
   constants: FormulaSnapshot;
   boardRate: BoardRate;
   coverRate: CoverRate;
   settings: AppSettings;
+}
+
+/**
+ * پاسخ حداقلی عملیات‌های استعلام (ایجاد، ویرایش، نهایی‌سازی، لغو، کپی).
+ * هیچ نرخ، فرمول، ریز هزینه، شیت‌بندی، نقشه، پرت، snapshot یا یادداشت داخلی ندارد.
+ */
+export interface QuoteMutationResponse {
+  quote: {
+    id: string;
+    number: string;
+    status: QuoteStatus;
+    finalTotalToman: number | null;
+    updatedAt: string;
+    revisionOf: string | null;
+  };
 }
 
 /**
@@ -197,8 +235,8 @@ export interface QuoteWorkshopResponse {
 
 /**
  * پاسخ کامل داخلی — همان چیزی که پیش از تفکیک وجود داشت.
- * فقط در مسیرهای محافظت‌شده (`workshop-analysis` و پاسخ ساخت/ویرایش) استفاده می‌شود
- * تا کارکرد فرم و تنظیمات تغییر نکند.
+ * فقط در مسیر محافظت‌شده `GET /api/quotes/:id/workshop-analysis` استفاده می‌شود.
+ * پاسخ عملیات‌های استعلام (`QuoteMutationResponse`) عمداً حداقلی است.
  */
 export interface QuoteDetailResponse {
   quote: {

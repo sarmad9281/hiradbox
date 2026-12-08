@@ -4,8 +4,13 @@ import { api, ApiError } from '../lib/api';
 import { useApi } from '../lib/useApi';
 import { useToast } from '../lib/toast-hooks';
 import { useAuth } from '../lib/auth-hooks';
+import { hasPermission } from '../../shared/permissions';
 import type { AppSettings, BoardRate, CoverRate, Customer, Paginated } from '../../shared/types';
-import type { QuoteDetailResponse, QuotePreviewResponse } from '../../shared/api-types';
+import type {
+  QuoteMutationResponse,
+  QuotePreviewResponse,
+  QuoteWorkshopResponse,
+} from '../../shared/api-types';
 import {
   COVER_KIND_LABELS,
   formatNumber,
@@ -50,7 +55,11 @@ export default function QuoteFormPage() {
   const boardApi = useApi<BoardRate[]>('/rates/board');
   const coverApi = useApi<CoverRate[]>('/rates/cover');
   const settingsApi = useApi<AppSettings>('/settings');
-  const quoteApi = useApi<QuoteDetailResponse>(isEdit && id ? `/quotes/${id}` : null);
+  // ویرایش پیش‌نویس به ورودی کامل نیاز دارد، پس از مسیر محافظت‌شده تحلیل کارگاه می‌خوانیم
+  const canAnalyze = user ? hasPermission(user, 'view_workshop_analysis') : false;
+  const quoteApi = useApi<QuoteWorkshopResponse>(
+    isEdit && id && canAnalyze ? `/quotes/${id}/workshop-analysis` : null,
+  );
 
   // مقدار پایه فرم از داده‌های بارگذاری‌شده مشتق می‌شود (بدون setState داخل effect)
   const baseForm = useMemo<QuoteFormState | null>(() => {
@@ -137,7 +146,8 @@ export default function QuoteFormPage() {
     setForm((prev) => ({ ...prev, [key]: value }));
   }, []);
 
-  const canPreview = useMemo(() => {
+  // پیش‌نمایش فقط برای دارنده مجوز تحلیل کارگاه معنا دارد (وگرنه Worker داده داخلی نمی‌فرستد)
+  const previewReady = useMemo(() => {
     return Boolean(
       form.customerId &&
         form.boardRateId &&
@@ -152,9 +162,9 @@ export default function QuoteFormPage() {
 
   // پیش‌نمایش زنده محاسبه (با تأخیر کوتاه)
   const previewSeq = useRef(0);
-  const effectivePreview = initialized && canPreview ? preview : null;
+  const effectivePreview = initialized && previewReady && canAnalyze ? preview : null;
   useEffect(() => {
-    if (!initialized || !canPreview) {
+    if (!initialized || !previewReady || !canAnalyze) {
       previewSeq.current += 1;
       return;
     }
@@ -178,7 +188,7 @@ export default function QuoteFormPage() {
         });
     }, 450);
     return () => window.clearTimeout(timer);
-  }, [form, initialized, canPreview]);
+  }, [form, initialized, previewReady, canAnalyze]);
 
   const validateBeforeSave = (): boolean => {
     const errors: Record<string, string> = {};
@@ -205,11 +215,11 @@ export default function QuoteFormPage() {
     try {
       const body = toApiQuoteInput(form);
       if (isEdit && id) {
-        await api.put<QuoteDetailResponse>(`/quotes/${id}`, body);
+        await api.put<QuoteMutationResponse>(`/quotes/${id}`, body);
         toast.success('پیش‌نویس ذخیره شد.');
         return id;
       }
-      const created = await api.post<QuoteDetailResponse>('/quotes', body);
+      const created = await api.post<QuoteMutationResponse>('/quotes', body);
       toast.success(`پیش‌نویس ${created.quote.number} ذخیره شد.`);
       navigate(`/quotes/${created.quote.id}`, { replace: true });
       return created.quote.id;
@@ -232,7 +242,7 @@ export default function QuoteFormPage() {
       setFormError('برای نهایی‌سازی باید تأیید کنید که هزینه‌های دستی و خدمات بررسی شده است.');
       return;
     }
-    if (preview && (!preview.result.ok || preview.result.errors.length > 0)) {
+    if (preview && (!preview.totals.ok || preview.totals.errors.length > 0)) {
       setFormError('محاسبه معتبر نیست؛ خطاهای نمایش‌داده‌شده را برطرف کنید.');
       return;
     }
@@ -242,13 +252,13 @@ export default function QuoteFormPage() {
       const body = toApiQuoteInput(form);
       let quoteId = id ?? null;
       if (isEdit && id) {
-        await api.put<QuoteDetailResponse>(`/quotes/${id}`, body);
+        await api.put<QuoteMutationResponse>(`/quotes/${id}`, body);
       } else {
-        const created = await api.post<QuoteDetailResponse>('/quotes', body);
+        const created = await api.post<QuoteMutationResponse>('/quotes', body);
         quoteId = created.quote.id;
       }
       if (!quoteId) throw new Error('شناسه استعلام نامشخص است.');
-      await api.post<QuoteDetailResponse>(`/quotes/${quoteId}/finalize`);
+      await api.post<QuoteMutationResponse>(`/quotes/${quoteId}/finalize`);
       toast.success('استعلام نهایی شد.');
       navigate(`/quotes/${quoteId}`, { replace: true });
     } catch (err) {
@@ -263,6 +273,14 @@ export default function QuoteFormPage() {
     }
   };
 
+  if (isEdit && !canAnalyze) {
+    return (
+      <Alert kind="info" title="دسترسی کافی نیست">
+        برای ویرایش پیش‌نویس، علاوه بر مجوز «ویرایش پیش‌نویس»، مجوز «مشاهده تحلیل کارگاه» لازم است؛ چون فرم ویرایش
+        ورودی‌های کامل (نرخ‌ها، هزینه‌های دستی و یادداشت داخلی) را نمایش می‌دهد.
+      </Alert>
+    );
+  }
   if (isEdit && quoteApi.loading && !initialized) return <Loading label="در حال دریافت استعلام…" />;
   if (isEdit && quoteApi.error) return <ErrorState message={quoteApi.error} onRetry={quoteApi.reload} />;
   if (!isEdit && (customersApi.loading || boardApi.loading || coverApi.loading || settingsApi.loading) && !initialized) {
@@ -529,7 +547,7 @@ export default function QuoteFormPage() {
                 type="button"
                 className="btn"
                 onClick={() => void saveAndFinalize()}
-                disabled={finalizing || saving || !form.manualCostsConfirmed || !canPreview}
+                disabled={finalizing || saving || !form.manualCostsConfirmed || !previewReady}
               >
                 {finalizing ? 'در حال نهایی‌سازی…' : 'ذخیره و نهایی‌سازی'}
               </button>
@@ -547,8 +565,9 @@ export default function QuoteFormPage() {
           </h2>
           <QuoteSummaryPanel
             preview={effectivePreview}
-            loading={previewLoading && canPreview}
-            error={canPreview ? previewError : null}
+            loading={previewLoading && previewReady && canAnalyze}
+            error={previewReady && canAnalyze ? previewError : null}
+            canAnalyze={canAnalyze}
           />
         </aside>
       </div>

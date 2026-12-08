@@ -23,6 +23,11 @@ import type { QuoteEngineInput, QuoteEngineResult } from '../../shared/quote-eng
 import type { AppSettings, QuoteStatus } from '../../shared/types';
 import { toJalaliParts } from '../../shared/jalali';
 import { requirePermission } from '../lib/access';
+import {
+  buildPreviewResponse,
+  toQuoteMutationResponse,
+  toQuotePublicFields,
+} from '../lib/quote-payloads';
 import type { PermissionKey } from '../../shared/permissions';
 
 type AppEnv = { Bindings: Env; Variables: { auth: AuthContext } };
@@ -147,19 +152,17 @@ quotes.post('/preview', async (c) => {
   const settings = await loadSettings(c.env.DB);
   const materials = await loadMaterials(c.env.DB, input.boardRateId, input.coverRateId);
   const result = runEngine(engineInput, settings, materials);
+
+  // داده داخلی پیش‌نمایش فقط با مجوز تحلیل کارگاه؛ مجوز create_quotes به‌تنهایی کافی نیست.
   return c.json({
     ok: true,
-    data: {
+    data: buildPreviewResponse({
+      user: c.get('auth').user,
       result,
-      constants: {
-        boardTrimMm: settings.boardTrimMm,
-        lidClearanceMm: settings.lidClearanceMm,
-        coverTurnInMm: settings.coverTurnInMm,
-      },
+      settings,
       boardRate: materials.board,
       coverRate: materials.cover,
-      settings,
-    },
+    }),
   });
 });
 
@@ -438,25 +441,7 @@ quotes.get('/:id', async (c) => {
   return c.json({
     ok: true,
     data: {
-      quote: {
-        id: row.id,
-        number: row.number,
-        status: row.status,
-        createdAt: row.created_at,
-        updatedAt: row.updated_at,
-        finalizedAt: row.finalized_at,
-        revisionOf: row.revision_of,
-        revisionOfNumber: row.revision_of_number,
-        customerNote: row.customer_note,
-        finalTotalToman: row.final_total_toman,
-        box: {
-          widthMm: row.width_mm,
-          lengthMm: row.length_mm,
-          baseHeightMm: row.base_height_mm,
-          lidHeightMm: row.lid_height_mm,
-          quantity: row.quantity,
-        },
-      },
+      quote: toQuotePublicFields(row),
       customer: customerRow ? mapCustomer(customerRow) : null,
       createdByName: row.created_by_name,
       finalizedByName: row.finalized_by_name,
@@ -606,7 +591,7 @@ quotes.post('/', async (c) => {
   });
 
   const row = await c.env.DB.prepare(`${QUOTE_SELECT} WHERE q.id = ?`).bind(id).first<QuoteFullRow>();
-  return c.json({ ok: true, data: await buildQuoteDetail(c.env.DB, row!) }, 201);
+  return c.json({ ok: true, data: toQuoteMutationResponse(row!) }, 201);
 });
 
 /* ----------------------------- ویرایش پیش‌نویس ---------------------------- */
@@ -673,7 +658,7 @@ quotes.put('/:id', async (c) => {
   });
 
   const row = await c.env.DB.prepare(`${QUOTE_SELECT} WHERE q.id = ?`).bind(id).first<QuoteFullRow>();
-  return c.json({ ok: true, data: await buildQuoteDetail(c.env.DB, row!) });
+  return c.json({ ok: true, data: toQuoteMutationResponse(row!) });
 });
 
 /* ------------------------------ نهایی‌سازی ------------------------------- */
@@ -779,7 +764,7 @@ quotes.post('/:id/finalize', async (c) => {
   });
 
   const row = await c.env.DB.prepare(`${QUOTE_SELECT} WHERE q.id = ?`).bind(id).first<QuoteFullRow>();
-  return c.json({ ok: true, data: await buildQuoteDetail(c.env.DB, row!) });
+  return c.json({ ok: true, data: toQuoteMutationResponse(row!) });
 });
 
 /* -------------------------------- لغو ----------------------------------- */
@@ -805,7 +790,7 @@ quotes.post('/:id/cancel', async (c) => {
   });
 
   const row = await c.env.DB.prepare(`${QUOTE_SELECT} WHERE q.id = ?`).bind(id).first<QuoteFullRow>();
-  return c.json({ ok: true, data: await buildQuoteDetail(c.env.DB, row!) });
+  return c.json({ ok: true, data: toQuoteMutationResponse(row!) });
 });
 
 /* --------------------- کپی به پیش‌نویس جدید با نرخ‌های روز --------------------- */
@@ -881,7 +866,7 @@ quotes.post('/:id/duplicate', async (c) => {
 
   await Promise.resolve(settings);
   const row = await c.env.DB.prepare(`${QUOTE_SELECT} WHERE q.id = ?`).bind(newId).first<QuoteFullRow>();
-  return c.json({ ok: true, data: await buildQuoteDetail(c.env.DB, row!) }, 201);
+  return c.json({ ok: true, data: toQuoteMutationResponse(row!) }, 201);
 });
 
 export default quotes;
