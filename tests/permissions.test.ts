@@ -823,7 +823,8 @@ describe('۲۱ — داشبورد مجوزمحور', () => {
 });
 
 describe('۲۳ — مجوزهای پیش‌فرض مدیر تازه‌ساخته‌شده', () => {
-  const OPERATIONAL: (typeof ALL_PERMISSIONS)[number][] = [
+  /** مدیر تازه دقیقاً ۱۳ مجوز دارد: همه به‌جز manage_users */
+  const EXPECTED: (typeof ALL_PERMISSIONS)[number][] = [
     'view_customers',
     'manage_customers',
     'view_rates',
@@ -835,14 +836,20 @@ describe('۲۳ — مجوزهای پیش‌فرض مدیر تازه‌ساخته
     'cancel_quotes',
     'print_customer_quote',
     'view_workshop_analysis',
+    'view_audit',
+    'manage_settings',
   ];
-  const SENSITIVE: (typeof ALL_PERMISSIONS)[number][] = ['manage_users', 'manage_settings', 'view_audit'];
 
-  it('فهرست پیش‌فرض دقیقاً مجوزهای عملیاتی است', () => {
-    expect(DEFAULT_ADMIN_EXCLUDED).toEqual(SENSITIVE);
-    expect([...DEFAULT_ADMIN_PERMISSIONS].sort()).toEqual([...OPERATIONAL].sort());
+  it('فهرست استثنا فقط manage_users است', () => {
+    expect(DEFAULT_ADMIN_EXCLUDED).toEqual(['manage_users']);
+  });
+
+  it('فهرست پیش‌فرض دقیقاً ۱۳ مجوز است (همه به‌جز manage_users)', () => {
+    expect(DEFAULT_ADMIN_PERMISSIONS).toHaveLength(13);
+    expect([...DEFAULT_ADMIN_PERMISSIONS].sort()).toEqual([...EXPECTED].sort());
     // ترتیب رسمی فهرست حفظ می‌شود
-    expect(DEFAULT_ADMIN_PERMISSIONS).toEqual(ALL_PERMISSIONS.filter((p) => !SENSITIVE.includes(p)));
+    expect(DEFAULT_ADMIN_PERMISSIONS).toEqual(ALL_PERMISSIONS.filter((p) => p !== 'manage_users'));
+    expect(DEFAULT_ADMIN_PERMISSIONS).not.toContain('manage_users');
   });
 
   it('مدیر تازه در API دقیقاً همین فهرست را می‌گیرد', async () => {
@@ -857,25 +864,28 @@ describe('۲۳ — مجوزهای پیش‌فرض مدیر تازه‌ساخته
     expect(created.data.data.permissions).toEqual(DEFAULT_ADMIN_PERMISSIONS);
   });
 
-  it('مدیر تازه به مدیریت کاربران، تنظیمات و گزارش فعالیت‌ها دسترسی ندارد', async () => {
+  it('مدیر تازه فقط به مدیریت کاربران دسترسی ندارد؛ تنظیمات و گزارش فعالیت باز است', async () => {
     const { primary } = await seedQuote();
     const manager = await client.createAdminWith(primary, 'defadmin2', DEFAULT_ADMIN_PERMISSIONS);
 
     const users = await client.request('/api/users', { cookie: manager.cookie });
     expect(users.status).toBe(403);
 
+    // تنظیمات و گزارش فعالیت‌ها در فهرست پیش‌فرض هستند
     const settingsRead = await client.request('/api/settings', { cookie: manager.cookie });
+    expect(settingsRead.status).toBe(200);
     const update = await client.request('/api/settings', {
       method: 'PUT',
       cookie: manager.cookie,
       csrf: manager.csrfToken,
       body: { ...settingsRead.data.data, boardTrimMm: 27 },
     });
-    expect(update.status).toBe(403);
+    expect(update.status).toBe(200);
 
     const audit = await client.request('/api/audit', { cookie: manager.cookie });
-    expect(audit.status).toBe(403);
+    expect(audit.status).toBe(200);
 
+    // کنترل دسترسی همچنان مجوز نیست و فقط به حساب اصلی تعلق دارد
     const access = await client.request('/api/access/managers', { cookie: manager.cookie });
     expect(access.status).toBe(403);
   });
@@ -941,9 +951,7 @@ describe('۲۳ — مجوزهای پیش‌فرض مدیر تازه‌ساخته
     const oldAccount = await client.request('/api/auth/me', { cookie: primary.cookie });
     expect(oldAccount.data.data.user.isPrimary).toBe(false);
     expect(oldAccount.data.data.user.permissions).toEqual(DEFAULT_ADMIN_PERMISSIONS);
-    for (const permission of SENSITIVE) {
-      expect(oldAccount.data.data.user.permissions).not.toContain(permission);
-    }
+    expect(oldAccount.data.data.user.permissions).not.toContain('manage_users');
   });
 });
 

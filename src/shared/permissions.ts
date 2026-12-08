@@ -125,18 +125,15 @@ export const PERMISSIONS: PermissionDefinition[] = [
 export const ALL_PERMISSIONS: PermissionKey[] = PERMISSIONS.map((permission) => permission.key);
 
 /**
- * مجوزهای پیش‌فرض یک مدیر تازه‌ساخته‌شده.
+ * مجوزی که مدیر تازه‌ساخته‌شده به‌طور پیش‌فرض ندارد.
  *
- * همه مجوزهای عملیاتی، به‌جز مجوزهای حساسی که باید آگاهانه واگذار شوند:
- * - `manage_users`: مدیریت کاربران فقط با واگذاری صریح حساب اصلی
- * - `manage_settings`: تغییر ثابت‌های فرمول و تنظیمات شرکت
- * - `view_audit`: دیدن گزارش فعالیت‌ها و تغییرات حساس
- *
- * «کنترل دسترسی» هم در این فهرست نیست، چون اصلاً مجوز نیست و فقط به حساب اصلی تعلق دارد.
- * ترتیب فیلدها همان ترتیب رسمی `ALL_PERMISSIONS` است.
+ * مدیر تازه همه مجوزها را دارد به‌جز `manage_users`؛ یعنی از ۱۴ مجوز، ۱۳ مجوز را
+ * می‌گیرد. مدیریت کاربران فقط با واگذاری صریح حساب اصلی داده می‌شود.
+ * «کنترل دسترسی» هم اصلاً مجوز نیست و فقط به حساب اصلی تعلق دارد.
  */
-export const DEFAULT_ADMIN_EXCLUDED: PermissionKey[] = ['manage_users', 'manage_settings', 'view_audit'];
+export const DEFAULT_ADMIN_EXCLUDED: PermissionKey[] = ['manage_users'];
 
+/** مجوزهای پیش‌فرض مدیر تازه: دقیقاً ۱۳ مجوز (همه به‌جز `manage_users`)، با ترتیب رسمی فهرست. */
 export const DEFAULT_ADMIN_PERMISSIONS: PermissionKey[] = ALL_PERMISSIONS.filter(
   (permission) => !DEFAULT_ADMIN_EXCLUDED.includes(permission),
 );

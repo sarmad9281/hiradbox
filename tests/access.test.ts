@@ -4,7 +4,6 @@ import {
   effectivePermissions,
   hasPermission,
   ALL_PERMISSIONS,
-  DEFAULT_ADMIN_EXCLUDED,
   DEFAULT_ADMIN_PERMISSIONS,
 } from '../src/shared/permissions';
 
@@ -86,7 +85,7 @@ describe('راه‌اندازی حساب اصلی', () => {
     expect(forbidden.data.error.message).toContain('حساب اصلی');
   });
 
-  it('مدیر جدید فقط مجوزهای عملیاتی را دارد و مجوزهای حساس واگذار نشده‌اند', async () => {
+  it('مدیر جدید همه مجوزها را دارد به‌جزmanage_users', async () => {
     const primary = await client.setupAdmin();
     const created = await client.request('/api/users', {
       method: 'POST',
@@ -97,16 +96,12 @@ describe('راه‌اندازی حساب اصلی', () => {
     expect(created.status).toBe(201);
     const user = created.data.data as { isPrimary: boolean; permissions: string[] };
     expect(user.isPrimary).toBe(false);
-    // مجوزهای عملیاتی به‌صورت پیش‌فرض واگذار می‌شوند
-    for (const permission of ['view_customers', 'manage_customers', 'view_rates', 'manage_rates',
-      'view_quotes', 'create_quotes', 'edit_drafts', 'finalize_quotes', 'cancel_quotes',
-      'print_customer_quote', 'view_workshop_analysis']) {
-      expect(user.permissions).toContain(permission);
-    }
-    // مجوزهای حساس باید آگاهانه واگذار شوند
-    for (const permission of DEFAULT_ADMIN_EXCLUDED) {
-      expect(user.permissions).not.toContain(permission);
-    }
+    // دقیقاً همه مجوزها به‌جز مدیریت کاربران (۱۳ از ۱۴)
+    expect(user.permissions).toEqual(ALL_PERMISSIONS.filter((permission) => permission !== 'manage_users'));
+    expect(user.permissions).not.toContain('manage_users');
+    expect(user.permissions).toEqual(DEFAULT_ADMIN_PERMISSIONS);
+    expect(user.permissions).toContain('manage_settings');
+    expect(user.permissions).toContain('view_audit');
     expect(user.permissions).not.toContain('access.manage');
   });
 });
@@ -115,27 +110,7 @@ describe('واگذاری و گرفتن مجوز', () => {
   it('حساب اصلی می‌تواند مجوز بدهد و بگیرد؛ اثر آن فوری است', async () => {
     const { primary, created } = await makeAdmin('manager3');
 
-    const grant = await client.request(`/api/access/managers/${created.id}/permissions`, {
-      method: 'PUT',
-      cookie: primary.cookie,
-      csrf: primary.csrfToken,
-      body: { permissions: [...created.permissions, 'manage_settings'] },
-    });
-    expect(grant.status).toBe(200);
-    expect(grant.data.data.permissions).toContain('manage_settings');
-
-    // مدیر حالا می‌تواند تنظیمات را تغییر دهد
-    const managerLogin = await client.login('manager3', 'Admin1234');
-    const settings = await client.request('/api/settings', { cookie: managerLogin.cookie! });
-    const update = await client.request('/api/settings', {
-      method: 'PUT',
-      cookie: managerLogin.cookie!,
-      csrf: managerLogin.csrfToken!,
-      body: { ...settings.data.data, boardTrimMm: 17 },
-    });
-    expect(update.status).toBe(200);
-
-    // گرفتن مجوز، بدون خروج کاربر، جلوی ویرایش را می‌گیرد
+    // مدیر پیش‌فرض «مدیریت تنظیمات» را دارد؛ اول این مجوز را می‌گیریم
     const revoke = await client.request(`/api/access/managers/${created.id}/permissions`, {
       method: 'PUT',
       cookie: primary.cookie,
@@ -145,6 +120,45 @@ describe('واگذاری و گرفتن مجوز', () => {
       },
     });
     expect(revoke.status).toBe(200);
+    expect(revoke.data.data.permissions).not.toContain('manage_settings');
+
+    const managerLogin = await client.login('manager3', 'Admin1234');
+    const settings = await client.request('/api/settings', { cookie: managerLogin.cookie! });
+    const blockedFirst = await client.request('/api/settings', {
+      method: 'PUT',
+      cookie: managerLogin.cookie!,
+      csrf: managerLogin.csrfToken!,
+      body: { ...settings.data.data, boardTrimMm: 16 },
+    });
+    expect(blockedFirst.status).toBe(403);
+
+    // واگذاری مجوز، بدون خروج کاربر، فوراً اثر می‌کند
+    const grant = await client.request(`/api/access/managers/${created.id}/permissions`, {
+      method: 'PUT',
+      cookie: primary.cookie,
+      csrf: primary.csrfToken,
+      body: { permissions: [...DEFAULT_ADMIN_PERMISSIONS, 'manage_settings'] },
+    });
+    expect(grant.status).toBe(200);
+
+    const update = await client.request('/api/settings', {
+      method: 'PUT',
+      cookie: managerLogin.cookie!,
+      csrf: managerLogin.csrfToken!,
+      body: { ...settings.data.data, boardTrimMm: 17 },
+    });
+    expect(update.status).toBe(200);
+
+    // و گرفتن دوباره آن، جلوی ویرایش را می‌گیرد
+    const revokeAgain = await client.request(`/api/access/managers/${created.id}/permissions`, {
+      method: 'PUT',
+      cookie: primary.cookie,
+      csrf: primary.csrfToken,
+      body: {
+        permissions: DEFAULT_ADMIN_PERMISSIONS.filter((permission) => permission !== 'manage_settings'),
+      },
+    });
+    expect(revokeAgain.status).toBe(200);
 
     const blocked = await client.request('/api/settings', {
       method: 'PUT',
