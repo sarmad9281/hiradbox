@@ -1,5 +1,7 @@
 import type { BoardRate, CoverKind, CoverRate, Customer, QuoteStatus, Role } from '../../shared/types';
 import { nowIso, uuid } from './util';
+import { ALL_PERMISSIONS } from '../../shared/permissions';
+import { parseStoredPermissions } from './access';
 
 export interface BoardRateRow {
   id: string;
@@ -45,6 +47,8 @@ export interface UserRowDb {
   username: string;
   full_name: string;
   role: Role;
+  is_primary: number;
+  permissions: string | null;
   active: number;
   created_at: string;
   updated_at: string;
@@ -96,11 +100,15 @@ export function mapCustomer(row: CustomerRow): Customer {
 }
 
 export function mapUser(row: UserRowDb) {
+  const isPrimary = row.is_primary === 1;
+  const stored = parseStoredPermissions(row.permissions);
   return {
     id: row.id,
     username: row.username,
     fullName: row.full_name,
     role: row.role,
+    isPrimary,
+    permissions: isPrimary ? [...ALL_PERMISSIONS] : stored,
     active: row.active === 1,
     createdAt: row.created_at,
     updatedAt: row.updated_at,

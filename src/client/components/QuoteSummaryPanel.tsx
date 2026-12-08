@@ -11,11 +11,22 @@ export function QuoteSummaryPanel({
   preview,
   loading,
   error,
+  canAnalyze = true,
 }: {
   preview: QuotePreviewResponse | null;
   loading: boolean;
   error: string | null;
+  /** بدون مجوز تحلیل کارگاه، Worker داده داخلی (نرخ، شیت، نقشه، ریز هزینه) نمی‌فرستد */
+  canAnalyze?: boolean;
 }) {
+  if (!canAnalyze) {
+    return (
+      <Alert kind="info">
+        برای دیدن تحلیل کارگاه (نرخ‌ها، شیت‌بندی و ریز هزینه‌ها) مجوز «مشاهده تحلیل کارگاه» لازم است.
+        ذخیره و نهایی‌سازی استعلام بدون این تحلیل هم انجام می‌شود.
+      </Alert>
+    );
+  }
   if (loading && !preview) return <Loading label="در حال محاسبه…" />;
   if (error) return <Alert kind="error">{error}</Alert>;
   if (!preview) {
@@ -25,8 +36,16 @@ export function QuoteSummaryPanel({
       </Alert>
     );
   }
+  if (!preview.analysis) {
+    return (
+      <Alert kind="info">
+        تحلیل تفصیلی برای این حساب ارسال نشده است. مبلغ نهایی:{' '}
+        {formatToman(preview.totals.finalTotalToman)}
+      </Alert>
+    );
+  }
 
-  const { result, constants, boardRate, coverRate } = preview;
+  const { result, constants, boardRate, coverRate } = preview.analysis;
   const boardPlan = result.chosenBoardPlan;
   const coverLayout = result.coverPlan.layout;
 

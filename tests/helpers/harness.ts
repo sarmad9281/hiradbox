@@ -15,6 +15,7 @@ export interface TestResponseError {
 
 export interface TestResponse {
   ok: boolean;
+  meta?: Record<string, unknown>;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   data: any;
   error: TestResponseError;
@@ -27,6 +28,12 @@ export interface TestClient {
     options?: { method?: string; body?: unknown; cookie?: string; csrf?: string; origin?: string },
   ) => Promise<{ status: number; data: TestResponse; cookie: string | null; raw: Response }>;
   setupAdmin: (username?: string, password?: string) => Promise<{ cookie: string; csrfToken: string; userId: string }>;
+
+  createAdminWith: (
+    primary: { cookie: string; csrfToken: string },
+    username: string,
+    permissions: string[],
+  ) => Promise<{ id: string; cookie: string; csrfToken: string; userId: string }>;
   login: (
     username: string,
     password: string,
@@ -88,7 +95,30 @@ export function createClient(): TestClient {
     };
   };
 
-  return { db, request, setupAdmin, login, close: () => db.close() };
+  const createAdminWith: TestClient['createAdminWith'] = async (primary, username, permissions) => {
+    const created = await request('/api/users', {
+      method: 'POST',
+      cookie: primary.cookie,
+      csrf: primary.csrfToken,
+      body: { fullName: `مدیر ${username}`, username, password: 'Admin1234', role: 'admin' },
+    });
+    if (created.status !== 201) throw new Error(`create admin failed: ${JSON.stringify(created.data)}`);
+    const id = created.data.data.id as string;
+
+    const granted = await request(`/api/access/managers/${id}/permissions`, {
+      method: 'PUT',
+      cookie: primary.cookie,
+      csrf: primary.csrfToken,
+      body: { permissions },
+    });
+    if (granted.status !== 200) throw new Error(`grant failed: ${JSON.stringify(granted.data)}`);
+
+    const session = await login(username, 'Admin1234');
+    if (session.status !== 200) throw new Error(`login failed: ${JSON.stringify(session.data)}`);
+    return { id, cookie: session.cookie!, csrfToken: session.csrfToken!, userId: id };
+  };
+
+  return { db, request, setupAdmin, login, createAdminWith, close: () => db.close() };
 }
 
 /** داده‌های پایه مشترک برای تست‌های سفارش */

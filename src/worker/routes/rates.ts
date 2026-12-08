@@ -1,23 +1,29 @@
 import { Hono } from 'hono';
 import type { Env, AuthContext } from '../types';
-import { conflict, forbidden, notFound, validationError } from '../../shared/errors';
+import { conflict, notFound, validationError } from '../../shared/errors';
 import { nowIso, uuid } from '../lib/util';
 import { Validator, parseBody } from '../lib/validation';
 import { mapBoardRate, mapCoverRate, writeAudit, type BoardRateRow, type CoverRateRow } from '../lib/db';
+import { requirePermission } from '../lib/access';
 
 type AppEnv = { Bindings: Env; Variables: { auth: AuthContext } };
 
 const rates = new Hono<AppEnv>();
 
-function assertAdmin(c: { get: (key: 'auth') => AuthContext }): AuthContext {
-  const auth = c.get('auth');
-  if (auth.user.role !== 'admin') throw forbidden('تغییر نرخ‌ها فقط برای مدیر مجاز است.');
-  return auth;
+/** مشاهده نرخ‌ها */
+function assertViewer(c: { get: (key: 'auth') => AuthContext }): AuthContext {
+  return requirePermission(c.get('auth'), 'view_rates');
+}
+
+/** تغییر نرخ‌ها */
+function assertEditor(c: { get: (key: 'auth') => AuthContext }): AuthContext {
+  return requirePermission(c.get('auth'), 'manage_rates');
 }
 
 /* ------------------------------- نرخ مقوا -------------------------------- */
 
 rates.get('/board', async (c) => {
+  assertViewer(c);
   const includeInactive = c.req.query('includeInactive') === '1';
   const rows = await c.env.DB.prepare(
     `SELECT * FROM board_rates ${includeInactive ? '' : 'WHERE active = 1'} ORDER BY active DESC, effective_from DESC, created_at DESC`,
@@ -26,6 +32,7 @@ rates.get('/board', async (c) => {
 });
 
 rates.get('/board/:id', async (c) => {
+  assertViewer(c);
   const row = await c.env.DB.prepare('SELECT * FROM board_rates WHERE id = ?')
     .bind(c.req.param('id'))
     .first<BoardRateRow>();
@@ -64,7 +71,7 @@ function boardFields(body: Record<string, unknown>) {
 }
 
 rates.post('/board', async (c) => {
-  const auth = assertAdmin(c);
+  const auth = assertEditor(c);
   const body = parseBody(await c.req.json().catch(() => null));
   const fields = boardFields(body);
   const id = uuid();
@@ -104,7 +111,7 @@ rates.post('/board', async (c) => {
 });
 
 rates.put('/board/:id', async (c) => {
-  const auth = assertAdmin(c);
+  const auth = assertEditor(c);
   const id = c.req.param('id');
   const existing = await c.env.DB.prepare('SELECT * FROM board_rates WHERE id = ?').bind(id).first<BoardRateRow>();
   if (!existing) throw notFound('نرخ مقوا یافت نشد.');
@@ -174,7 +181,7 @@ rates.put('/board/:id', async (c) => {
 
 /** ساخت نسخه جدید از یک نرخ (تاریخچه حفظ می‌شود) */
 rates.post('/board/:id/version', async (c) => {
-  const auth = assertAdmin(c);
+  const auth = assertEditor(c);
   const id = c.req.param('id');
   const existing = await c.env.DB.prepare('SELECT * FROM board_rates WHERE id = ?').bind(id).first<BoardRateRow>();
   if (!existing) throw notFound('نرخ مقوا یافت نشد.');
@@ -231,7 +238,7 @@ rates.post('/board/:id/version', async (c) => {
 });
 
 rates.delete('/board/:id', async (c) => {
-  const auth = assertAdmin(c);
+  const auth = assertEditor(c);
   const id = c.req.param('id');
   const existing = await c.env.DB.prepare('SELECT * FROM board_rates WHERE id = ?').bind(id).first<BoardRateRow>();
   if (!existing) throw notFound('نرخ مقوا یافت نشد.');
@@ -258,6 +265,7 @@ rates.delete('/board/:id', async (c) => {
 /* ------------------------------- نرخ روکش -------------------------------- */
 
 rates.get('/cover', async (c) => {
+  assertViewer(c);
   const includeInactive = c.req.query('includeInactive') === '1';
   const rows = await c.env.DB.prepare(
     `SELECT * FROM cover_rates ${includeInactive ? '' : 'WHERE active = 1'} ORDER BY active DESC, effective_from DESC, created_at DESC`,
@@ -266,6 +274,7 @@ rates.get('/cover', async (c) => {
 });
 
 rates.get('/cover/:id', async (c) => {
+  assertViewer(c);
   const row = await c.env.DB.prepare('SELECT * FROM cover_rates WHERE id = ?')
     .bind(c.req.param('id'))
     .first<CoverRateRow>();
@@ -302,7 +311,7 @@ function coverFields(body: Record<string, unknown>) {
 }
 
 rates.post('/cover', async (c) => {
-  const auth = assertAdmin(c);
+  const auth = assertEditor(c);
   const body = parseBody(await c.req.json().catch(() => null));
   const fields = coverFields(body);
   const id = uuid();
@@ -340,7 +349,7 @@ rates.post('/cover', async (c) => {
 });
 
 rates.put('/cover/:id', async (c) => {
-  const auth = assertAdmin(c);
+  const auth = assertEditor(c);
   const id = c.req.param('id');
   const existing = await c.env.DB.prepare('SELECT * FROM cover_rates WHERE id = ?').bind(id).first<CoverRateRow>();
   if (!existing) throw notFound('نرخ روکش یافت نشد.');
@@ -401,7 +410,7 @@ rates.put('/cover/:id', async (c) => {
 });
 
 rates.post('/cover/:id/version', async (c) => {
-  const auth = assertAdmin(c);
+  const auth = assertEditor(c);
   const id = c.req.param('id');
   const existing = await c.env.DB.prepare('SELECT * FROM cover_rates WHERE id = ?').bind(id).first<CoverRateRow>();
   if (!existing) throw notFound('نرخ روکش یافت نشد.');
@@ -457,7 +466,7 @@ rates.post('/cover/:id/version', async (c) => {
 });
 
 rates.delete('/cover/:id', async (c) => {
-  const auth = assertAdmin(c);
+  const auth = assertEditor(c);
   const id = c.req.param('id');
   const existing = await c.env.DB.prepare('SELECT * FROM cover_rates WHERE id = ?').bind(id).first<CoverRateRow>();
   if (!existing) throw notFound('نرخ روکش یافت نشد.');

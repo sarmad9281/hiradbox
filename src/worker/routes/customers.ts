@@ -5,13 +5,14 @@ import { nowIso, uuid } from '../lib/util';
 import { Validator, parseBody } from '../lib/validation';
 import { mapCustomer, writeAudit, type CustomerRow } from '../lib/db';
 import { clampInt } from '../lib/util';
+import { requirePermission } from '../lib/access';
 
 type AppEnv = { Bindings: Env; Variables: { auth: AuthContext } };
 
 const customers = new Hono<AppEnv>();
 
 customers.get('/', async (c) => {
-  const auth = c.get('auth');
+  const auth = requirePermission(c.get('auth'), 'view_customers');
   const q = (c.req.query('q') ?? '').trim();
   const page = clampInt(c.req.query('page'), 1, 1000, 1);
   const pageSize = clampInt(c.req.query('pageSize'), 1, 100, 20);
@@ -43,6 +44,7 @@ customers.get('/', async (c) => {
 });
 
 customers.get('/:id', async (c) => {
+  requirePermission(c.get('auth'), 'view_customers');
   const row = await c.env.DB.prepare('SELECT * FROM customers WHERE id = ?')
     .bind(c.req.param('id'))
     .first<CustomerRow>();
@@ -61,7 +63,7 @@ function customerFields(body: Record<string, unknown>, required: boolean) {
 }
 
 customers.post('/', async (c) => {
-  const auth = c.get('auth');
+  const auth = requirePermission(c.get('auth'), 'manage_customers');
   const body = parseBody(await c.req.json().catch(() => null));
   const fields = customerFields(body, true);
   const id = uuid();
@@ -86,7 +88,7 @@ customers.post('/', async (c) => {
 });
 
 customers.put('/:id', async (c) => {
-  const auth = c.get('auth');
+  const auth = requirePermission(c.get('auth'), 'manage_customers');
   const id = c.req.param('id');
   const existing = await c.env.DB.prepare('SELECT * FROM customers WHERE id = ?').bind(id).first<CustomerRow>();
   if (!existing) throw notFound('مشتری یافت نشد.');

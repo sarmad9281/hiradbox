@@ -14,6 +14,8 @@ import {
 } from '../lib/auth';
 import { Validator, parseBody } from '../lib/validation';
 import { writeAudit } from '../lib/db';
+import { loadUserAccess, parseStoredPermissions, serializePermissions } from '../lib/access';
+import { ALL_PERMISSIONS, effectivePermissions } from '../../shared/permissions';
 import type { Role, SessionUser } from '../../shared/types';
 
 type AppEnv = { Bindings: Env; Variables: { auth: AuthContext } };
@@ -73,11 +75,23 @@ auth.post('/setup', async (c) => {
   try {
     // شرط داخل همان INSERT از ساخت دو مدیر اولیه در درخواست‌های هم‌زمان جلوگیری می‌کند.
     const inserted = await c.env.DB.prepare(
-      `INSERT INTO users (id, username, full_name, password_hash, password_salt, password_iterations, role, active, created_at, updated_at)
-       SELECT ?, ?, ?, ?, ?, ?, 'admin', 1, ?, ?
+      `INSERT INTO users (id, username, full_name, password_hash, password_salt, password_iterations,
+                          role, is_primary, permissions, primary_set_at, active, created_at, updated_at)
+       SELECT ?, ?, ?, ?, ?, ?, 'admin', 1, ?, ?, 1, ?, ?
        WHERE NOT EXISTS (SELECT 1 FROM users)`,
     )
-      .bind(id, username!.toLowerCase(), fullName!, hash, salt, iterations, timestamp, timestamp)
+      .bind(
+        id,
+        username!.toLowerCase(),
+        fullName!,
+        hash,
+        salt,
+        iterations,
+        serializePermissions(ALL_PERMISSIONS),
+        timestamp,
+        timestamp,
+        timestamp,
+      )
       .run();
     if ((inserted.meta.changes ?? 0) !== 1) {
       throw conflict('راه‌اندازی اولیه قبلاً انجام شده است. از صفحه ورود استفاده کنید.');
@@ -90,7 +104,7 @@ auth.post('/setup', async (c) => {
   await writeAudit(c.env.DB, {
     actorId: id,
     actorName: fullName!,
-    action: 'user.setup_admin',
+    action: 'user.setup_primary',
     entityType: 'user',
     entityId: id,
     ip: clientIp(c),
@@ -98,7 +112,14 @@ auth.post('/setup', async (c) => {
 
   const session = await createSession(c, id);
   await setSessionCookie(c, session.token, isSecureRequest(c.req.raw));
-  const user: SessionUser = { id, username: username!.toLowerCase(), fullName: fullName!, role: 'admin' };
+  const user: SessionUser = {
+    id,
+    username: username!.toLowerCase(),
+    fullName: fullName!,
+    role: 'admin',
+    isPrimary: true,
+    permissions: [...ALL_PERMISSIONS],
+  };
   return c.json({ ok: true, data: { user, csrfToken: session.csrfToken } }, 201);
 });
 
@@ -139,6 +160,8 @@ auth.post('/login', async (c) => {
       password_salt: string;
       password_iterations: number;
       role: Role;
+      is_primary: number;
+      permissions: string | null;
       active: number;
       locked_until: string | null;
     }>();
@@ -216,11 +239,16 @@ auth.post('/login', async (c) => {
     ip,
   });
 
+  const isPrimary = user.is_primary === 1;
   const sessionUser: SessionUser = {
     id: user.id,
     username: user.username,
     fullName: user.full_name,
     role: user.role,
+    isPrimary,
+    permissions: isPrimary
+      ? [...ALL_PERMISSIONS]
+      : effectivePermissions({ role: user.role, isPrimary, permissions: parseStoredPermissions(user.permissions) }),
   };
   return c.json({ ok: true, data: { user: sessionUser, csrfToken: session.csrfToken } });
 });
@@ -246,9 +274,16 @@ auth.post('/logout', async (c) => {
 auth.get('/me', async (c) => {
   const resolved = await resolveSession(c);
   if (!resolved) throw unauthorized();
+  const access = await loadUserAccess(c.env.DB, resolved.user.id);
+  if (!access) throw unauthorized();
+  const user: SessionUser = {
+    ...resolved.user,
+    isPrimary: access.isPrimary,
+    permissions: access.permissions,
+  };
   return c.json({
     ok: true,
-    data: { user: resolved.user, csrfToken: resolved.csrfToken, setupRequired: false },
+    data: { user, csrfToken: resolved.csrfToken, setupRequired: false },
   });
 });
 

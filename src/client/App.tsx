@@ -3,6 +3,8 @@ import { Navigate, Route, Routes } from 'react-router-dom';
 import { AuthProvider } from './lib/auth-context';
 import { useAuth } from './lib/auth-hooks';
 import { ToastProvider } from './lib/toast';
+import { hasPermission, type PermissionKey } from '../shared/permissions';
+import { PrimaryClaimBanner } from './components/PrimaryClaimBanner';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { Layout } from './components/Layout';
 import { Loading } from './components/ui';
@@ -18,6 +20,7 @@ const RatesPage = lazy(() => import('./pages/RatesPage'));
 const SettingsPage = lazy(() => import('./pages/SettingsPage'));
 const UsersPage = lazy(() => import('./pages/UsersPage'));
 const AuditPage = lazy(() => import('./pages/AuditPage'));
+const AccessPage = lazy(() => import('./pages/AccessPage'));
 const PrintQuotePage = lazy(() => import('./pages/PrintQuotePage'));
 const PrintAnalysisPage = lazy(() => import('./pages/PrintAnalysisPage'));
 
@@ -25,12 +28,25 @@ function RequireAuth({ children, bare = false }: { children: React.ReactNode; ba
   const { user, loading } = useAuth();
   if (loading) return <Loading label="در حال بررسی نشست…" />;
   if (!user) return <Navigate to="/login" replace />;
-  return <Layout bare={bare}>{children}</Layout>;
+  return (
+    <Layout bare={bare}>
+      <PrimaryClaimBanner />
+      {children}
+    </Layout>
+  );
 }
 
-function RequireAdmin({ children }: { children: React.ReactNode }) {
+/** فقط حساب اصلی */
+function RequirePrimary({ children }: { children: React.ReactNode }) {
   const { user } = useAuth();
-  if (user && user.role !== 'admin') return <Navigate to="/" replace />;
+  if (user && !user.isPrimary) return <Navigate to="/" replace />;
+  return <>{children}</>;
+}
+
+/** محافظ صفحه بر اساس مجوز */
+function RequirePermission({ permission, children }: { permission: PermissionKey; children: React.ReactNode }) {
+  const { user } = useAuth();
+  if (user && !hasPermission(user, permission)) return <Navigate to="/" replace />;
   return <>{children}</>;
 }
 
@@ -63,9 +79,11 @@ function AppRoutes() {
         path="/quotes"
         element={
           <RequireAuth>
-            <Suspense fallback={<Loading />}>
-              <QuotesListPage />
-            </Suspense>
+            <RequirePermission permission="view_quotes">
+              <Suspense fallback={<Loading />}>
+                <QuotesListPage />
+              </Suspense>
+            </RequirePermission>
           </RequireAuth>
         }
       />
@@ -73,9 +91,11 @@ function AppRoutes() {
         path="/quotes/new"
         element={
           <RequireAuth>
-            <Suspense fallback={<Loading />}>
-              <QuoteFormPage />
-            </Suspense>
+            <RequirePermission permission="create_quotes">
+              <Suspense fallback={<Loading />}>
+                <QuoteFormPage />
+              </Suspense>
+            </RequirePermission>
           </RequireAuth>
         }
       />
@@ -83,9 +103,11 @@ function AppRoutes() {
         path="/quotes/:id"
         element={
           <RequireAuth>
-            <Suspense fallback={<Loading />}>
-              <QuoteDetailPage />
-            </Suspense>
+            <RequirePermission permission="view_quotes">
+              <Suspense fallback={<Loading />}>
+                <QuoteDetailPage />
+              </Suspense>
+            </RequirePermission>
           </RequireAuth>
         }
       />
@@ -93,9 +115,11 @@ function AppRoutes() {
         path="/quotes/:id/edit"
         element={
           <RequireAuth>
-            <Suspense fallback={<Loading />}>
-              <QuoteFormPage />
-            </Suspense>
+            <RequirePermission permission="edit_drafts">
+              <Suspense fallback={<Loading />}>
+                <QuoteFormPage />
+              </Suspense>
+            </RequirePermission>
           </RequireAuth>
         }
       />
@@ -103,9 +127,11 @@ function AppRoutes() {
         path="/customers"
         element={
           <RequireAuth>
-            <Suspense fallback={<Loading />}>
-              <CustomersPage />
-            </Suspense>
+            <RequirePermission permission="view_customers">
+              <Suspense fallback={<Loading />}>
+                <CustomersPage />
+              </Suspense>
+            </RequirePermission>
           </RequireAuth>
         }
       />
@@ -113,9 +139,11 @@ function AppRoutes() {
         path="/rates"
         element={
           <RequireAuth>
-            <Suspense fallback={<Loading />}>
-              <RatesPage />
-            </Suspense>
+            <RequirePermission permission="view_rates">
+              <Suspense fallback={<Loading />}>
+                <RatesPage />
+              </Suspense>
+            </RequirePermission>
           </RequireAuth>
         }
       />
@@ -123,11 +151,11 @@ function AppRoutes() {
         path="/settings"
         element={
           <RequireAuth>
-            <RequireAdmin>
+            <RequirePermission permission="manage_settings">
               <Suspense fallback={<Loading />}>
                 <SettingsPage />
               </Suspense>
-            </RequireAdmin>
+            </RequirePermission>
           </RequireAuth>
         }
       />
@@ -135,11 +163,11 @@ function AppRoutes() {
         path="/users"
         element={
           <RequireAuth>
-            <RequireAdmin>
+            <RequirePermission permission="manage_users">
               <Suspense fallback={<Loading />}>
                 <UsersPage />
               </Suspense>
-            </RequireAdmin>
+            </RequirePermission>
           </RequireAuth>
         }
       />
@@ -147,11 +175,23 @@ function AppRoutes() {
         path="/audit"
         element={
           <RequireAuth>
-            <RequireAdmin>
+            <RequirePermission permission="view_audit">
               <Suspense fallback={<Loading />}>
                 <AuditPage />
               </Suspense>
-            </RequireAdmin>
+            </RequirePermission>
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/access"
+        element={
+          <RequireAuth>
+            <RequirePrimary>
+              <Suspense fallback={<Loading />}>
+                <AccessPage />
+              </Suspense>
+            </RequirePrimary>
           </RequireAuth>
         }
       />
@@ -161,9 +201,11 @@ function AppRoutes() {
         path="/print/quote/:id"
         element={
           <RequireAuth bare>
-            <Suspense fallback={<Loading />}>
-              <PrintQuotePage />
-            </Suspense>
+            <RequirePermission permission="print_customer_quote">
+              <Suspense fallback={<Loading />}>
+                <PrintQuotePage />
+              </Suspense>
+            </RequirePermission>
           </RequireAuth>
         }
       />
@@ -171,9 +213,11 @@ function AppRoutes() {
         path="/print/analysis/:id"
         element={
           <RequireAuth bare>
-            <Suspense fallback={<Loading />}>
-              <PrintAnalysisPage />
-            </Suspense>
+            <RequirePermission permission="view_workshop_analysis">
+              <Suspense fallback={<Loading />}>
+                <PrintAnalysisPage />
+              </Suspense>
+            </RequirePermission>
           </RequireAuth>
         }
       />

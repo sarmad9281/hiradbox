@@ -4,6 +4,8 @@ import { api, ApiError } from '../lib/api';
 import type { Customer, Paginated } from '../../shared/types';
 import { formatJalaliDateTime, formatNumber } from '../lib/format';
 import { useToast } from '../lib/toast-hooks';
+import { useAuth } from '../lib/auth-hooks';
+import { hasPermission } from '../../shared/permissions';
 import {
   Alert,
   EmptyState,
@@ -23,6 +25,9 @@ interface CustomerFormState {
 const EMPTY_FORM: CustomerFormState = { name: '', phone: '', address: '', note: '' };
 
 export default function CustomersPage() {
+  const { user } = useAuth();
+  // ساخت و ویرایش مشتری فقط با مجوز manage_customers
+  const canManage = user ? hasPermission(user, 'manage_customers') : false;
   const [query, setQuery] = useState('');
   const [debounced, setDebounced] = useState('');
   const [page, setPage] = useState(1);
@@ -112,9 +117,11 @@ export default function CustomersPage() {
         title="مشتریان"
         subtitle="ثبت و جست‌وجوی مشتریان بر اساس نام و شماره تماس"
         actions={
-          <button type="button" className="btn btn--primary" onClick={startCreate}>
-            ＋ مشتری جدید
-          </button>
+          canManage ? (
+            <button type="button" className="btn btn--primary" onClick={startCreate}>
+              ＋ مشتری جدید
+            </button>
+          ) : null
         }
       />
 
@@ -197,9 +204,11 @@ export default function CustomersPage() {
             title={debounced ? 'مشتری‌ای با این مشخصات یافت نشد' : 'هنوز مشتری ثبت نشده است'}
             text={debounced ? 'عبارت جست‌وجو را تغییر دهید.' : 'برای ثبت استعلام، ابتدا مشتری را اضافه کنید.'}
             action={
-              <button type="button" className="btn btn--primary" onClick={startCreate}>
-                افزودن مشتری
-              </button>
+              canManage ? (
+                <button type="button" className="btn btn--primary" onClick={startCreate}>
+                  افزودن مشتری
+                </button>
+              ) : null
             }
           />
         ) : (
@@ -223,9 +232,13 @@ export default function CustomersPage() {
                       <td className="tiny">{customer.address ?? '—'}</td>
                       <td className="tiny">{formatJalaliDateTime(customer.updatedAt)}</td>
                       <td className="actions">
-                        <button type="button" className="btn btn--sm" onClick={() => startEdit(customer)}>
-                          ویرایش
-                        </button>
+                        {canManage ? (
+                          <button type="button" className="btn btn--sm" onClick={() => startEdit(customer)}>
+                            ویرایش
+                          </button>
+                        ) : (
+                          <span className="tiny muted">فقط مشاهده</span>
+                        )}
                       </td>
                     </tr>
                   ))}

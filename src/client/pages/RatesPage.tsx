@@ -12,6 +12,7 @@ import {
   todayJalaliInput,
 } from '../lib/format';
 import { useAuth } from '../lib/auth-hooks';
+import { hasPermission } from '../../shared/permissions';
 import { useToast } from '../lib/toast-hooks';
 import {
   Alert,
@@ -75,7 +76,8 @@ const emptyCoverForm = (): CoverForm => ({
 
 export default function RatesPage() {
   const { user } = useAuth();
-  const isAdmin = user?.role === 'admin';
+  // تغییر نرخ‌ها با مجوز manage_rates کنترل می‌شود، نه با نقش
+  const isAdmin = user ? hasPermission(user, 'manage_rates') : false;
   const [tab, setTab] = useState<Tab>('board');
   const [includeInactive, setIncludeInactive] = useState(true);
 
