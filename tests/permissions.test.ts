@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createClient, referenceQuoteBody, seedRates, type TestClient } from './helpers/harness';
 import {
   ALL_PERMISSIONS,
+  DEFAULT_ADMIN_EXCLUDED,
+  DEFAULT_ADMIN_PERMISSIONS,
   PERMISSIONS,
   STAFF_PERMISSIONS,
   effectivePermissions,
@@ -817,6 +819,131 @@ describe('۲۱ — داشبورد مجوزمحور', () => {
     expect(res.data.data.activeCoverRates).toBe(1);
     expect(res.data.data.recentQuotes).toHaveLength(1);
     expect(res.data.data.warnings).toEqual([]);
+  });
+});
+
+describe('۲۳ — مجوزهای پیش‌فرض مدیر تازه‌ساخته‌شده', () => {
+  const OPERATIONAL: (typeof ALL_PERMISSIONS)[number][] = [
+    'view_customers',
+    'manage_customers',
+    'view_rates',
+    'manage_rates',
+    'view_quotes',
+    'create_quotes',
+    'edit_drafts',
+    'finalize_quotes',
+    'cancel_quotes',
+    'print_customer_quote',
+    'view_workshop_analysis',
+  ];
+  const SENSITIVE: (typeof ALL_PERMISSIONS)[number][] = ['manage_users', 'manage_settings', 'view_audit'];
+
+  it('فهرست پیش‌فرض دقیقاً مجوزهای عملیاتی است', () => {
+    expect(DEFAULT_ADMIN_EXCLUDED).toEqual(SENSITIVE);
+    expect([...DEFAULT_ADMIN_PERMISSIONS].sort()).toEqual([...OPERATIONAL].sort());
+    // ترتیب رسمی فهرست حفظ می‌شود
+    expect(DEFAULT_ADMIN_PERMISSIONS).toEqual(ALL_PERMISSIONS.filter((p) => !SENSITIVE.includes(p)));
+  });
+
+  it('مدیر تازه در API دقیقاً همین فهرست را می‌گیرد', async () => {
+    const { primary } = await seedQuote();
+    const created = await client.request('/api/users', {
+      method: 'POST',
+      cookie: primary.cookie,
+      csrf: primary.csrfToken,
+      body: { fullName: 'مدیر پیش‌فرض', username: 'defadmin1', password: 'Default1234', role: 'admin' },
+    });
+    expect(created.status).toBe(201);
+    expect(created.data.data.permissions).toEqual(DEFAULT_ADMIN_PERMISSIONS);
+  });
+
+  it('مدیر تازه به مدیریت کاربران، تنظیمات و گزارش فعالیت‌ها دسترسی ندارد', async () => {
+    const { primary } = await seedQuote();
+    const manager = await client.createAdminWith(primary, 'defadmin2', DEFAULT_ADMIN_PERMISSIONS);
+
+    const users = await client.request('/api/users', { cookie: manager.cookie });
+    expect(users.status).toBe(403);
+
+    const settingsRead = await client.request('/api/settings', { cookie: manager.cookie });
+    const update = await client.request('/api/settings', {
+      method: 'PUT',
+      cookie: manager.cookie,
+      csrf: manager.csrfToken,
+      body: { ...settingsRead.data.data, boardTrimMm: 27 },
+    });
+    expect(update.status).toBe(403);
+
+    const audit = await client.request('/api/audit', { cookie: manager.cookie });
+    expect(audit.status).toBe(403);
+
+    const access = await client.request('/api/access/managers', { cookie: manager.cookie });
+    expect(access.status).toBe(403);
+  });
+
+  it('بقیه عملیات برای مدیر تازه باز است', async () => {
+    const { primary, rates, quoteId } = await seedQuote();
+    const manager = await client.createAdminWith(primary, 'defadmin3', DEFAULT_ADMIN_PERMISSIONS);
+    const auth = { cookie: manager.cookie, csrf: manager.csrfToken };
+
+    expect((await client.request('/api/customers', { cookie: manager.cookie })).status).toBe(200);
+    expect((await client.request('/api/rates/board', { cookie: manager.cookie })).status).toBe(200);
+    expect((await client.request('/api/quotes', { cookie: manager.cookie })).status).toBe(200);
+    expect(
+      (await client.request(`/api/quotes/${quoteId}/workshop-analysis`, { cookie: manager.cookie })).status,
+    ).toBe(200);
+    const preview = await client.request('/api/quotes/preview', {
+      method: 'POST',
+      ...auth,
+      body: referenceQuoteBody(rates.customerId, rates.boardRateId, rates.coverRateId),
+    });
+    expect(preview.status).toBe(200);
+    // چون تحلیل کارگاه را دارد، پیش‌نمایش هم بخش analysis را می‌گیرد
+    expect(preview.data.data.analysis).toBeTruthy();
+  });
+
+  it('با تغییر نقش، فهرست پیش‌فرض جدید اعمال می‌شود', async () => {
+    const { primary } = await seedQuote();
+    const created = await client.request('/api/users', {
+      method: 'POST',
+      cookie: primary.cookie,
+      csrf: primary.csrfToken,
+      body: { fullName: 'کارمند پیش‌فرض', username: 'defstaff1', password: 'Default1234', role: 'staff' },
+    });
+    expect(created.data.data.permissions).toEqual(STAFF_PERMISSIONS);
+
+    const promoted = await client.request(`/api/users/${created.data.data.id}`, {
+      method: 'PATCH',
+      cookie: primary.cookie,
+      csrf: primary.csrfToken,
+      body: { role: 'admin' },
+    });
+    expect(promoted.status).toBe(200);
+    expect(promoted.data.data.permissions).toEqual(DEFAULT_ADMIN_PERMISSIONS);
+  });
+
+  it('حساب اصلیِ جابه‌جاشده به فهرست پیش‌فرض برمی‌گردد و مجوزهای حساس را از دست می‌دهد', async () => {
+    const { primary } = await seedQuote();
+    const created = await client.request('/api/users', {
+      method: 'POST',
+      cookie: primary.cookie,
+      csrf: primary.csrfToken,
+      body: { fullName: 'مدیر دوم', username: 'defadmin4', password: 'Default1234', role: 'admin' },
+    });
+    // تأیید با رمز خودِ حساب اصلی جاری انجام می‌شود (رمز seed: Admin1234)
+    const transfer = await client.request('/api/access/primary', {
+      method: 'POST',
+      cookie: primary.cookie,
+      csrf: primary.csrfToken,
+      body: { userId: created.data.data.id, password: 'Admin1234', acknowledged: true },
+    });
+    expect(transfer.status).toBe(200);
+
+    const oldAccount = await client.request('/api/auth/me', { cookie: primary.cookie });
+    expect(oldAccount.data.data.user.isPrimary).toBe(false);
+    expect(oldAccount.data.data.user.permissions).toEqual(DEFAULT_ADMIN_PERMISSIONS);
+    for (const permission of SENSITIVE) {
+      expect(oldAccount.data.data.user.permissions).not.toContain(permission);
+    }
   });
 });
 

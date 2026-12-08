@@ -185,7 +185,12 @@ npm run db:export:remote      # پشتیبان‌گیری: خروجی SQL در b
     بخش `analysis` (نرخ‌ها، ثابت‌های فرمول، نتیجه کامل و تنظیمات) را فقط برای دارنده `view_workshop_analysis`.
   - فرم ویرایش پیش‌نویس به ورودی کامل نیاز دارد، پس علاوه بر `edit_drafts` مجوز `view_workshop_analysis` هم
     لازم دارد؛ بدون آن صفحه پیام روشن نشان می‌دهد و Worker هم داده کامل نمی‌دهد.
-- مدیر تازه‌ساخته‌شده مجوزهای عملیاتی را دارد ولی `manage_settings` و `view_audit` را ندارد تا آگاهانه واگذار شوند.
+- **مدیر تازه‌ساخته‌شده** به‌طور پیش‌فرض همه مجوزهای عملیاتی (`view_customers`، `manage_customers`، `view_rates`،
+  `manage_rates`، `view_quotes`، `create_quotes`، `edit_drafts`، `finalize_quotes`، `cancel_quotes`،
+  `print_customer_quote`، `view_workshop_analysis`) را دارد و از سه مجوز حساس محروم است: `manage_users`،
+  `manage_settings` و `view_audit` (فهرست `DEFAULT_ADMIN_EXCLUDED` در `src/shared/permissions.ts`).
+  این سه باید آگاهانه از صفحه «کنترل دسترسی» واگذار شوند. همین فهرست با ساخت مدیر، با تغییر نقش کارمند به مدیر،
+  و با جابه‌جایی حساب اصلی (برای حساب قبلی) اعمال می‌شود.
 
 > در رابط کاربری فقط سه اصطلاح «حساب اصلی»، «کنترل دسترسی» و «مدیریت کاربران» به کار رفته است؛
 > تست `tests/access.test.ts` بررسی می‌کند که واژه‌های ممنوعه در پاسخ‌های API نیایند.

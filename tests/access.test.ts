@@ -4,6 +4,7 @@ import {
   effectivePermissions,
   hasPermission,
   ALL_PERMISSIONS,
+  DEFAULT_ADMIN_EXCLUDED,
   DEFAULT_ADMIN_PERMISSIONS,
 } from '../src/shared/permissions';
 
@@ -85,7 +86,7 @@ describe('راه‌اندازی حساب اصلی', () => {
     expect(forbidden.data.error.message).toContain('حساب اصلی');
   });
 
-  it('مدیر جدید مجوزهای واگذاری‌شدنی را دارد و کنترل دسترسی مجوز نیست', async () => {
+  it('مدیر جدید فقط مجوزهای عملیاتی را دارد و مجوزهای حساس واگذار نشده‌اند', async () => {
     const primary = await client.setupAdmin();
     const created = await client.request('/api/users', {
       method: 'POST',
@@ -96,9 +97,16 @@ describe('راه‌اندازی حساب اصلی', () => {
     expect(created.status).toBe(201);
     const user = created.data.data as { isPrimary: boolean; permissions: string[] };
     expect(user.isPrimary).toBe(false);
-    // مدیر تازه همه مجوزهای واگذاری‌شدنی را دارد؛ کنترل دسترسی مجوز نیست
-    expect(user.permissions).toContain('create_quotes');
-    expect(user.permissions).toContain('manage_users');
+    // مجوزهای عملیاتی به‌صورت پیش‌فرض واگذار می‌شوند
+    for (const permission of ['view_customers', 'manage_customers', 'view_rates', 'manage_rates',
+      'view_quotes', 'create_quotes', 'edit_drafts', 'finalize_quotes', 'cancel_quotes',
+      'print_customer_quote', 'view_workshop_analysis']) {
+      expect(user.permissions).toContain(permission);
+    }
+    // مجوزهای حساس باید آگاهانه واگذار شوند
+    for (const permission of DEFAULT_ADMIN_EXCLUDED) {
+      expect(user.permissions).not.toContain(permission);
+    }
     expect(user.permissions).not.toContain('access.manage');
   });
 });
@@ -357,7 +365,10 @@ describe('جابه‌جایی حساب اصلی', () => {
       csrf: primary.csrfToken,
       body: { userId: created.id, password: 'Admin1234', acknowledged: true },
     });
-    const audit = await client.request('/api/audit', { cookie: primary.cookie });
+    // حساب قبلی حالا مجوز پیش‌فرض مدیر را دارد و گزارش فعالیت‌ها را نمی‌بیند؛
+    // حساب اصلی جدید (که همه مجوزها را دارد) سوابق را می‌خواند.
+    const newPrimary = await client.login('manager11', 'Admin1234');
+    const audit = await client.request('/api/audit', { cookie: newPrimary.cookie! });
     const actions = audit.data.data.items.map((item: { action: string }) => item.action);
     expect(actions).toContain('access.primary_transfer');
   });
