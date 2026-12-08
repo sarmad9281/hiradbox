@@ -14,6 +14,10 @@
  *       جفت کلید «فقط تست» در حافظه می‌سازد و کلید عمومی آن را چاپ می‌کند
  *       (برای HIRADBOX_LICENSE_PUBLIC_KEY در تست‌ها). هیچ فایلی نمی‌نویسد.
  *
+ *   node scripts/license-tool.mjs checkkey <public-key>
+ *       کلید عمومی را اعتبارسنجی می‌کند (base64 دقیقاً ۳۲ بایت، نه placeholder).
+ *       همان قاعده‌ای که build.rs در release اعمال می‌کند.
+ *
  * کلید خصوصی هرگز چاپ نمی‌شود و در Git قرار نمی‌گیرد.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -26,6 +30,25 @@ const keyDir = join(root, '.license-keys');
 const licenseDir = join(root, 'licenses');
 const privateKeyPath = join(keyDir, 'private-key.pem');
 const publicKeyPath = join(keyDir, 'public-key.txt');
+
+const PLACEHOLDER_KEY = 'PLACEHOLDER_TEST_PUBLIC_KEY_REPLACE_ME=';
+
+/** نویسه‌های ممنوع در فیلدهای متنی payload (مرز فیلدها نباید ابهام داشته باشد). */
+// eslint-disable-next-line no-control-regex -- نویسه‌های کنترلی عمداً رد می‌شوند
+const FORBIDDEN_FIELD_CHARS = /[|\r\n\u0000-\u001F\u007F]/;
+
+/** آیا کلید عمومی base64 دقیقاً ۳۲ بایت و غیر placeholder است؟ */
+function validatePublicKey(value) {
+  const trimmed = String(value ?? '').trim();
+  if (!trimmed) return { ok: false, reason: 'مقدار خالی است' };
+  if (trimmed === PLACEHOLDER_KEY) return { ok: false, reason: 'مقدار placeholder تست است' };
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(trimmed) || trimmed.length % 4 !== 0) {
+    return { ok: false, reason: 'base64 استاندارد نیست (padding/نویسه نامعتبر)' };
+  }
+  const bytes = Buffer.from(trimmed, 'base64');
+  if (bytes.length !== 32) return { ok: false, reason: `طول کلید ${bytes.length} بایت است، باید ۳۲ باشد` };
+  return { ok: true };
+}
 
 function canonicalPayload(license) {
   return [
@@ -95,6 +118,22 @@ function issue(args) {
     console.error('✖ کلید خصوصی پیدا نشد. ابتدا «keygen» را اجرا کنید.');
     process.exit(2);
   }
+  const unsafeFields = [
+    ['customer', String(customer)],
+    ['device', String(device)],
+    ['edition', String(args.edition ?? 'standard')],
+    ['id', String(args.id ?? '')],
+  ].filter(([, value]) => FORBIDDEN_FIELD_CHARS.test(value));
+  if (unsafeFields.length > 0) {
+    console.error(
+      `✖ این فیلدها نویسه غیرمجاز دارند (| یا newline یا نویسه کنترلی): ${unsafeFields
+        .map(([name]) => name)
+        .join(', ')}`,
+    );
+    console.error('  این نویسه‌ها مرز فیلدهای payload متعارف را مبهم می‌کنند و مجوز ساخته نمی‌شود.');
+    process.exit(2);
+  }
+
   const iso = new Date(`${expires}T23:59:59Z`);
   if (Number.isNaN(iso.getTime())) {
     console.error('✖ تاریخ پایان معتبر نیست (قالب: YYYY-MM-DD).');
@@ -137,12 +176,24 @@ if (command === 'keygen') {
   console.log(`  کلید خصوصی: ${privateKeyPath} (gitignored — امن پشتیبان بگیرید)`);
   console.log('  کلید عمومی برای build:');
   console.log(`  HIRADBOX_LICENSE_PUBLIC_KEY=${publicBase64}`);
+  console.log('');
+  console.log('  تنظیم متغیر قبل از ساخت release (بدون آن build release متوقف می‌شود):');
+  console.log(`    PowerShell : $env:HIRADBOX_LICENSE_PUBLIC_KEY = "${publicBase64}"`);
+  console.log(`    CMD        : set HIRADBOX_LICENSE_PUBLIC_KEY=${publicBase64}`);
+  console.log(`    bash/zsh   : export HIRADBOX_LICENSE_PUBLIC_KEY=${publicBase64}`);
 } else if (command === 'issue') {
   issue(args);
 } else if (command === 'testkey') {
   const { publicBase64 } = keygen({ write: false });
   console.log(`HIRADBOX_LICENSE_PUBLIC_KEY=${publicBase64}`);
+} else if (command === 'checkkey') {
+  const result = validatePublicKey(args._?.[0] ?? process.argv[3]);
+  if (!result.ok) {
+    console.error(`✖ کلید عمومی معتبر نیست: ${result.reason}`);
+    process.exit(2);
+  }
+  console.log('✓ کلید عمومی معتبر است (base64، ۳۲ بایت، غیر placeholder).');
 } else {
-  console.log('استفاده: node scripts/license-tool.mjs <keygen|issue|testkey>');
+  console.log('استفاده: node scripts/license-tool.mjs <keygen|issue|testkey|checkkey>');
   process.exit(command ? 2 : 0);
 }

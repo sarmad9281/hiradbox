@@ -71,4 +71,47 @@ if (problems.length > 0) {
   for (const problem of problems) console.error('  ' + problem);
   process.exit(1);
 }
+/* -------------------------------------------------------------------------- */
+/*                    نگهبان‌های اصلاحی بازبینی ۱                              */
+/* -------------------------------------------------------------------------- */
+
+const guardProblems = [];
+
+/** build.rs باید release بدون کلید معتبر را متوقف کند */
+const buildRs = await readFile(join(root, 'src-tauri', 'build.rs'), 'utf8').catch(() => '');
+if (!buildRs.includes('HIRADBOX_LICENSE_PUBLIC_KEY')) {
+  guardProblems.push('build.rs: کنترل کلید عمومی مجوز وجود ندارد');
+}
+if (!/profile\s*==\s*"release"/.test(buildRs) || !/panic!/.test(buildRs)) {
+  guardProblems.push('build.rs: release بدون کلید معتبر باید panic کند');
+}
+
+/** Rust نباید placeholder را به‌عنوان کلید معتبر بپذیرد */
+const licenseRs = await readFile(join(root, 'src-tauri', 'src', 'license.rs'), 'utf8').catch(() => '');
+if (!licenseRs.includes('is_valid_public_key')) {
+  guardProblems.push('license.rs: اعتبارسنجی کلید عمومی حذف شده است');
+}
+if (!licenseRs.includes('has_safe_fields')) {
+  guardProblems.push('license.rs: رد نویسه مرزشکن در payload وجود ندارد');
+}
+
+/** trial بومی باید فایل خراب را fail-closed بشناسد */
+const trialRs = await readFile(join(root, 'src-tauri', 'src', 'trial.rs'), 'utf8').catch(() => '');
+if (!trialRs.includes('TrialFileState') || !trialRs.includes('Corrupt')) {
+  guardProblems.push('trial.rs: حالت فایل خراب (fail closed) وجود ندارد');
+}
+
+/** شناسه دستگاه نباید دو بار هش شود */
+const deviceTs = await readFile(join(root, 'src', 'app', 'lib', 'device.ts'), 'utf8').catch(() => '');
+if (!deviceTs.includes('finalDeviceId') || /hashDeviceId\(\s*hardware/.test(deviceTs)) {
+  guardProblems.push('device.ts: قرارداد finalDeviceId یا جلوگیری از هش دوباره نقض شده است');
+}
+
+if (guardProblems.length > 0) {
+  console.error('✖ نگهبان‌های مجوز/trial/build نقض شده‌اند:');
+  for (const problem of guardProblems) console.error('  ' + problem);
+  process.exit(1);
+}
+
 console.log('✓ بررسی lint آفلاین: هیچ API شبکه‌ای، innerHTML خطرناک یا آدرس بیرونی پیدا نشد.');
+console.log('✓ نگهبان‌های مجوز: کلید production در build.rs، رد نویسه مرزشکن، fail-closed فایل trial، هش یک‌باره شناسه.');

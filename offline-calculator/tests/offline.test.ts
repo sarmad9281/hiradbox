@@ -32,6 +32,19 @@ import {
 } from '../src/app/lib/license';
 import type { LicenseState } from '../src/app/lib/types';
 import { buildInvoice, buildWorkshopAnalysis } from '../src/app/lib/documents';
+import { hashDeviceId, resolveDeviceIdentity } from '../src/app/lib/device';
+import type { LocalState } from '../src/app/lib/types';
+
+const licenseFixture: LicenseState = {
+  licenseVersion: 1,
+  licenseId: 'lic-fixture',
+  customerName: 'کارگاه نمونه',
+  deviceId: 'AAAA-BBBB-CCCC-DDDD-EEEE-FFFF-0000-1111',
+  issuedAt: '2026-01-01T00:00:00Z',
+  expiresAt: '2028-01-01T00:00:00Z',
+  edition: 'standard',
+  signature: '',
+};
 
 const TEST_BOARD: BoardRate = {
   id: 'test-board',
@@ -408,5 +421,82 @@ describe('خروجی‌های مشتری و کارگاه (موارد ۲۳ و ۲�
     expect(workshop!.taxToman).toBeGreaterThanOrEqual(0);
     expect(workshop!.finalTotalToman).toBeGreaterThan(0);
     expect(workshop!.unitPriceToman).toBeGreaterThan(0);
+  });
+});
+
+describe('قرارداد شناسه دستگاه (اصلاح ۵)', () => {
+  it('شناسه نهایی بومی همان‌طور که هست نمایش داده می‌شود (بدون هش دوباره)', async () => {
+    const local: LocalState = {
+      schemaVersion: 1,
+      installationId: 'install-abc',
+      deviceId: null,
+      trial: { startedAt: '2026-01-01T00:00:00Z', lastSeenAt: '2026-01-01T00:00:00Z', expired: false },
+      license: null,
+      licenseVerifiedAt: null,
+    };
+    const nativeId = '1234-5678-9ABC-DEF0-1234-5678-9ABC-DEF0';
+    const identity = await resolveDeviceIdentity(local, {
+      nativeIdentity: async () => ({ finalDeviceId: nativeId, source: 'hardware' }),
+    });
+    expect(identity.deviceId).toBe(nativeId);
+    expect(identity.source).toBe('hardware');
+    // اگر دوباره هش می‌شد، مقدار تغییر می‌کرد
+    expect(identity.deviceId).not.toBe(await hashDeviceId(nativeId));
+  });
+
+  it('installation UUID دقیقاً یک بار هش می‌شود', async () => {
+    const local: LocalState = {
+      schemaVersion: 1,
+      installationId: 'install-abc',
+      deviceId: null,
+      trial: { startedAt: '2026-01-01T00:00:00Z', lastSeenAt: '2026-01-01T00:00:00Z', expired: false },
+      license: null,
+      licenseVerifiedAt: null,
+    };
+    const identity = await resolveDeviceIdentity(local, { nativeIdentity: async () => null });
+    expect(identity.deviceId).toBe(await hashDeviceId(local.installationId));
+    expect(identity.source).toBe('installation');
+    // هش دوباره مقدار دیگری می‌دهد؛ پس یک بار هش کافی است و تکرار نمی‌شود
+    expect(await hashDeviceId(identity.deviceId)).not.toBe(identity.deviceId);
+  });
+
+  it('شناسه نمایش‌داده‌شده همان چیزی است که برای تطبیق مجوز به Rust می‌رود', async () => {
+    const local: LocalState = {
+      schemaVersion: 1,
+      installationId: 'install-xyz',
+      deviceId: null,
+      trial: { startedAt: '2026-01-01T00:00:00Z', lastSeenAt: '2026-01-01T00:00:00Z', expired: false },
+      license: null,
+      licenseVerifiedAt: null,
+    };
+    let askedFor: string | null = null;
+    const bridge = {
+      available: true,
+      deviceIdentity: async () => ({ finalDeviceId: 'AAAA-BBBB-CCCC-DDDD-EEEE-FFFF-0000-1111', source: 'hardware' as const }),
+      verifyLicense: async (_license: LicenseState, deviceId: string) => {
+        askedFor = deviceId;
+        return { ok: false as const, reason: 'expired' as const, expiresAt: null, customerName: null };
+      },
+      trialStatus: async () => ({ state: 'active' as const, remaining_seconds: 3600, started_at: 1, last_seen_at: 2 }),
+      trialTouch: async () => null,
+    };
+    const { createAccessSession } = await import('../src/app/lib/session');
+    const storage = memoryStorage();
+    const session = createAccessSession({
+      bridge,
+      storage,
+      clock: fixedClock('2026-01-01T00:00:00Z'),
+    });
+    // ابتدا مجوز ذخیره‌شده وجود ندارد؛ یک مجوز فعال می‌کنیم تا بررسی انجام شود
+    storage.setItem(
+      'hiradbox.offline.local.v1',
+      JSON.stringify({ ...local, license: { ...licenseFixture, signature: 'x'.repeat(88) } }),
+    );
+    const fresh = createAccessSession({ bridge, storage, clock: fixedClock('2026-01-01T00:00:00Z') });
+    const snapshot = await fresh.start();
+    expect(snapshot.device?.deviceId).toBe('AAAA-BBBB-CCCC-DDDD-EEEE-FFFF-0000-1111');
+    expect(askedFor).toBe(snapshot.device?.deviceId);
+    session.dispose();
+    fresh.dispose();
   });
 });

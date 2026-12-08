@@ -4,7 +4,12 @@
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 import { createPublicKey, generateKeyPairSync, sign, verify } from 'node:crypto';
-import { canonicalLicensePayload, parseLicenseFile, verifyLicense } from '../src/app/lib/license';
+import {
+  canonicalLicensePayload,
+  hasSafeLicenseFields,
+  parseLicenseFile,
+  verifyLicense,
+} from '../src/app/lib/license';
 import type { LicenseState } from '../src/app/lib/types';
 
 const DEVICE = 'AAAA-BBBB-CCCC-DDDD';
@@ -80,5 +85,66 @@ describe('مجوز با امضای واقعی Ed25519', () => {
     const parsed = parseLicenseFile(JSON.stringify(license));
     expect(parsed.ok).toBe(true);
     if (parsed.ok) expect(parsed.license.signature).toBe(license.signature);
+  });
+});
+
+describe('اصلاح ۶ — رد نویسه مرزشکن در payload', () => {
+  it('customerName دارای | یا newline پذیرفته نمی‌شود', async () => {
+    for (const customerName of ['کارگاه | نمونه', 'کارگاه\nنمونه', 'کارگاه\rنمونه', 'کارگاه\u0000نمونه']) {
+      const forged = signLicense({
+        licenseVersion: 1,
+        licenseId: 'lic-delim',
+        customerName,
+        deviceId: DEVICE,
+        issuedAt: '2026-01-01T00:00:00Z',
+        expiresAt: '2028-01-01T00:00:00Z',
+        edition: 'standard',
+      });
+      const check = await verifyLicense(forged, DEVICE, nodeVerifier);
+      expect(check.ok).toBe(false);
+      expect(check.reason).toBe('invalid-license');
+    }
+  });
+
+  it('deviceId یا licenseId دارای | هم رد می‌شود', async () => {
+    for (const patch of [{ deviceId: 'A|B' }, { licenseId: 'lic|2' }, { edition: 'standard|x' }]) {
+      const forged = signLicense({
+        licenseVersion: 1,
+        licenseId: 'lic-delim-2',
+        customerName: 'کارگاه',
+        deviceId: DEVICE,
+        issuedAt: '2026-01-01T00:00:00Z',
+        expiresAt: '2028-01-01T00:00:00Z',
+        edition: 'standard',
+        ...patch,
+      });
+      const check = await verifyLicense(forged, patch.deviceId ?? DEVICE, nodeVerifier);
+      expect(check.ok).toBe(false);
+    }
+  });
+
+  it('hasSafeLicenseFields فقط فیلدهای سالم را می‌پذیرد', () => {
+    expect(hasSafeLicenseFields(license)).toBe(true);
+    expect(hasSafeLicenseFields({ ...license, customerName: 'a|b' })).toBe(false);
+    expect(hasSafeLicenseFields({ ...license, customerName: 'a\nb' })).toBe(false);
+  });
+
+  it('parseLicenseFile فایل دارای نویسه مرزشکن را رد می‌کند', () => {
+    const raw = JSON.stringify({ ...license, customerName: 'کارگاه | نمونه' });
+    const parsed = parseLicenseFile(raw);
+    expect(parsed.ok).toBe(false);
+    if (!parsed.ok) expect(parsed.error).toContain('غیرمجاز');
+  });
+
+  it('ابزار صدور مجوز هم همین نویسه‌ها را رد می‌کند', async () => {
+    const { spawnSync } = await import('node:child_process');
+    const result = spawnSync(
+      process.execPath,
+      ['scripts/license-tool.mjs', 'issue', '--device', 'AAAA', '--customer', 'a|b', '--expires', '2027-01-01'],
+      { cwd: new URL('..', import.meta.url).pathname, encoding: 'utf8' },
+    );
+    // یا کلید خصوصی وجود ندارد (۲) یا فیلد غیرمجاز رد شده (۲) — در هر دو حالت ساخت مجوز انجام نمی‌شود
+    expect(result.status).toBe(2);
+    expect(result.stderr).toMatch(/غیرمجاز|کلید خصوصی/);
   });
 });

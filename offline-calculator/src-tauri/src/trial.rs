@@ -15,6 +15,40 @@ pub struct TrialRecord {
     pub last_seen_at: i64,
 }
 
+/// خواندن فایل trial: سه حالت ممکن است.
+///
+///  - `Missing` → اولین اجرا؛ مجاز به ساخت رکورد تازه.
+///  - `Corrupt` → فایل هست ولی خوانا/معتبر نیست؛ **fail closed** (رکورد تازه
+///    ساخته نمی‌شود) تا حذف/خراب‌کردن فایل، دوره را از نو شروع نکند.
+///  - `Loaded` → رکورد معتبر.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TrialFileState {
+    Missing,
+    Corrupt,
+    Loaded(TrialRecord),
+}
+
+impl TrialRecord {
+    /// اعتبار منطقی رکورد: زمان‌ها مثبت و `last_seen_at` از شروع عقب‌تر نباشد.
+    pub fn is_plausible(&self) -> bool {
+        self.started_at > 0 && self.last_seen_at > 0 && self.last_seen_at >= self.started_at
+    }
+}
+
+/// تفسیر محتوای فایل وضعیت trial.
+pub fn parse_state(text: Option<&str>) -> TrialFileState {
+    let Some(text) = text else {
+        return TrialFileState::Missing;
+    };
+    if text.trim().is_empty() {
+        return TrialFileState::Corrupt;
+    }
+    match serde_json::from_str::<TrialRecord>(text) {
+        Ok(record) if record.is_plausible() => TrialFileState::Loaded(record),
+        _ => TrialFileState::Corrupt,
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TrialVerdict {
     Active { remaining_seconds: i64 },
@@ -71,6 +105,26 @@ mod tests {
         let start = 1_000_000;
         let seen = TrialRecord { started_at: start, last_seen_at: start + 10 * 3600 };
         assert_eq!(evaluate(&seen, start + 3600), TrialVerdict::ClockRollback);
+    }
+
+    #[test]
+    fn parse_state_reports_missing_corrupt_and_loaded() {
+        assert_eq!(parse_state(None), TrialFileState::Missing);
+        assert_eq!(parse_state(Some("")), TrialFileState::Corrupt);
+        assert_eq!(parse_state(Some("{ not json")), TrialFileState::Corrupt);
+        // زمان منفی یا last_seen قبل از شروع → خراب
+        assert_eq!(
+            parse_state(Some(r#"{"started_at":-5,"last_seen_at":10}"#)),
+            TrialFileState::Corrupt
+        );
+        assert_eq!(
+            parse_state(Some(r#"{"started_at":100,"last_seen_at":50}"#)),
+            TrialFileState::Corrupt
+        );
+        assert_eq!(
+            parse_state(Some(r#"{"started_at":100,"last_seen_at":200}"#)),
+            TrialFileState::Loaded(TrialRecord { started_at: 100, last_seen_at: 200 })
+        );
     }
 
     #[test]

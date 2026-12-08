@@ -12,17 +12,30 @@ import type { LicenseCheck } from './license';
 import type { LicenseState } from './types';
 
 export interface NativeTrialStatus {
-  state: 'active' | 'expired' | 'clock-rollback';
+  /** `corrupt` = فایل وضعیت بومی هست ولی خوانا نیست (fail closed) */
+  state: 'active' | 'expired' | 'clock-rollback' | 'corrupt';
   remaining_seconds: number;
   started_at: number;
   last_seen_at: number;
+  /** فایل trial خراب/ناخوانا بود */
+  error?: boolean;
 }
 
 export interface NativeBridge {
   available: boolean;
-  deviceId(): Promise<{ deviceId: string | null; source: 'hardware' | 'installation' }>;
+  /**
+   * شناسه نهایی دستگاه از پوسته بومی.
+   * نام `finalDeviceId` عمدی است: این مقدار از قبل هش شده و لایه UI نباید
+   * دوباره هش کند (سند بازبینی §۵).
+   */
+  deviceIdentity(): Promise<{ finalDeviceId: string | null; source: 'hardware' | 'installation' }>;
   verifyLicense(license: LicenseState, deviceId: string): Promise<LicenseCheck>;
+  /** وضعیت trial بومی (مرجع قطعی در Tauri). */
   trialStatus(): Promise<NativeTrialStatus | null>;
+  /** آیا build با کلید production ساخته شده است؟ (اختیاری) */
+  licenseKeyStatus?(): Promise<{ productionKey: boolean } | null>;
+  /** ثبت «اکنون» به‌عنوان آخرین زمان دیده‌شده و برگرداندن وضعیت تازه */
+  trialTouch(): Promise<NativeTrialStatus | null>;
 }
 
 interface TauriInvoke {
@@ -44,9 +57,9 @@ export function createTauriBridge(): NativeBridge | null {
 
   return {
     available: true,
-    async deviceId() {
-      const result = await tauri.invoke<{ device_id: string | null; source: 'hardware' | 'installation' }>('device_id');
-      return { deviceId: result.device_id, source: result.source };
+    async deviceIdentity() {
+      const result = await tauri.invoke<{ final_device_id: string | null; source: 'hardware' | 'installation' }>('device_id');
+      return { finalDeviceId: result.final_device_id, source: result.source };
     },
     async verifyLicense(license: LicenseState, deviceId: string) {
       const result = await tauri.invoke<{ ok: boolean; reason: string }>('verify_license', {
@@ -63,13 +76,20 @@ export function createTauriBridge(): NativeBridge | null {
     async trialStatus() {
       return tauri.invoke<NativeTrialStatus>('trial_status');
     },
+    async trialTouch() {
+      return tauri.invoke<NativeTrialStatus>('trial_touch');
+    },
+    async licenseKeyStatus() {
+      const result = await tauri.invoke<{ production_key: boolean }>('license_key_status');
+      return { productionKey: result.production_key };
+    },
   };
 }
 
 /** پل «مرورگر»: هیچ فرمان بومی ندارد؛ UI همان مسیرهای محلی را استفاده می‌کند. */
 export const browserBridge: NativeBridge = {
   available: false,
-  deviceId: async () => ({ deviceId: null, source: 'installation' }),
+  deviceIdentity: async () => ({ finalDeviceId: null, source: 'installation' }),
   verifyLicense: async () => ({
     ok: false,
     reason: 'bad-signature',
@@ -77,6 +97,7 @@ export const browserBridge: NativeBridge = {
     customerName: null,
   }),
   trialStatus: async () => null,
+  trialTouch: async () => null,
 };
 
 export function resolveNativeBridge(): NativeBridge {
