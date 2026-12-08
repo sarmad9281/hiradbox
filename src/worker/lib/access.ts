@@ -1,10 +1,11 @@
-import type { AuthContext } from '../types';
+import type { AuthContext, Env } from '../types';
+import type { Context } from 'hono';
 import { forbidden } from '../../shared/errors';
 import {
   ALL_PERMISSIONS,
   effectivePermissions,
   hasPermission,
-  isPermissionKey,
+  normalizePermissions,
   type PermissionKey,
 } from '../../shared/permissions';
 import type { SessionUser } from '../../shared/types';
@@ -27,8 +28,11 @@ export async function loadUserAccess(
 
   const isPrimary = row.is_primary === 1;
   const stored = parseStoredPermissions(row.permissions);
-  const user = { role: row.role, isPrimary, permissions: stored };
-  return { isPrimary, role: row.role, permissions: user.isPrimary ? [...ALL_PERMISSIONS] : effectivePermissions(user) };
+  return {
+    isPrimary,
+    role: row.role,
+    permissions: effectivePermissions({ role: row.role, isPrimary, permissions: stored }),
+  };
 }
 
 export function parseStoredPermissions(raw: string | null): PermissionKey[] {
@@ -36,19 +40,21 @@ export function parseStoredPermissions(raw: string | null): PermissionKey[] {
   try {
     const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    return parsed.filter((value): value is PermissionKey => typeof value === 'string' && isPermissionKey(value));
+    return normalizePermissions(parsed.filter((value): value is string => typeof value === 'string'));
   } catch {
     return [];
   }
 }
 
-export function serializePermissions(permissions: PermissionKey[]): string {
-  const unique = ALL_PERMISSIONS.filter((key) => permissions.includes(key));
-  return JSON.stringify(unique);
+export function serializePermissions(permissions: readonly PermissionKey[]): string {
+  return JSON.stringify(normalizePermissions(permissions));
 }
 
 /** AuthContext را با مجوزهای مؤثر کامل می‌کند. */
-export function withAccess(auth: AuthContext, access: { isPrimary: boolean; permissions: PermissionKey[] }): AuthContext {
+export function withAccess(
+  auth: AuthContext,
+  access: { isPrimary: boolean; permissions: PermissionKey[] },
+): AuthContext {
   return {
     ...auth,
     user: { ...auth.user, isPrimary: access.isPrimary, permissions: access.permissions } as SessionUser,
@@ -63,21 +69,37 @@ export function requirePermission(auth: AuthContext, permission: PermissionKey):
   return auth;
 }
 
-function messageFor(permission: PermissionKey): string {
-  switch (permission) {
-    case 'access.manage':
-      return 'کنترل دسترسی فقط برای حساب اصلی در دسترس است.';
-    case 'users.manage':
-      return 'ساخت و ویرایش کاربران برای شما مجاز نشده است.';
-    case 'users.view':
-      return 'مشاهده کاربران برای شما مجاز نشده است.';
-    case 'settings.edit':
-      return 'ویرایش تنظیمات فقط با مجوز مدیر و پس از واگذاری دسترسی ممکن است.';
-    case 'audit.view':
-      return 'مشاهده گزارش فعالیت‌ها برای شما مجاز نشده است.';
-    default:
-      return 'شما مجوز انجام این عملیات را ندارید.';
+/** فقط حساب اصلی (کنترل دسترسی مجوز واگذاری‌شدنی نیست). */
+export function requirePrimary(auth: AuthContext): AuthContext {
+  if (!auth.user.isPrimary) {
+    throw forbidden('کنترل دسترسی فقط برای حساب اصلی در دسترس است.');
   }
+  return auth;
+}
+
+/** نسخه‌ای که مستقیماً روی Context کار می‌کند. */
+export function requirePermissionOn(c: Context<{ Bindings: Env; Variables: { auth: AuthContext } }>, permission: PermissionKey): AuthContext {
+  return requirePermission(c.get('auth'), permission);
+}
+
+function messageFor(permission: PermissionKey): string {
+  const messages: Record<PermissionKey, string> = {
+    manage_users: 'مدیریت کاربران برای شما مجاز نشده است.',
+    view_customers: 'مشاهده مشتریان برای شما مجاز نشده است.',
+    manage_customers: 'ساخت و ویرایش مشتریان برای شما مجاز نشده است.',
+    view_rates: 'مشاهده نرخ‌ها برای شما مجاز نشده است.',
+    manage_rates: 'تغییر نرخ‌ها برای شما مجاز نشده است.',
+    view_quotes: 'مشاهده استعلام‌ها برای شما مجاز نشده است.',
+    create_quotes: 'ثبت استعلام جدید برای شما مجاز نشده است.',
+    edit_drafts: 'ویرایش پیش‌نویس برای شما مجاز نشده است.',
+    finalize_quotes: 'نهایی‌سازی استعلام برای شما مجاز نشده است.',
+    cancel_quotes: 'لغو استعلام برای شما مجاز نشده است.',
+    print_customer_quote: 'چاپ پیش‌فاکتور مشتری برای شما مجاز نشده است.',
+    view_workshop_analysis: 'مشاهده تحلیل کارگاه برای شما مجاز نشده است.',
+    view_audit: 'مشاهده گزارش فعالیت‌ها برای شما مجاز نشده است.',
+    manage_settings: 'ویرایش تنظیمات برای شما مجاز نشده است.',
+  };
+  return messages[permission] ?? 'شما مجوز انجام این عملیات را ندارید.';
 }
 
 /** تعداد حساب‌های اصلی فعال (برای قواعد ایمنی). */
@@ -99,3 +121,5 @@ export async function countPrimaries(db: D1Database, excludeId?: string): Promis
     .first<{ count: number }>();
   return row?.count ?? 0;
 }
+
+export { ALL_PERMISSIONS };

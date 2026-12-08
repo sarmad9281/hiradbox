@@ -1,6 +1,6 @@
 import { Link, useParams } from 'react-router-dom';
 import { useApi } from '../lib/useApi';
-import type { QuoteDetailResponse } from '../../shared/api-types';
+import type { QuoteWorkshopResponse } from '../../shared/api-types';
 import {
   COVER_KIND_LABELS,
   formatJalaliDateTime,
@@ -13,7 +13,7 @@ import { SheetLegend, SheetMap } from '../components/SheetMap';
 
 export default function PrintAnalysisPage() {
   const { id } = useParams<{ id: string }>();
-  const { data, loading, error, reload } = useApi<QuoteDetailResponse>(id ? `/quotes/${id}` : null);
+  const { data, loading, error, reload } = useApi<QuoteWorkshopResponse>(id ? `/quotes/${id}/workshop-analysis` : null);
 
   if (loading) return <Loading label="در حال آماده‌سازی برگه تحلیل…" />;
   if (error) return <ErrorState message={error} onRetry={reload} />;

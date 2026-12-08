@@ -17,8 +17,8 @@ afterEach(() => {
   client.close();
 });
 
-/** مجوزهای کامل یک مدیر معمولی (همه به‌جز کنترل دسترسی) */
-const MANAGER_PERMS = ALL_PERMISSIONS.filter((permission) => permission !== 'access.manage');
+/** مجوزهای کامل یک مدیر معمولی (کنترل دسترسی مجوز واگذاری‌شدنی نیست) */
+const MANAGER_PERMS = ALL_PERMISSIONS;
 
 async function makeAdmin(username: string) {
   const primary = await client.setupAdmin();
@@ -47,23 +47,23 @@ describe('مدل مجوزها (منطق خالص)', () => {
   });
 
   it('مدیر فقط مجوزهای ذخیره‌شده را دارد', () => {
-    const perms = effectivePermissions({ role: 'admin', isPrimary: false, permissions: ['quotes.create'] });
-    expect(perms).toEqual(['quotes.create']);
+    const perms = effectivePermissions({ role: 'admin', isPrimary: false, permissions: ['create_quotes'] });
+    expect(perms).toEqual(['create_quotes']);
   });
 
   it('مجوز ناشناخته نادیده گرفته می‌شود', () => {
     const perms = effectivePermissions({
       role: 'admin',
       isPrimary: false,
-      permissions: ['quotes.create', 'hack.everything'],
+      permissions: ['create_quotes', 'hack.everything'],
     });
-    expect(perms).toEqual(['quotes.create']);
+    expect(perms).toEqual(['create_quotes']);
   });
 
   it('کارمند مجوز مدیریتی ندارد', () => {
-    expect(hasPermission({ role: 'staff' }, 'settings.edit')).toBe(false);
-    expect(hasPermission({ role: 'staff' }, 'users.manage')).toBe(false);
-    expect(hasPermission({ role: 'staff' }, 'quotes.create')).toBe(true);
+    expect(hasPermission({ role: 'staff' }, 'manage_settings')).toBe(false);
+    expect(hasPermission({ role: 'staff' }, 'manage_users')).toBe(false);
+    expect(hasPermission({ role: 'staff' }, 'create_quotes')).toBe(true);
   });
 });
 
@@ -85,7 +85,7 @@ describe('راه‌اندازی حساب اصلی', () => {
     expect(forbidden.data.error.message).toContain('حساب اصلی');
   });
 
-  it('مدیر جدید به‌طور پیش‌فرض مجوز کنترل دسترسی ندارد', async () => {
+  it('مدیر جدید مجوزهای واگذاری‌شدنی را دارد و کنترل دسترسی مجوز نیست', async () => {
     const primary = await client.setupAdmin();
     const created = await client.request('/api/users', {
       method: 'POST',
@@ -96,10 +96,10 @@ describe('راه‌اندازی حساب اصلی', () => {
     expect(created.status).toBe(201);
     const user = created.data.data as { isPrimary: boolean; permissions: string[] };
     expect(user.isPrimary).toBe(false);
+    // مدیر تازه همه مجوزهای واگذاری‌شدنی را دارد؛ کنترل دسترسی مجوز نیست
+    expect(user.permissions).toContain('create_quotes');
+    expect(user.permissions).toContain('manage_users');
     expect(user.permissions).not.toContain('access.manage');
-    expect(user.permissions).not.toContain('settings.edit');
-    expect(user.permissions).toContain('quotes.create');
-    expect(user.permissions).toContain('users.manage');
   });
 });
 
@@ -111,10 +111,10 @@ describe('واگذاری و گرفتن مجوز', () => {
       method: 'PUT',
       cookie: primary.cookie,
       csrf: primary.csrfToken,
-      body: { permissions: [...created.permissions, 'settings.edit'] },
+      body: { permissions: [...created.permissions, 'manage_settings'] },
     });
     expect(grant.status).toBe(200);
-    expect(grant.data.data.permissions).toContain('settings.edit');
+    expect(grant.data.data.permissions).toContain('manage_settings');
 
     // مدیر حالا می‌تواند تنظیمات را تغییر دهد
     const managerLogin = await client.login('manager3', 'Admin1234');
@@ -132,7 +132,9 @@ describe('واگذاری و گرفتن مجوز', () => {
       method: 'PUT',
       cookie: primary.cookie,
       csrf: primary.csrfToken,
-      body: { permissions: DEFAULT_ADMIN_PERMISSIONS },
+      body: {
+        permissions: DEFAULT_ADMIN_PERMISSIONS.filter((permission) => permission !== 'manage_settings'),
+      },
     });
     expect(revoke.status).toBe(200);
 
@@ -145,13 +147,13 @@ describe('واگذاری و گرفتن مجوز', () => {
     expect(blocked.status).toBe(403);
   });
 
-  it('گزارش فعالیت‌ها بدون مجوز audit.view بسته است', async () => {
+  it('گزارش فعالیت‌ها بدون مجوز view_audit بسته است', async () => {
     const { primary, created } = await makeAdmin('manager4');
     await client.request(`/api/access/managers/${created.id}/permissions`, {
       method: 'PUT',
       cookie: primary.cookie,
       csrf: primary.csrfToken,
-      body: { permissions: created.permissions.filter((permission) => permission !== 'audit.view') },
+      body: { permissions: created.permissions.filter((permission) => permission !== 'view_audit') },
     });
     const login = await client.login('manager4', 'Admin1234');
     const audit = await client.request('/api/audit', { cookie: login.cookie! });
@@ -194,7 +196,7 @@ describe('واگذاری و گرفتن مجوز', () => {
       method: 'PUT',
       cookie: primary.cookie,
       csrf: primary.csrfToken,
-      body: { permissions: ['settings.edit'] },
+      body: { permissions: ['manage_settings'] },
     });
     expect(response.status).toBe(409);
   });
@@ -206,14 +208,14 @@ describe('واگذاری و گرفتن مجوز', () => {
       method: 'PUT',
       cookie: primary.cookie,
       csrf: primary.csrfToken,
-      body: { permissions: MANAGER_PERMS.filter((permission) => permission !== 'users.manage') },
+      body: { permissions: MANAGER_PERMS.filter((permission) => permission !== 'manage_users') },
     });
     const audit = await client.request('/api/audit', { cookie: primary.cookie });
     const entry = audit.data.data.items.find(
       (item: { action: string }) => item.action === 'access.permissions_update',
     );
     expect(entry).toBeTruthy();
-    expect(JSON.stringify(entry.details)).toContain('users.manage');
+    expect(JSON.stringify(entry.details)).toContain('manage_users');
   });
 });
 
@@ -248,17 +250,18 @@ describe('محافظت از حساب اصلی', () => {
       method: 'PUT',
       cookie: primary.cookie,
       csrf: primary.csrfToken,
-      body: { permissions: [...ALL_PERMISSIONS.filter((p) => p !== 'access.manage')] },
+      body: { permissions: ALL_PERMISSIONS },
     });
     expect(grant.status).toBe(200);
 
+    // مدیر حتی با همه مجوزها، حساب اصلی را «نمی‌بیند» (پاسخ ۴۰۴)
     const response = await client.request(`/api/users/${primary.userId}`, {
       method: 'PATCH',
       cookie: login.cookie!,
       csrf: login.csrfToken!,
       body: { fullName: 'تغییر غیرمجاز', active: true },
     });
-    expect(response.status).toBe(403);
+    expect(response.status).toBe(404);
   });
 
   it('کاربران فقط با مجوز کاربران دیده می‌شوند', async () => {
@@ -267,7 +270,7 @@ describe('محافظت از حساب اصلی', () => {
       method: 'PUT',
       cookie: primary.cookie,
       csrf: primary.csrfToken,
-      body: { permissions: ['quotes.create'] },
+      body: { permissions: ['create_quotes'] },
     });
     const login = await client.login('manager8', 'Admin1234');
     const list = await client.request('/api/users', { cookie: login.cookie! });

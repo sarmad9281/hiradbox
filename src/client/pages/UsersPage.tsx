@@ -17,8 +17,9 @@ interface UserForm {
 
 export default function UsersPage() {
   const { user: currentUser } = useAuth();
-  const canManage = currentUser ? hasPermission(currentUser, 'users.manage') : false;
+  const canManage = currentUser ? hasPermission(currentUser, 'manage_users') : false;
   const { data, loading, error, reload } = useApi<UserListItem[]>('/users');
+  const isPrimary = Boolean(currentUser?.isPrimary);
   const toast = useToast();
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState<UserForm>({ fullName: '', username: '', password: '', role: 'staff' });
@@ -36,7 +37,8 @@ export default function UsersPage() {
         fullName: form.fullName.trim(),
         username: form.username.trim(),
         password: form.password,
-        role: form.role,
+        // مدیر معمولی همیشه فقط کارمند می‌سازد (سرور هم این را کنترل می‌کند)
+        role: isPrimary ? form.role : 'staff',
       });
       toast.success('کاربر جدید ساخته شد.');
       setForm({ fullName: '', username: '', password: '', role: 'staff' });
@@ -125,16 +127,23 @@ export default function UsersPage() {
                 error={fieldErrors.password}
                 hint="حداقل ۸ کاراکتر، شامل حرف و عدد"
               />
-              <SelectField
-                label="نقش"
-                value={form.role}
-                onChange={(value) => setForm((prev) => ({ ...prev, role: value as 'admin' | 'staff' }))}
-                options={[
-                  { value: 'staff', label: 'کارمند' },
-                  { value: 'admin', label: 'مدیر' },
-                ]}
-                required
-              />
+              {isPrimary ? (
+                <SelectField
+                  label="نقش"
+                  value={form.role}
+                  onChange={(value) => setForm((prev) => ({ ...prev, role: value as 'admin' | 'staff' }))}
+                  options={[
+                    { value: 'staff', label: 'کارمند' },
+                    { value: 'admin', label: 'مدیر' },
+                  ]}
+                  required
+                />
+              ) : (
+                <div className="field">
+                  <span className="field__label">نقش</span>
+                  <div className="tiny muted">با این دسترسی فقط می‌توانید کاربر کارمند بسازید.</div>
+                </div>
+              )}
             </div>
             <div className="row">
               <button type="submit" className="btn btn--primary" disabled={saving}>
@@ -198,24 +207,28 @@ export default function UsersPage() {
                       >
                         {user.active ? 'غیرفعال' : 'فعال'}
                       </button>{' '}
-                      <button type="button" className="btn btn--sm" onClick={() => resetPassword(user)}>
-                        تغییر رمز
-                      </button>{' '}
-                      <button
-                        type="button"
-                        className="btn btn--sm"
-                        disabled={user.isPrimary}
-                        title={user.isPrimary ? 'نقش حساب اصلی قابل تغییر نیست' : undefined}
-                        onClick={() =>
-                          void patch(
-                            user.id,
-                            { role: user.role === 'admin' ? 'staff' : 'admin' },
-                            'نقش کاربر تغییر کرد.',
-                          )
-                        }
-                      >
-                        {user.role === 'admin' ? 'تبدیل به کارمند' : 'تبدیل به مدیر'}
-                      </button>
+                      {isPrimary ? (
+                        <button type="button" className="btn btn--sm" onClick={() => resetPassword(user)}>
+                          تغییر رمز
+                        </button>
+                      ) : null}{' '}
+                      {isPrimary ? (
+                        <button
+                          type="button"
+                          className="btn btn--sm"
+                          disabled={user.isPrimary}
+                          title={user.isPrimary ? 'نقش حساب اصلی قابل تغییر نیست' : undefined}
+                          onClick={() =>
+                            void patch(
+                              user.id,
+                              { role: user.role === 'admin' ? 'staff' : 'admin' },
+                              'نقش کاربر تغییر کرد.',
+                            )
+                          }
+                        >
+                          {user.role === 'admin' ? 'تبدیل به کارمند' : 'تبدیل به مدیر'}
+                        </button>
+                      ) : null}
                         </>
                       )}
                     </td>
@@ -227,6 +240,12 @@ export default function UsersPage() {
         )}
       </div>
 
+      {!isPrimary ? (
+        <Alert kind="info">
+          با دسترسی «مدیریت کاربران» فقط کاربران کارمند را می‌بینید و می‌توانید بسازید. مدیران و حساب اصلی در این
+          فهرست نمایش داده نمی‌شوند.
+        </Alert>
+      ) : null}
       <Alert kind="info">
         غیرفعال‌کردن یا تغییر نقش آخرین مدیر فعال مجاز نیست. حساب اصلی نه غیرفعال می‌شود و نه نقشش تغییر می‌کند.
         رمزها با PBKDF2-SHA256 و salt مستقل ذخیره می‌شوند.

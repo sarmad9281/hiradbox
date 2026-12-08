@@ -4,6 +4,8 @@ import { api, ApiError } from '../lib/api';
 import { useApi } from '../lib/useApi';
 import { useToast } from '../lib/toast-hooks';
 import type { QuoteDetailResponse } from '../../shared/api-types';
+import { hasPermission } from '../../shared/permissions';
+import { useAuth } from '../lib/auth-hooks';
 import {
   COVER_KIND_LABELS,
   formatJalaliDate,
@@ -27,7 +29,12 @@ export default function QuoteDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const toast = useToast();
-  const { data, loading, error, reload } = useApi<QuoteDetailResponse>(id ? `/quotes/${id}` : null);
+  const { user } = useAuth();
+  // صفحه داخلی استعلام فقط از endpoint تحلیل کارگاه داده می‌گیرد (نیازمند مجوز اختصاصی)
+  const { data, loading, error, reload } = useApi<QuoteDetailResponse>(
+    id ? `/quotes/${id}/workshop-analysis` : null,
+  );
+  const can = (permission: Parameters<typeof hasPermission>[1]) => (user ? hasPermission(user, permission) : false);
   const [pending, setPending] = useState<string | null>(null);
   const [confirmManual, setConfirmManual] = useState(false);
 
@@ -93,20 +100,20 @@ export default function QuoteDetailPage() {
             <Link to="/quotes" className="btn btn--sm">
               فهرست
             </Link>
-            {isDraft ? (
+            {isDraft && can('edit_drafts') ? (
               <Link to={`/quotes/${quote.id}/edit`} className="btn btn--sm">
                 ویرایش پیش‌نویس
               </Link>
             ) : null}
-            {isFinal ? (
-              <>
-                <Link to={`/print/quote/${quote.id}`} className="btn btn--sm btn--primary" target="_blank" rel="noreferrer">
-                  چاپ پیش‌فاکتور
-                </Link>
-                <Link to={`/print/analysis/${quote.id}`} className="btn btn--sm" target="_blank" rel="noreferrer">
-                  برگه تحلیل کارگاه
-                </Link>
-              </>
+            {isFinal && can('print_customer_quote') ? (
+              <Link to={`/print/quote/${quote.id}`} className="btn btn--sm btn--primary" target="_blank" rel="noreferrer">
+                چاپ پیش‌فاکتور
+              </Link>
+            ) : null}
+            {isFinal && can('view_workshop_analysis') ? (
+              <Link to={`/print/analysis/${quote.id}`} className="btn btn--sm" target="_blank" rel="noreferrer">
+                برگه تحلیل کارگاه
+              </Link>
             ) : null}
           </>
         }
@@ -291,31 +298,37 @@ export default function QuoteDetailPage() {
                 hint="بدون این تأیید، نهایی‌سازی انجام نمی‌شود."
               />
               <div className="row mt-2">
-                <button
-                  type="button"
-                  className="btn btn--primary"
-                  onClick={() => void finalize()}
-                  disabled={pending !== null || !confirmManual}
-                >
-                  {pending === 'finalize' ? 'در حال نهایی‌سازی…' : 'نهایی‌سازی استعلام'}
-                </button>
-                <button
-                  type="button"
-                  className="btn"
-                  onClick={() => void runAction('cancel', () => api.post(`/quotes/${quote.id}/cancel`))}
-                  disabled={pending !== null}
-                >
-                  لغو استعلام
-                </button>
+                {can('finalize_quotes') ? (
+                  <button
+                    type="button"
+                    className="btn btn--primary"
+                    onClick={() => void finalize()}
+                    disabled={pending !== null || !confirmManual}
+                  >
+                    {pending === 'finalize' ? 'در حال نهایی‌سازی…' : 'نهایی‌سازی استعلام'}
+                  </button>
+                ) : null}
+                {can('cancel_quotes') ? (
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => void runAction('cancel', () => api.post(`/quotes/${quote.id}/cancel`))}
+                    disabled={pending !== null}
+                  >
+                    لغو استعلام
+                  </button>
+                ) : null}
               </div>
             </div>
           ) : (
             <div className="card">
               <div className="row">
-                <button type="button" className="btn btn--primary" onClick={() => void duplicate()} disabled={pending !== null}>
-                  {pending === 'duplicate' ? 'در حال ساخت کپی…' : 'کپی با نرخ‌های روز'}
-                </button>
-                {quote.status === 'final' ? (
+                {can('create_quotes') ? (
+                  <button type="button" className="btn btn--primary" onClick={() => void duplicate()} disabled={pending !== null}>
+                    {pending === 'duplicate' ? 'در حال ساخت کپی…' : 'کپی با نرخ‌های روز'}
+                  </button>
+                ) : null}
+                {quote.status === 'final' && can('cancel_quotes') ? (
                   <button
                     type="button"
                     className="btn"

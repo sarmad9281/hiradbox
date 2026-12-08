@@ -117,10 +117,10 @@ api.use('*', async (c, next) => {
   // سیاست دسترسی: تنظیمات فقط با مجوز، گزارش فعالیت‌ها فقط با مجوز
   const requestPath = new URL(c.req.url).pathname;
   if (requestPath === '/api/settings' || requestPath.startsWith('/api/settings/')) {
-    if (c.req.method !== 'GET') requirePermission(auth, 'settings.edit');
+    if (c.req.method !== 'GET') requirePermission(auth, 'manage_settings');
   }
   if (requestPath === '/api/audit' || requestPath.startsWith('/api/audit/')) {
-    requirePermission(auth, 'audit.view');
+    requirePermission(auth, 'view_audit');
   }
 
   c.set('auth', auth);

@@ -4,12 +4,18 @@ import { conflict, forbidden, notFound, validationError } from '../../shared/err
 import { nowIso } from '../lib/util';
 import { Validator, parseBody } from '../lib/validation';
 import { mapUser, writeAudit, type UserRowDb } from '../lib/db';
-import { countActivePrimaries, countPrimaries, parseStoredPermissions, serializePermissions } from '../lib/access';
+import {
+  countActivePrimaries,
+  countPrimaries,
+  parseStoredPermissions,
+  requirePrimary,
+  serializePermissions,
+} from '../lib/access';
 import {
   ALL_PERMISSIONS,
   DEFAULT_ADMIN_PERMISSIONS,
-  PRIMARY_PROTECTED_PERMISSIONS,
   isPermissionKey,
+  normalizePermissions,
   type PermissionKey,
 } from '../../shared/permissions';
 
@@ -22,11 +28,7 @@ type AppEnv = { Bindings: Env; Variables: { auth: AuthContext } };
 const access = new Hono<AppEnv>();
 
 function assertPrimary(c: { get: (key: 'auth') => AuthContext }): AuthContext {
-  const auth = c.get('auth');
-  if (!auth.user.isPrimary) {
-    throw forbidden('کنترل دسترسی فقط برای حساب اصلی در دسترس است.');
-  }
-  return auth;
+  return requirePrimary(c.get('auth'));
 }
 
 function actorIp(c: { req: { header: (name: string) => string | undefined } }): string | null {
@@ -78,7 +80,7 @@ access.put('/managers/:id/permissions', async (c) => {
     });
   }
 
-  const nextPermissions = ALL_PERMISSIONS.filter((key) => values.includes(key)) as PermissionKey[];
+  const nextPermissions: PermissionKey[] = normalizePermissions(values);
   const before = parseStoredPermissions(target.permissions);
   const granted = nextPermissions.filter((key) => !before.includes(key));
   const revoked = before.filter((key) => !nextPermissions.includes(key));
@@ -169,9 +171,38 @@ access.post('/primary', async (c) => {
   const updated = await c.env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(target.id).first<UserRowDb>();
   return c.json({
     ok: true,
-    data: { user: mapUser(updated!), previousPrimaryId: current.id, protectedPermissions: [...PRIMARY_PROTECTED_PERMISSIONS] },
+    data: { user: mapUser(updated!), previousPrimaryId: current.id },
   });
 });
+
+/**
+ * قاعده مسیر پشتیبان «تعیین حساب اصلی»:
+ * اگر مدیر فعالی وجود دارد، فقط قدیمی‌ترین مدیر فعال می‌تواند این کار را بکند تا
+ * هیچ مدیر تازه‌واردی زودتر از بقیه حساب اصلی را تصاحب نکند. اگر مدیر فعالی نباشد
+ * (یا فقط کارمند وجود داشته باشد)، هر مدیر واردشده مجاز است.
+ */
+async function mayClaim(
+  db: D1Database,
+  user: { id: string; role: string },
+): Promise<boolean> {
+  if (user.role !== 'admin') return false;
+  const oldest = await db
+    .prepare(
+      `SELECT id FROM users
+        WHERE role = 'admin' AND active = 1
+        ORDER BY created_at ASC, id ASC
+        LIMIT 1`,
+    )
+    .first<{ id: string }>();
+  if (!oldest) {
+    const anyAdmin = await db
+      .prepare(`SELECT id FROM users WHERE role = 'admin' ORDER BY created_at ASC, id ASC LIMIT 1`)
+      .first<{ id: string }>();
+    if (!anyAdmin) return true;
+    return anyAdmin.id === user.id;
+  }
+  return oldest.id === user.id;
+}
 
 /**
  * وضعیت حساب اصلی — برای هر کاربر واردشده قابل خواندن است.
@@ -186,8 +217,7 @@ access.get('/status', async (c) => {
     data: {
       primaryConfigured: primaries > 0,
       isPrimary: auth.user.isPrimary,
-      // SessionUser فقط کاربر فعال را نمایندگی می‌کند؛ پس نقش مدیر کافی است
-      canClaim: primaries === 0 && auth.user.role === 'admin',
+      canClaim: primaries === 0 && (await mayClaim(c.env.DB, auth.user)),
     },
   });
 });
@@ -203,6 +233,11 @@ access.post('/claim', async (c) => {
   }
   if ((await countPrimaries(c.env.DB)) > 0) {
     throw conflict('حساب اصلی از قبل تعیین شده است.');
+  }
+  if (!(await mayClaim(c.env.DB, auth.user))) {
+    throw conflict(
+      'قدیمی‌ترین مدیر فعال این سامانه باید حساب اصلی را تعیین کند. لطفاً با آن حساب وارد شوید.',
+    );
   }
 
   const body = parseBody(await c.req.json().catch(() => null));

@@ -357,7 +357,9 @@ describe('چرخه استعلام', () => {
       },
     });
 
-    const afterRateChange = await client.request(`/api/quotes/${quoteId}`, { cookie: admin.cookie });
+    const afterRateChange = await client.request(`/api/quotes/${quoteId}/workshop-analysis`, {
+      cookie: admin.cookie,
+    });
     expect(afterRateChange.data.data.result.totals.finalTotalToman).toBe(52000000);
     expect(afterRateChange.data.data.boardRate.pricePerKgToman).toBe(50000);
 
@@ -369,7 +371,9 @@ describe('چرخه استعلام', () => {
       csrf: admin.csrfToken,
       body: { ...settings.data.data, boardTrimMm: 40, lidClearanceMm: 20 },
     });
-    const afterSettings = await client.request(`/api/quotes/${quoteId}`, { cookie: admin.cookie });
+    const afterSettings = await client.request(`/api/quotes/${quoteId}/workshop-analysis`, {
+      cookie: admin.cookie,
+    });
     expect(afterSettings.data.data.constants.boardTrimMm).toBe(15);
     expect(afterSettings.data.data.result.dimensions.board.baseWidthMm).toBe(315);
     expect(afterSettings.data.data.result.totals.finalTotalToman).toBe(52000000);

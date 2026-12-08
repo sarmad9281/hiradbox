@@ -15,12 +15,12 @@ interface NavItem {
 
 const NAV_ITEMS: NavItem[] = [
   { to: '/', label: 'داشبورد', icon: '▦' },
-  { to: '/quotes/new', label: 'استعلام جدید', icon: '✚', permission: 'quotes.create' },
-  { to: '/quotes', label: 'استعلام‌ها', icon: '☰' },
-  { to: '/customers', label: 'مشتریان', icon: '👤' },
-  { to: '/rates', label: 'نرخ‌ها', icon: '💰' },
-  { to: '/settings', label: 'تنظیمات', icon: '⚙', permission: 'settings.edit' },
-  { to: '/users', label: 'مدیریت کاربران', icon: '👥', permission: 'users.view' },
+  { to: '/quotes/new', label: 'استعلام جدید', icon: '✚', permission: 'create_quotes' },
+  { to: '/quotes', label: 'استعلام‌ها', icon: '☰', permission: 'view_quotes' },
+  { to: '/customers', label: 'مشتریان', icon: '👤', permission: 'view_customers' },
+  { to: '/rates', label: 'نرخ‌ها', icon: '💰', permission: 'view_rates' },
+  { to: '/settings', label: 'تنظیمات', icon: '⚙', permission: 'manage_settings' },
+  { to: '/users', label: 'مدیریت کاربران', icon: '👥', permission: 'manage_users' },
   { to: '/access', label: 'کنترل دسترسی', icon: '🔑' },
 ];
 
@@ -40,6 +40,9 @@ export function Layout({ children, bare = false }: { children: ReactNode; bare?:
     if (item.to === '/access') return Boolean(user?.isPrimary);
     return !item.permission || (user ? hasPermission(user, item.permission) : false);
   });
+  const mobileItems = MOBILE_ITEMS.filter(
+    (item) => !item.permission || (user ? hasPermission(user, item.permission) : false),
+  );
 
   if (bare) {
     return <div className="bare-shell">{children}</div>;
@@ -106,7 +109,7 @@ export function Layout({ children, bare = false }: { children: ReactNode; bare?:
       </main>
 
       <nav className="bottom-nav" aria-label="منوی اصلی موبایل">
-        {MOBILE_ITEMS.map((item) => (
+        {mobileItems.map((item) => (
           <NavLink key={item.to} to={item.to} end={item.to === '/'} className={({ isActive }) => (isActive ? 'active' : '')}>
             <span className="nav-icon" aria-hidden="true">
               {item.icon}

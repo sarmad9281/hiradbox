@@ -79,9 +79,11 @@ function AppRoutes() {
         path="/quotes"
         element={
           <RequireAuth>
-            <Suspense fallback={<Loading />}>
-              <QuotesListPage />
-            </Suspense>
+            <RequirePermission permission="view_quotes">
+              <Suspense fallback={<Loading />}>
+                <QuotesListPage />
+              </Suspense>
+            </RequirePermission>
           </RequireAuth>
         }
       />
@@ -89,9 +91,11 @@ function AppRoutes() {
         path="/quotes/new"
         element={
           <RequireAuth>
-            <Suspense fallback={<Loading />}>
-              <QuoteFormPage />
-            </Suspense>
+            <RequirePermission permission="create_quotes">
+              <Suspense fallback={<Loading />}>
+                <QuoteFormPage />
+              </Suspense>
+            </RequirePermission>
           </RequireAuth>
         }
       />
@@ -99,9 +103,11 @@ function AppRoutes() {
         path="/quotes/:id"
         element={
           <RequireAuth>
-            <Suspense fallback={<Loading />}>
-              <QuoteDetailPage />
-            </Suspense>
+            <RequirePermission permission="view_quotes">
+              <Suspense fallback={<Loading />}>
+                <QuoteDetailPage />
+              </Suspense>
+            </RequirePermission>
           </RequireAuth>
         }
       />
@@ -109,9 +115,11 @@ function AppRoutes() {
         path="/quotes/:id/edit"
         element={
           <RequireAuth>
-            <Suspense fallback={<Loading />}>
-              <QuoteFormPage />
-            </Suspense>
+            <RequirePermission permission="edit_drafts">
+              <Suspense fallback={<Loading />}>
+                <QuoteFormPage />
+              </Suspense>
+            </RequirePermission>
           </RequireAuth>
         }
       />
@@ -119,9 +127,11 @@ function AppRoutes() {
         path="/customers"
         element={
           <RequireAuth>
-            <Suspense fallback={<Loading />}>
-              <CustomersPage />
-            </Suspense>
+            <RequirePermission permission="view_customers">
+              <Suspense fallback={<Loading />}>
+                <CustomersPage />
+              </Suspense>
+            </RequirePermission>
           </RequireAuth>
         }
       />
@@ -129,9 +139,11 @@ function AppRoutes() {
         path="/rates"
         element={
           <RequireAuth>
-            <Suspense fallback={<Loading />}>
-              <RatesPage />
-            </Suspense>
+            <RequirePermission permission="view_rates">
+              <Suspense fallback={<Loading />}>
+                <RatesPage />
+              </Suspense>
+            </RequirePermission>
           </RequireAuth>
         }
       />
@@ -139,7 +151,7 @@ function AppRoutes() {
         path="/settings"
         element={
           <RequireAuth>
-            <RequirePermission permission="settings.edit">
+            <RequirePermission permission="manage_settings">
               <Suspense fallback={<Loading />}>
                 <SettingsPage />
               </Suspense>
@@ -151,7 +163,7 @@ function AppRoutes() {
         path="/users"
         element={
           <RequireAuth>
-            <RequirePermission permission="users.view">
+            <RequirePermission permission="manage_users">
               <Suspense fallback={<Loading />}>
                 <UsersPage />
               </Suspense>
@@ -163,7 +175,7 @@ function AppRoutes() {
         path="/audit"
         element={
           <RequireAuth>
-            <RequirePermission permission="audit.view">
+            <RequirePermission permission="view_audit">
               <Suspense fallback={<Loading />}>
                 <AuditPage />
               </Suspense>
@@ -189,9 +201,11 @@ function AppRoutes() {
         path="/print/quote/:id"
         element={
           <RequireAuth bare>
-            <Suspense fallback={<Loading />}>
-              <PrintQuotePage />
-            </Suspense>
+            <RequirePermission permission="print_customer_quote">
+              <Suspense fallback={<Loading />}>
+                <PrintQuotePage />
+              </Suspense>
+            </RequirePermission>
           </RequireAuth>
         }
       />
@@ -199,9 +213,11 @@ function AppRoutes() {
         path="/print/analysis/:id"
         element={
           <RequireAuth bare>
-            <Suspense fallback={<Loading />}>
-              <PrintAnalysisPage />
-            </Suspense>
+            <RequirePermission permission="view_workshop_analysis">
+              <Suspense fallback={<Loading />}>
+                <PrintAnalysisPage />
+              </Suspense>
+            </RequirePermission>
           </RequireAuth>
         }
       />

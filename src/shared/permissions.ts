@@ -4,21 +4,27 @@
  * نقش‌ها همان `admin` و `staff` باقی می‌مانند. حساب اصلی نقش جدید نیست؛ یک مشخصه
  * روی کاربر است که همیشه همه مجوزها را دارد و مجوزهایش قابل گرفتن نیست.
  *
+ * نکته: «کنترل دسترسی» مجوز قابل واگذاری نیست و فقط به حساب اصلی تعلق دارد.
+ *
  * اصطلاحات قابل نمایش در رابط کاربری فقط این‌ها هستند:
  * «حساب اصلی»، «کنترل دسترسی»، «مدیریت کاربران».
  */
 
 export type PermissionKey =
-  | 'users.view'
-  | 'users.manage'
-  | 'access.manage'
-  | 'settings.edit'
-  | 'rates.manage'
-  | 'customers.manage'
-  | 'quotes.create'
-  | 'quotes.finalize'
-  | 'quotes.cancel'
-  | 'audit.view';
+  | 'manage_users'
+  | 'view_customers'
+  | 'manage_customers'
+  | 'view_rates'
+  | 'manage_rates'
+  | 'view_quotes'
+  | 'create_quotes'
+  | 'edit_drafts'
+  | 'finalize_quotes'
+  | 'cancel_quotes'
+  | 'print_customer_quote'
+  | 'view_workshop_analysis'
+  | 'view_audit'
+  | 'manage_settings';
 
 export interface PermissionDefinition {
   key: PermissionKey;
@@ -28,97 +34,137 @@ export interface PermissionDefinition {
   description: string;
 }
 
-/** فهرست ثابت مجوزها؛ ترتیب همین آرایه در رابط کاربری حفظ می‌شود. */
+/** فهرست ثابت ۱۴ مجوز؛ ترتیب همین آرایه در رابط کاربری حفظ می‌شود. */
 export const PERMISSIONS: PermissionDefinition[] = [
   {
-    key: 'users.view',
-    label: 'مشاهده کاربران',
+    key: 'manage_users',
+    label: 'مدیریت کاربران',
     group: 'مدیریت کاربران',
-    description: 'دیدن فهرست کاربران و وضعیت فعال/غیرفعال آن‌ها.',
+    description: 'دیدن و ساخت کاربران کارمند. مدیران و حساب اصلی در این دسترسی دیده نمی‌شوند.',
   },
   {
-    key: 'users.manage',
-    label: 'ساخت و ویرایش کاربران',
-    group: 'مدیریت کاربران',
-    description: 'ساخت کاربر، تغییر نقش، غیرفعال‌سازی و بازنشانی رمز عبور.',
+    key: 'view_customers',
+    label: 'مشاهده مشتریان',
+    group: 'مشتریان',
+    description: 'دیدن فهرست و مشخصات مشتریان.',
   },
   {
-    key: 'access.manage',
-    label: 'کنترل دسترسی مدیران',
-    group: 'مدیریت کاربران',
-    description: 'دادن یا گرفتن مجوزهای مدیران و تعیین حساب اصلی.',
-  },
-  {
-    key: 'settings.edit',
-    label: 'ویرایش تنظیمات',
-    group: 'تنظیمات و نرخ‌ها',
-    description: 'تغییر ثابت‌های فرمول، سود/مالیات پیش‌فرض و سربرگ شرکت.',
-  },
-  {
-    key: 'rates.manage',
-    label: 'مدیریت نرخ‌ها',
-    group: 'تنظیمات و نرخ‌ها',
-    description: 'ثبت و نسخه‌گذاری نرخ مقوا و روکش.',
-  },
-  {
-    key: 'customers.manage',
+    key: 'manage_customers',
     label: 'مدیریت مشتریان',
-    group: 'عملیات روزانه',
+    group: 'مشتریان',
     description: 'ساخت و ویرایش اطلاعات مشتریان.',
   },
   {
-    key: 'quotes.create',
-    label: 'ثبت استعلام',
-    group: 'عملیات روزانه',
-    description: 'ساخت و ویرایش پیش‌نویس استعلام.',
+    key: 'view_rates',
+    label: 'مشاهده نرخ‌ها',
+    group: 'نرخ‌ها',
+    description: 'دیدن نرخ‌های مقوا و روکش.',
   },
   {
-    key: 'quotes.finalize',
+    key: 'manage_rates',
+    label: 'مدیریت نرخ‌ها',
+    group: 'نرخ‌ها',
+    description: 'ثبت، ویرایش، نسخه‌گذاری و فعال/غیرفعال‌کردن نرخ‌ها.',
+  },
+  {
+    key: 'view_quotes',
+    label: 'مشاهده استعلام‌ها',
+    group: 'استعلام‌ها',
+    description: 'دیدن فهرست و اطلاعات عمومی استعلام‌ها.',
+  },
+  {
+    key: 'create_quotes',
+    label: 'ثبت استعلام و پیش‌نمایش',
+    group: 'استعلام‌ها',
+    description: 'ساخت پیش‌نویس جدید و گرفتن پیش‌نمایش محاسبه.',
+  },
+  {
+    key: 'edit_drafts',
+    label: 'ویرایش پیش‌نویس',
+    group: 'استعلام‌ها',
+    description: 'ویرایش پیش‌نویس‌های ذخیره‌شده.',
+  },
+  {
+    key: 'finalize_quotes',
     label: 'نهایی‌سازی استعلام',
-    group: 'عملیات روزانه',
-    description: 'تبدیل پیش‌نویس به استعلام نهایی و صدور پیش‌فاکتور.',
+    group: 'استعلام‌ها',
+    description: 'تبدیل پیش‌نویس به استعلام نهایی و قفل‌کردن snapshot.',
   },
   {
-    key: 'quotes.cancel',
+    key: 'cancel_quotes',
     label: 'لغو استعلام',
-    group: 'عملیات روزانه',
+    group: 'استعلام‌ها',
     description: 'لغو استعلام نهایی‌شده.',
   },
   {
-    key: 'audit.view',
+    key: 'print_customer_quote',
+    label: 'چاپ پیش‌فاکتور مشتری',
+    group: 'خروجی‌ها',
+    description: 'دیدن و چاپ پیش‌فاکتور مشتری (بدون اطلاعات داخلی).',
+  },
+  {
+    key: 'view_workshop_analysis',
+    label: 'مشاهده تحلیل کارگاه',
+    group: 'خروجی‌ها',
+    description: 'دیدن برگه تحلیل کارگاه: نرخ‌ها، ریز هزینه‌ها، فرمول و نقشه چیدمان.',
+  },
+  {
+    key: 'view_audit',
     label: 'مشاهده گزارش فعالیت‌ها',
     group: 'نظارت',
     description: 'دیدن فهرست فعالیت‌های کاربران و تغییرات حساس.',
+  },
+  {
+    key: 'manage_settings',
+    label: 'مدیریت تنظیمات',
+    group: 'تنظیمات',
+    description: 'تغییر ثابت‌های فرمول، سود/مالیات پیش‌فرض و سربرگ شرکت.',
   },
 ];
 
 export const ALL_PERMISSIONS: PermissionKey[] = PERMISSIONS.map((permission) => permission.key);
 
-/** مجوزهایی که یک مدیر معمولی به‌طور پیش‌فرض دارد (بدون کنترل دسترسی و ویرایش تنظیمات). */
-export const DEFAULT_ADMIN_PERMISSIONS: PermissionKey[] = [
-  'users.view',
-  'users.manage',
-  'rates.manage',
-  'customers.manage',
-  'quotes.create',
-  'quotes.finalize',
-  'quotes.cancel',
-  'audit.view',
+/**
+ * مجوزهای پیش‌فرض یک مدیر تازه‌ساخته‌شده.
+ * «کنترل دسترسی» در این فهرست نیست چون فقط به حساب اصلی تعلق دارد.
+ */
+export const DEFAULT_ADMIN_PERMISSIONS: PermissionKey[] = [...ALL_PERMISSIONS];
+
+/**
+ * مجوزهای ثابت یک «کارمند».
+ * کارمند سامانه را روزمره استفاده می‌کند ولی به تنظیمات، مدیریت کاربران،
+ * ویرایش نرخ‌ها و گزارش فعالیت‌ها دسترسی ندارد.
+ */
+export const STAFF_PERMISSIONS: PermissionKey[] = [
+  'view_customers',
+  'manage_customers',
+  'view_rates',
+  'view_quotes',
+  'create_quotes',
+  'edit_drafts',
+  'finalize_quotes',
+  'cancel_quotes',
+  'print_customer_quote',
+  'view_workshop_analysis',
 ];
 
-/** مجوزهایی که هرگز نباید از حساب اصلی گرفته شوند. */
-export const PRIMARY_PROTECTED_PERMISSIONS: PermissionKey[] = ALL_PERMISSIONS;
-
-export const PERMISSION_KEYS = new Set<string>(ALL_PERMISSIONS);
+const PERMISSION_SET = new Set<string>(ALL_PERMISSIONS);
 
 export function isPermissionKey(value: string): value is PermissionKey {
-  return PERMISSION_KEYS.has(value);
+  return PERMISSION_SET.has(value);
+}
+
+/** حذف مقادیر ناشناخته و مرتب‌سازی بر اساس ترتیب رسمی فهرست. */
+export function normalizePermissions(values: readonly string[] | null | undefined): PermissionKey[] {
+  if (!values) return [];
+  const set = new Set(values.filter(isPermissionKey));
+  return ALL_PERMISSIONS.filter((key) => set.has(key));
 }
 
 /**
  * مجوزهای مؤثر یک کاربر.
  * - حساب اصلی: همیشه همه مجوزها (مستقل از محتوای ستون permissions).
- * - کارمند: هیچ مجوز مدیریتی؛ فقط کارهای روزانه.
+ * - کارمند: فهرست ثابت STAFF_PERMISSIONS.
  * - مدیر: همان چیزی که در ستون permissions ذخیره شده و با فهرست مجاز هم‌خوان شده است.
  */
 export function effectivePermissions(user: {
@@ -127,23 +173,13 @@ export function effectivePermissions(user: {
   permissions?: string[] | null;
 }): PermissionKey[] {
   if (user.isPrimary) return [...ALL_PERMISSIONS];
-  if (user.role !== 'admin') return ['quotes.create', 'customers.manage'];
-  const stored = (user.permissions ?? []).filter(isPermissionKey);
-  return ALL_PERMISSIONS.filter((key) => stored.includes(key));
+  if (user.role !== 'admin') return [...STAFF_PERMISSIONS];
+  return normalizePermissions(user.permissions);
 }
 
 export function hasPermission(
   user: { role: string; isPrimary?: boolean; permissions?: string[] | null },
   permission: PermissionKey,
 ): boolean {
-  if (user.isPrimary) return true;
-  if (user.role !== 'admin') {
-    return permission === 'quotes.create' || permission === 'customers.manage';
-  }
   return effectivePermissions(user).includes(permission);
-}
-
-/** فقط برای نمایش: فهرست مجوزهای قابل تغییر برای یک مدیر. */
-export function assignablePermissions(): PermissionDefinition[] {
-  return PERMISSIONS;
 }
