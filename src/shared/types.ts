@@ -1,0 +1,114 @@
+/**
+ * انواع مشترک بین Worker و Frontend.
+ * این فایل نباید هیچ وابستگی به DOM یا Cloudflare داشته باشد.
+ */
+
+export type Role = 'admin' | 'staff';
+
+export interface SessionUser {
+  id: string;
+  username: string;
+  fullName: string;
+  role: Role;
+}
+
+export interface UserRow {
+  id: string;
+  username: string;
+  fullName: string;
+  role: Role;
+  active: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type BoardThickness = 1.5 | 2;
+
+export interface BoardRate {
+  id: string;
+  title: string;
+  thicknessMm: BoardThickness;
+  sheetWidthMm: number;
+  sheetLengthMm: number;
+  pricePerKgToman: number;
+  sheetWeightKg: number;
+  effectiveFrom: string;
+  active: boolean;
+  note: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type CoverKind = 'glossy' | 'fantasy' | 'printed' | 'custom';
+
+export interface CoverRate {
+  id: string;
+  title: string;
+  kind: CoverKind;
+  sheetWidthMm: number;
+  sheetLengthMm: number;
+  pricePerSheetToman: number;
+  effectiveFrom: string;
+  active: boolean;
+  note: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Customer {
+  id: string;
+  name: string;
+  phone: string | null;
+  address: string | null;
+  note: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type QuoteStatus = 'draft' | 'final' | 'cancelled';
+
+export interface QuoteListItem {
+  id: string;
+  number: string;
+  status: QuoteStatus;
+  customerId: string;
+  customerName: string;
+  customerPhone: string | null;
+  quantity: number;
+  finalTotalToman: number | null;
+  createdAt: string;
+  updatedAt: string;
+  finalizedAt: string | null;
+}
+
+export interface AppSettings {
+  boardTrimMm: number;
+  lidClearanceMm: number;
+  coverTurnInMm: number;
+  defaultProfitPercent: number;
+  defaultTaxPercent: number;
+  quoteValidityDays: number;
+  companyName: string;
+  companyPhone: string;
+  companyAddress: string;
+  companyNationalId: string;
+  companyNote: string;
+  updatedAt: string;
+}
+
+export interface Paginated<T> {
+  items: T[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
+export interface DashboardSummary {
+  todayQuotes: number;
+  monthQuotes: number;
+  totalCustomers: number;
+  activeBoardRates: number;
+  activeCoverRates: number;
+  recentQuotes: QuoteListItem[];
+  warnings: string[];
+}

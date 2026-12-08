@@ -1,0 +1,542 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { createClient, referenceQuoteBody, seedRates, type TestClient } from './helpers/harness';
+
+let client: TestClient;
+
+beforeEach(() => {
+  client = createClient();
+});
+
+afterEach(() => {
+  client.close();
+});
+
+describe('سلامت و راه‌اندازی اولیه', () => {
+  it('health بدون ورود در دسترس است', async () => {
+    const response = await client.request('/api/health');
+    expect(response.status).toBe(200);
+    expect(response.data.data.database).toBe('ok');
+  });
+
+  it('در ابتدا راه‌اندازی لازم است', async () => {
+    const response = await client.request('/api/auth/setup/status');
+    expect(response.data.data.setupRequired).toBe(true);
+  });
+
+  it('اولین مدیر ساخته می‌شود و صفحه راه‌اندازی غیرفعال می‌گردد', async () => {
+    const admin = await client.setupAdmin();
+    expect(admin.cookie).toContain('hb_session');
+
+    const status = await client.request('/api/auth/setup/status');
+    expect(status.data.data.setupRequired).toBe(false);
+
+    const again = await client.request('/api/auth/setup', {
+      method: 'POST',
+      body: { fullName: 'مدیر دوم', username: 'admin2', password: 'Another1234' },
+    });
+    expect(again.status).toBe(409);
+  });
+
+  it('رمز کوتاه یا بدون عدد رد می‌شود', async () => {
+    const weak = await client.request('/api/auth/setup', {
+      method: 'POST',
+      body: { fullName: 'مدیر', username: 'admin', password: 'abc' },
+    });
+    expect(weak.status).toBe(422);
+    expect(weak.data.error.fields.password).toBeTruthy();
+  });
+});
+
+describe('احراز هویت و دسترسی', () => {
+  it('مسیرهای محافظت‌شده بدون ورود 401 می‌دهند', async () => {
+    for (const path of ['/api/quotes', '/api/customers', '/api/rates/board', '/api/settings', '/api/dashboard']) {
+      const response = await client.request(path);
+      expect(response.status).toBe(401);
+    }
+  });
+
+  it('ورود با رمز درست انجام می‌شود و رمز اشتباه رد می‌شود', async () => {
+    await client.setupAdmin();
+    const ok = await client.login('admin', 'Admin1234');
+    expect(ok.status).toBe(200);
+    expect(ok.csrfToken).toBeTruthy();
+
+    const bad = await client.login('admin', 'WrongPassword1');
+    expect(bad.status).toBe(401);
+  });
+
+  it('تلاش‌های ناموفق زیاد باعث محدودیت (429) می‌شود', async () => {
+    await client.setupAdmin();
+    let lastStatus = 0;
+    for (let i = 0; i < 7; i += 1) {
+      const attempt = await client.login('admin', `Wrong${i}Password`);
+      lastStatus = attempt.status;
+    }
+    expect([401, 429]).toContain(lastStatus);
+    expect(lastStatus).toBe(429);
+  });
+
+  it('درخواست تغییردهنده بدون توکن CSRF رد می‌شود', async () => {
+    const admin = await client.setupAdmin();
+    const response = await client.request('/api/customers', {
+      method: 'POST',
+      cookie: admin.cookie,
+      body: { name: 'مشتری بدون CSRF' },
+    });
+    expect(response.status).toBe(403);
+  });
+
+  it('درخواست با Origin نامعتبر رد می‌شود', async () => {
+    const admin = await client.setupAdmin();
+    const response = await client.request('/api/customers', {
+      method: 'POST',
+      cookie: admin.cookie,
+      csrf: admin.csrfToken,
+      origin: 'https://evil.example',
+      body: { name: 'منبع نامعتبر' },
+    });
+    expect(response.status).toBe(403);
+  });
+
+  it('کارمند به بخش مدیریتی دسترسی ندارد', async () => {
+    const admin = await client.setupAdmin();
+    const created = await client.request('/api/users', {
+      method: 'POST',
+      cookie: admin.cookie,
+      csrf: admin.csrfToken,
+      body: { fullName: 'کارمند یک', username: 'staff1', password: 'Staff1234', role: 'staff' },
+    });
+    expect(created.status).toBe(201);
+
+    const staffLogin = await client.login('staff1', 'Staff1234');
+    expect(staffLogin.status).toBe(200);
+
+    const users = await client.request('/api/users', { cookie: staffLogin.cookie! });
+    expect(users.status).toBe(403);
+
+    const settings = await client.request('/api/settings', {
+      method: 'PUT',
+      cookie: staffLogin.cookie!,
+      csrf: staffLogin.csrfToken!,
+      body: { boardTrimMm: 1 },
+    });
+    expect(settings.status).toBe(403);
+  });
+
+  it('غیرفعال‌کردن آخرین مدیر فعال ممنوع است', async () => {
+    const admin = await client.setupAdmin();
+    const response = await client.request(`/api/users/${admin.userId}`, {
+      method: 'PATCH',
+      cookie: admin.cookie,
+      csrf: admin.csrfToken,
+      body: { active: false },
+    });
+    expect(response.status).toBe(409);
+    expect(response.data.error.message).toContain('آخرین مدیر');
+  });
+
+  it('کاربر غیرفعال نمی‌تواند وارد شود', async () => {
+    const admin = await client.setupAdmin();
+    const created = await client.request('/api/users', {
+      method: 'POST',
+      cookie: admin.cookie,
+      csrf: admin.csrfToken,
+      body: { fullName: 'کارمند دو', username: 'staff2', password: 'Staff1234', role: 'staff' },
+    });
+    const userId = created.data.data.id as string;
+    await client.request(`/api/users/${userId}`, {
+      method: 'PATCH',
+      cookie: admin.cookie,
+      csrf: admin.csrfToken,
+      body: { active: false },
+    });
+    const attempt = await client.login('staff2', 'Staff1234');
+    expect(attempt.status).toBe(401);
+  });
+
+  it('خروج نشست را باطل می‌کند', async () => {
+    const admin = await client.setupAdmin();
+    const logout = await client.request('/api/auth/logout', {
+      method: 'POST',
+      cookie: admin.cookie,
+      csrf: admin.csrfToken,
+    });
+    expect(logout.status).toBe(200);
+    const me = await client.request('/api/auth/me', { cookie: admin.cookie });
+    expect(me.status).toBe(401);
+  });
+
+  it('رمز عبور هرگز به صورت plaintext در دیتابیس ذخیره نمی‌شود', async () => {
+    await client.setupAdmin();
+    const row = await client.db
+      .prepare('SELECT password_hash, password_salt, password_iterations FROM users LIMIT 1')
+      .first<{ password_hash: string; password_salt: string; password_iterations: number }>();
+    expect(row).toBeTruthy();
+    expect(row!.password_hash).not.toContain('Admin1234');
+    expect(row!.password_hash.length).toBe(64);
+    expect(row!.password_salt.length).toBe(32);
+    expect(row!.password_iterations).toBeGreaterThanOrEqual(100_000);
+  });
+});
+
+describe('مشتریان و نرخ‌ها', () => {
+  it('مشتری ساخته و جست‌وجو می‌شود', async () => {
+    const admin = await client.setupAdmin();
+    await client.request('/api/customers', {
+      method: 'POST',
+      cookie: admin.cookie,
+      csrf: admin.csrfToken,
+      body: { name: 'بازرگانی نمونه', phone: '09121112233' },
+    });
+    const byName = await client.request('/api/customers?q=بازرگانی', { cookie: admin.cookie });
+    expect(byName.data.data.items).toHaveLength(1);
+    const byPhone = await client.request('/api/customers?q=0912', { cookie: admin.cookie });
+    expect(byPhone.data.data.items).toHaveLength(1);
+    const none = await client.request('/api/customers?q=ناموجود', { cookie: admin.cookie });
+    expect(none.data.data.items).toHaveLength(0);
+  });
+
+  it('نرخ مقوا با اعتبارسنجی ذخیره می‌شود و ضخامت غیرمجاز رد می‌شود', async () => {
+    const admin = await client.setupAdmin();
+    const invalid = await client.request('/api/rates/board', {
+      method: 'POST',
+      cookie: admin.cookie,
+      csrf: admin.csrfToken,
+      body: {
+        title: 'مقوا',
+        thicknessMm: 3,
+        sheetWidthMm: 1200,
+        sheetLengthMm: 880,
+        pricePerKgToman: 50000,
+        sheetWeightKg: 3.2,
+        effectiveFrom: new Date().toISOString(),
+      },
+    });
+    expect(invalid.status).toBe(422);
+    expect(invalid.data.error.fields.thicknessMm).toBeTruthy();
+
+    const valid = await client.request('/api/rates/board', {
+      method: 'POST',
+      cookie: admin.cookie,
+      csrf: admin.csrfToken,
+      body: {
+        title: 'مقوا ۲ میلی‌متر',
+        thicknessMm: 2,
+        sheetWidthMm: 1200,
+        sheetLengthMm: 880,
+        pricePerKgToman: 50000,
+        sheetWeightKg: 3.2,
+        effectiveFrom: new Date().toISOString(),
+      },
+    });
+    expect(valid.status).toBe(201);
+  });
+
+  it('نسخه جدید نرخ، نرخ قبلی را غیرفعال می‌کند', async () => {
+    const admin = await client.setupAdmin();
+    const rates = await seedRates(client, admin.cookie, admin.csrfToken);
+    const version = await client.request(`/api/rates/board/${rates.boardRateId}/version`, {
+      method: 'POST',
+      cookie: admin.cookie,
+      csrf: admin.csrfToken,
+      body: { pricePerKgToman: 61000, effectiveFrom: new Date().toISOString() },
+    });
+    expect(version.status).toBe(201);
+
+    const active = await client.request('/api/rates/board', { cookie: admin.cookie });
+    expect(active.data.data).toHaveLength(1);
+    expect(active.data.data[0].pricePerKgToman).toBe(61000);
+
+    const all = await client.request('/api/rates/board?includeInactive=1', { cookie: admin.cookie });
+    expect(all.data.data).toHaveLength(2);
+    expect(all.data.data.filter((rate: { active: boolean }) => !rate.active)).toHaveLength(1);
+  });
+
+  it('تنظیمات فقط با مدیر تغییر می‌کند و audit می‌شود', async () => {
+    const admin = await client.setupAdmin();
+    const current = await client.request('/api/settings', { cookie: admin.cookie });
+    const updated = await client.request('/api/settings', {
+      method: 'PUT',
+      cookie: admin.cookie,
+      csrf: admin.csrfToken,
+      body: { ...current.data.data, boardTrimMm: 18 },
+    });
+    expect(updated.status).toBe(200);
+    expect(updated.data.data.boardTrimMm).toBe(18);
+
+    const audit = await client.request('/api/audit', { cookie: admin.cookie });
+    const actions = audit.data.data.items.map((item: { action: string }) => item.action);
+    expect(actions).toContain('settings.update');
+    const entry = audit.data.data.items.find((item: { action: string }) => item.action === 'settings.update');
+    expect(JSON.stringify(entry.details)).toContain('18');
+  });
+});
+
+describe('چرخه استعلام', () => {
+  it('پیش‌نمایش، ایجاد، نهایی‌سازی و snapshot', async () => {
+    const admin = await client.setupAdmin();
+    const rates = await seedRates(client, admin.cookie, admin.csrfToken);
+    const body = referenceQuoteBody(rates.customerId, rates.boardRateId, rates.coverRateId);
+
+    const preview = await client.request('/api/quotes/preview', {
+      method: 'POST',
+      cookie: admin.cookie,
+      csrf: admin.csrfToken,
+      body,
+    });
+    expect(preview.status).toBe(200);
+    expect(preview.data.data.result.dimensions.board.baseWidthMm).toBe(315);
+    expect(preview.data.data.result.dimensions.board.lidLengthMm).toBe(380);
+    expect(preview.data.data.result.quantities.boardSheets).toBe(250);
+    expect(preview.data.data.result.totals.finalTotalToman).toBe(52000000);
+
+    const created = await client.request('/api/quotes', {
+      method: 'POST',
+      cookie: admin.cookie,
+      csrf: admin.csrfToken,
+      body,
+    });
+    expect(created.status).toBe(201);
+    const quoteId = created.data.data.quote.id as string;
+    expect(created.data.data.quote.number).toMatch(/^HB-\d{4}-\d{4}$/);
+    expect(created.data.data.quote.status).toBe('draft');
+
+    const finalized = await client.request(`/api/quotes/${quoteId}/finalize`, {
+      method: 'POST',
+      cookie: admin.cookie,
+      csrf: admin.csrfToken,
+    });
+    expect(finalized.status).toBe(200);
+    expect(finalized.data.data.quote.status).toBe('final');
+    expect(finalized.data.data.isSnapshot).toBe(true);
+
+    // تغییر نرخ باعث تغییر سفارش نهایی نمی‌شود
+    await client.request(`/api/rates/board/${rates.boardRateId}`, {
+      method: 'PUT',
+      cookie: admin.cookie,
+      csrf: admin.csrfToken,
+      body: {
+        title: 'مقوا تست ۲ میلی‌متر',
+        thicknessMm: 2,
+        sheetWidthMm: 1200,
+        sheetLengthMm: 880,
+        pricePerKgToman: 90000,
+        sheetWeightKg: 3.2,
+        effectiveFrom: new Date().toISOString(),
+        active: true,
+      },
+    });
+
+    const afterRateChange = await client.request(`/api/quotes/${quoteId}`, { cookie: admin.cookie });
+    expect(afterRateChange.data.data.result.totals.finalTotalToman).toBe(52000000);
+    expect(afterRateChange.data.data.boardRate.pricePerKgToman).toBe(50000);
+
+    // تغییر تنظیمات فرمول هم اثری روی snapshot ندارد
+    const settings = await client.request('/api/settings', { cookie: admin.cookie });
+    await client.request('/api/settings', {
+      method: 'PUT',
+      cookie: admin.cookie,
+      csrf: admin.csrfToken,
+      body: { ...settings.data.data, boardTrimMm: 40, lidClearanceMm: 20 },
+    });
+    const afterSettings = await client.request(`/api/quotes/${quoteId}`, { cookie: admin.cookie });
+    expect(afterSettings.data.data.constants.boardTrimMm).toBe(15);
+    expect(afterSettings.data.data.result.dimensions.board.baseWidthMm).toBe(315);
+    expect(afterSettings.data.data.result.totals.finalTotalToman).toBe(52000000);
+  });
+
+  it('سفارش نهایی قابل ویرایش مستقیم نیست', async () => {
+    const admin = await client.setupAdmin();
+    const rates = await seedRates(client, admin.cookie, admin.csrfToken);
+    const body = referenceQuoteBody(rates.customerId, rates.boardRateId, rates.coverRateId);
+    const created = await client.request('/api/quotes', {
+      method: 'POST',
+      cookie: admin.cookie,
+      csrf: admin.csrfToken,
+      body,
+    });
+    const quoteId = created.data.data.quote.id as string;
+    await client.request(`/api/quotes/${quoteId}/finalize`, {
+      method: 'POST',
+      cookie: admin.cookie,
+      csrf: admin.csrfToken,
+    });
+    const edit = await client.request(`/api/quotes/${quoteId}`, {
+      method: 'PUT',
+      cookie: admin.cookie,
+      csrf: admin.csrfToken,
+      body: { ...body, quantity: 2000 },
+    });
+    expect(edit.status).toBe(409);
+  });
+
+  it('بدون تأیید هزینه‌های دستی نهایی‌سازی ممنوع است', async () => {
+    const admin = await client.setupAdmin();
+    const rates = await seedRates(client, admin.cookie, admin.csrfToken);
+    const body = { ...referenceQuoteBody(rates.customerId, rates.boardRateId, rates.coverRateId), manualCostsConfirmed: false };
+    const created = await client.request('/api/quotes', {
+      method: 'POST',
+      cookie: admin.cookie,
+      csrf: admin.csrfToken,
+      body,
+    });
+    expect(created.status).toBe(201);
+    const quoteId = created.data.data.quote.id as string;
+    const finalize = await client.request(`/api/quotes/${quoteId}/finalize`, {
+      method: 'POST',
+      cookie: admin.cookie,
+      csrf: admin.csrfToken,
+    });
+    expect(finalize.status).toBe(422);
+    expect(finalize.data.error.fields.manualCostsConfirmed).toBeTruthy();
+  });
+
+  it('کپی سفارش با نرخ‌های روز پیش‌نویس جدید می‌سازد', async () => {
+    const admin = await client.setupAdmin();
+    const rates = await seedRates(client, admin.cookie, admin.csrfToken);
+    const body = referenceQuoteBody(rates.customerId, rates.boardRateId, rates.coverRateId);
+    const created = await client.request('/api/quotes', {
+      method: 'POST',
+      cookie: admin.cookie,
+      csrf: admin.csrfToken,
+      body,
+    });
+    const quoteId = created.data.data.quote.id as string;
+    await client.request(`/api/quotes/${quoteId}/finalize`, {
+      method: 'POST',
+      cookie: admin.cookie,
+      csrf: admin.csrfToken,
+    });
+
+    // نرخ جدید روز
+    const version = await client.request(`/api/rates/board/${rates.boardRateId}/version`, {
+      method: 'POST',
+      cookie: admin.cookie,
+      csrf: admin.csrfToken,
+      body: { pricePerKgToman: 58000, effectiveFrom: new Date().toISOString() },
+    });
+    const newRateId = version.data.data.id as string;
+
+    const duplicate = await client.request(`/api/quotes/${quoteId}/duplicate`, {
+      method: 'POST',
+      cookie: admin.cookie,
+      csrf: admin.csrfToken,
+    });
+    expect(duplicate.status).toBe(201);
+    expect(duplicate.data.data.quote.status).toBe('draft');
+    expect(duplicate.data.data.quote.revisionOfNumber).toBe(created.data.data.quote.number);
+    expect(duplicate.data.data.boardRate.id).toBe(newRateId);
+    expect(duplicate.data.data.result.totals.finalTotalToman).toBeGreaterThan(52000000);
+  });
+
+  it('جست‌وجو با شماره استعلام و نام مشتری کار می‌کند', async () => {
+    const admin = await client.setupAdmin();
+    const rates = await seedRates(client, admin.cookie, admin.csrfToken);
+    const created = await client.request('/api/quotes', {
+      method: 'POST',
+      cookie: admin.cookie,
+      csrf: admin.csrfToken,
+      body: referenceQuoteBody(rates.customerId, rates.boardRateId, rates.coverRateId),
+    });
+    const number = created.data.data.quote.number as string;
+
+    const byNumber = await client.request(`/api/quotes?q=${encodeURIComponent(number)}`, { cookie: admin.cookie });
+    expect(byNumber.data.data.items).toHaveLength(1);
+    const byCustomer = await client.request('/api/quotes?q=آزمون', { cookie: admin.cookie });
+    expect(byCustomer.data.data.items).toHaveLength(1);
+    const byPhone = await client.request('/api/quotes?q=0912000', { cookie: admin.cookie });
+    expect(byPhone.data.data.items).toHaveLength(1);
+  });
+
+  it('لغو استعلام ثبت و audit می‌شود', async () => {
+    const admin = await client.setupAdmin();
+    const rates = await seedRates(client, admin.cookie, admin.csrfToken);
+    const created = await client.request('/api/quotes', {
+      method: 'POST',
+      cookie: admin.cookie,
+      csrf: admin.csrfToken,
+      body: referenceQuoteBody(rates.customerId, rates.boardRateId, rates.coverRateId),
+    });
+    const quoteId = created.data.data.quote.id as string;
+    const canceled = await client.request(`/api/quotes/${quoteId}/cancel`, {
+      method: 'POST',
+      cookie: admin.cookie,
+      csrf: admin.csrfToken,
+    });
+    expect(canceled.data.data.quote.status).toBe('cancelled');
+    const audit = await client.request('/api/audit', { cookie: admin.cookie });
+    const actions = audit.data.data.items.map((item: { action: string }) => item.action);
+    expect(actions).toContain('quote.cancel');
+    expect(actions).toContain('quote.create_draft');
+  });
+
+  it('ورودی نامعتبر (تیراژ غیرصحیح یا ابعاد صفر) رد می‌شود', async () => {
+    const admin = await client.setupAdmin();
+    const rates = await seedRates(client, admin.cookie, admin.csrfToken);
+    const body = referenceQuoteBody(rates.customerId, rates.boardRateId, rates.coverRateId);
+
+    const zeroWidth = await client.request('/api/quotes/preview', {
+      method: 'POST',
+      cookie: admin.cookie,
+      csrf: admin.csrfToken,
+      body: { ...body, widthMm: 0 },
+    });
+    expect(zeroWidth.status).toBe(422);
+
+    const badQuantity = await client.request('/api/quotes/preview', {
+      method: 'POST',
+      cookie: admin.cookie,
+      csrf: admin.csrfToken,
+      body: { ...body, quantity: 10.5 },
+    });
+    expect(badQuantity.status).toBe(422);
+  });
+
+  it('نرخ غیرفعال قابل استفاده نیست', async () => {
+    const admin = await client.setupAdmin();
+    const rates = await seedRates(client, admin.cookie, admin.csrfToken);
+    await client.request(`/api/rates/board/${rates.boardRateId}`, {
+      method: 'PUT',
+      cookie: admin.cookie,
+      csrf: admin.csrfToken,
+      body: {
+        title: 'مقوا غیرفعال',
+        thicknessMm: 2,
+        sheetWidthMm: 1200,
+        sheetLengthMm: 880,
+        pricePerKgToman: 50000,
+        sheetWeightKg: 3.2,
+        effectiveFrom: new Date().toISOString(),
+        active: false,
+      },
+    });
+    const preview = await client.request('/api/quotes/preview', {
+      method: 'POST',
+      cookie: admin.cookie,
+      csrf: admin.csrfToken,
+      body: referenceQuoteBody(rates.customerId, rates.boardRateId, rates.coverRateId),
+    });
+    expect(preview.status).toBe(422);
+    expect(preview.data.error.fields.boardRateId).toBeTruthy();
+  });
+
+  it('داشبورد شمارش‌ها و هشدار نرخ‌ها را برمی‌گرداند', async () => {
+    const admin = await client.setupAdmin();
+    const empty = await client.request('/api/dashboard', { cookie: admin.cookie });
+    expect(empty.data.data.warnings.length).toBe(2);
+    expect(empty.data.data.todayQuotes).toBe(0);
+
+    const rates = await seedRates(client, admin.cookie, admin.csrfToken);
+    await client.request('/api/quotes', {
+      method: 'POST',
+      cookie: admin.cookie,
+      csrf: admin.csrfToken,
+      body: referenceQuoteBody(rates.customerId, rates.boardRateId, rates.coverRateId),
+    });
+    const filled = await client.request('/api/dashboard', { cookie: admin.cookie });
+    expect(filled.data.data.warnings).toHaveLength(0);
+    expect(filled.data.data.todayQuotes).toBe(1);
+    expect(filled.data.data.monthQuotes).toBe(1);
+    expect(filled.data.data.recentQuotes).toHaveLength(1);
+  });
+});

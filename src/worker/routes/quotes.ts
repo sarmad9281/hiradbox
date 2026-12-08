@@ -1,0 +1,769 @@
+import { Hono } from 'hono';
+import type { Env, AuthContext } from '../types';
+import { conflict, notFound, validationError } from '../../shared/errors';
+import { clampInt, nowIso, uuid } from '../lib/util';
+import { Validator, parseBody } from '../lib/validation';
+import {
+  QUOTE_SELECT,
+  mapBoardRate,
+  mapCoverRate,
+  mapCustomer,
+  nextQuoteNumber,
+  writeAudit,
+  type BoardRateRow,
+  type CoverRateRow,
+  type CustomerRow,
+  type QuoteFullRow,
+  type QuoteSnapshotRow,
+} from '../lib/db';
+import { loadSettings } from '../lib/settings';
+import { assertRateUsable, runEngine, validateQuoteInput, type LoadedMaterials } from '../lib/quote-service';
+import type { QuoteInput } from '../../shared/api-types';
+import type { QuoteEngineInput, QuoteEngineResult } from '../../shared/quote-engine';
+import type { AppSettings, QuoteStatus } from '../../shared/types';
+import { toJalaliParts } from '../../shared/jalali';
+
+type AppEnv = { Bindings: Env; Variables: { auth: AuthContext } };
+
+const quotes = new Hono<AppEnv>();
+
+/* ------------------------------ اعتبارسنجی ------------------------------ */
+
+interface ParsedQuoteInput {
+  input: QuoteInput;
+  engineInput: QuoteEngineInput;
+}
+
+function parseQuoteFields(body: Record<string, unknown>): ParsedQuoteInput {
+  const v = new Validator(body);
+  const customerId = v.string('customerId', 'مشتری', { required: true, max: 60 });
+  const widthMm = v.number('widthMm', 'عرض داخلی', { required: true, min: 1, max: 5000 });
+  const lengthMm = v.number('lengthMm', 'طول داخلی', { required: true, min: 1, max: 5000 });
+  const baseHeightMm = v.number('baseHeightMm', 'ارتفاع کفی', { required: true, min: 1, max: 2000 });
+  const lidHeightMm = v.number('lidHeightMm', 'ارتفاع درب', { required: true, min: 1, max: 2000 });
+  const quantity = v.number('quantity', 'تیراژ', { required: true, min: 1, max: 1_000_000, integer: true });
+  const boardRateId = v.string('boardRateId', 'نرخ مقوا', { required: true, max: 60 });
+  const coverRateId = v.string('coverRateId', 'نرخ روکش', { required: true, max: 60 });
+  const wastePercent = v.number('wastePercent', 'درصد ضایعات مقوا', { min: 0, max: 100 });
+  const extraCoverSheets = v.number('extraCoverSheets', 'شیت اضافه روکش', { min: 0, max: 100000, integer: true });
+  const servicesCostToman = v.number('servicesCostToman', 'خدمات و اجرت دستی', { min: 0, max: 100_000_000_000 });
+  const printCostToman = v.number('printCostToman', 'چاپ و سلفون', { min: 0, max: 100_000_000_000 });
+  const accessoriesCostToman = v.number('accessoriesCostToman', 'متعلقات', { min: 0, max: 100_000_000_000 });
+  const otherCostToman = v.number('otherCostToman', 'سایر هزینه‌ها', { min: 0, max: 100_000_000_000 });
+  const discountToman = v.number('discountToman', 'تخفیف', { min: 0, max: 100_000_000_000 });
+  const profitPercent = v.number('profitPercent', 'درصد سود', { min: 0, max: 1000 });
+  const taxEnabled = v.boolean('taxEnabled');
+  const taxPercent = v.number('taxPercent', 'درصد مالیات', { min: 0, max: 100 });
+  const manualCostsConfirmed = v.boolean('manualCostsConfirmed');
+  const internalNote = v.string('internalNote', 'توضیحات داخلی', { max: 2000 });
+  const customerNote = v.string('customerNote', 'توضیحات قابل نمایش', { max: 2000 });
+  v.throwIfInvalid();
+
+  const input: QuoteInput = {
+    customerId: customerId!,
+    widthMm: widthMm!,
+    lengthMm: lengthMm!,
+    baseHeightMm: baseHeightMm!,
+    lidHeightMm: lidHeightMm!,
+    quantity: quantity!,
+    boardRateId: boardRateId!,
+    coverRateId: coverRateId!,
+    wastePercent: wastePercent ?? 0,
+    extraCoverSheets: extraCoverSheets ?? 0,
+    servicesCostToman: servicesCostToman ?? 0,
+    printCostToman: printCostToman ?? 0,
+    accessoriesCostToman: accessoriesCostToman ?? 0,
+    otherCostToman: otherCostToman ?? 0,
+    discountToman: discountToman ?? 0,
+    profitPercent: profitPercent ?? 0,
+    taxEnabled: taxEnabled ?? false,
+    taxPercent: taxPercent ?? 0,
+    manualCostsConfirmed: manualCostsConfirmed ?? false,
+    internalNote: internalNote ?? null,
+    customerNote: customerNote ?? null,
+  };
+
+  const engineInput: QuoteEngineInput = {
+    widthMm: input.widthMm,
+    lengthMm: input.lengthMm,
+    baseHeightMm: input.baseHeightMm,
+    lidHeightMm: input.lidHeightMm,
+    quantity: input.quantity,
+    wastePercent: input.wastePercent,
+    extraCoverSheets: input.extraCoverSheets,
+    servicesCostToman: input.servicesCostToman,
+    printCostToman: input.printCostToman,
+    accessoriesCostToman: input.accessoriesCostToman,
+    otherCostToman: input.otherCostToman,
+    discountToman: input.discountToman,
+    profitPercent: input.profitPercent,
+    taxEnabled: input.taxEnabled,
+    taxPercent: input.taxPercent,
+  };
+
+  validateQuoteInput(engineInput);
+  return { input, engineInput };
+}
+
+async function loadMaterials(db: D1Database, boardRateId: string, coverRateId: string): Promise<LoadedMaterials> {
+  const boardRow = await db.prepare('SELECT * FROM board_rates WHERE id = ?').bind(boardRateId).first<BoardRateRow>();
+  const coverRow = await db.prepare('SELECT * FROM cover_rates WHERE id = ?').bind(coverRateId).first<CoverRateRow>();
+  const board = boardRow ? mapBoardRate(boardRow) : null;
+  const cover = coverRow ? mapCoverRate(coverRow) : null;
+  return assertRateUsable(board, cover);
+}
+
+async function ensureCustomer(db: D1Database, customerId: string): Promise<CustomerRow> {
+  const row = await db.prepare('SELECT * FROM customers WHERE id = ?').bind(customerId).first<CustomerRow>();
+  if (!row) {
+    throw validationError('اطلاعات ارسالی معتبر نیست.', { customerId: 'مشتری انتخابی یافت نشد.' });
+  }
+  return row;
+}
+
+/* -------------------------------- پیش‌نمایش ------------------------------- */
+
+quotes.post('/preview', async (c) => {
+  const body = parseBody(await c.req.json().catch(() => null));
+  const { input, engineInput } = parseQuoteFields(body);
+  await ensureCustomer(c.env.DB, input.customerId);
+  const settings = await loadSettings(c.env.DB);
+  const materials = await loadMaterials(c.env.DB, input.boardRateId, input.coverRateId);
+  const result = runEngine(engineInput, settings, materials);
+  return c.json({
+    ok: true,
+    data: {
+      result,
+      constants: {
+        boardTrimMm: settings.boardTrimMm,
+        lidClearanceMm: settings.lidClearanceMm,
+        coverTurnInMm: settings.coverTurnInMm,
+      },
+      boardRate: materials.board,
+      coverRate: materials.cover,
+      settings,
+    },
+  });
+});
+
+/* ------------------------------- لیست سفارش‌ها ------------------------------ */
+
+quotes.get('/', async (c) => {
+  const q = (c.req.query('q') ?? '').trim();
+  const status = c.req.query('status');
+  const from = c.req.query('from');
+  const to = c.req.query('to');
+  const page = clampInt(c.req.query('page'), 1, 10000, 1);
+  const pageSize = clampInt(c.req.query('pageSize'), 1, 100, 20);
+  const offset = (page - 1) * pageSize;
+
+  const conditions: string[] = [];
+  const params: (string | number)[] = [];
+
+  if (q) {
+    conditions.push(
+      `(q.number LIKE ? ESCAPE '\\' OR c.name LIKE ? ESCAPE '\\' OR c.phone LIKE ? ESCAPE '\\')`,
+    );
+    const like = `%${q.replace(/[%_]/g, (m) => `\\${m}`)}%`;
+    params.push(like, like, like);
+  }
+  if (status && ['draft', 'final', 'cancelled'].includes(status)) {
+    conditions.push('q.status = ?');
+    params.push(status);
+  }
+  if (from) {
+    conditions.push('q.created_at >= ?');
+    params.push(new Date(from).toISOString());
+  }
+  if (to) {
+    const toDate = new Date(to);
+    toDate.setUTCDate(toDate.getUTCDate() + 1);
+    conditions.push('q.created_at < ?');
+    params.push(toDate.toISOString());
+  }
+
+  const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+  const baseFrom = `FROM quotes q JOIN customers c ON c.id = q.customer_id ${where}`;
+
+  const total = await c.env.DB.prepare(`SELECT COUNT(*) AS count ${baseFrom}`)
+    .bind(...params)
+    .first<{ count: number }>();
+
+  const rows = await c.env.DB.prepare(
+    `${QUOTE_SELECT} ${where} ORDER BY q.created_at DESC LIMIT ? OFFSET ?`,
+  )
+    .bind(...params, pageSize, offset)
+    .all<QuoteFullRow>();
+
+  await Promise.resolve();
+  return c.json({
+    ok: true,
+    data: {
+      items: (rows.results ?? []).map(mapQuoteListItem),
+      total: total?.count ?? 0,
+      page,
+      pageSize,
+    },
+  });
+});
+
+function mapQuoteListItem(row: QuoteFullRow) {
+  return {
+    id: row.id,
+    number: row.number,
+    status: row.status,
+    customerId: row.customer_id,
+    customerName: row.customer_name,
+    customerPhone: row.customer_phone,
+    quantity: row.quantity,
+    finalTotalToman: row.final_total_toman,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    finalizedAt: row.finalized_at,
+  };
+}
+
+/* ------------------------------- جزئیات سفارش ------------------------------ */
+
+interface SnapshotPayload {
+  boardRate: unknown;
+  coverRate: unknown;
+  settings: AppSettings;
+  constants: { boardTrimMm: number; lidClearanceMm: number; coverTurnInMm: number };
+  result: QuoteEngineResult;
+}
+
+async function buildQuoteDetail(db: D1Database, row: QuoteFullRow) {
+  const snapshotRow = await db
+    .prepare('SELECT * FROM quote_snapshots WHERE quote_id = ?')
+    .bind(row.id)
+    .first<QuoteSnapshotRow>();
+
+  const input: QuoteInput = {
+    customerId: row.customer_id,
+    widthMm: row.width_mm,
+    lengthMm: row.length_mm,
+    baseHeightMm: row.base_height_mm,
+    lidHeightMm: row.lid_height_mm,
+    quantity: row.quantity,
+    boardRateId: row.board_rate_id,
+    coverRateId: row.cover_rate_id,
+    wastePercent: row.waste_percent,
+    extraCoverSheets: row.extra_cover_sheets,
+    servicesCostToman: row.services_cost_toman,
+    printCostToman: row.print_cost_toman,
+    accessoriesCostToman: row.accessories_cost_toman,
+    otherCostToman: row.other_cost_toman,
+    discountToman: row.discount_toman,
+    profitPercent: row.profit_percent,
+    taxEnabled: row.tax_enabled === 1,
+    taxPercent: row.tax_percent,
+    manualCostsConfirmed: row.manual_costs_confirmed === 1,
+    internalNote: row.internal_note,
+    customerNote: row.customer_note,
+  };
+
+  const engineInput: QuoteEngineInput = {
+    widthMm: input.widthMm,
+    lengthMm: input.lengthMm,
+    baseHeightMm: input.baseHeightMm,
+    lidHeightMm: input.lidHeightMm,
+    quantity: input.quantity,
+    wastePercent: input.wastePercent,
+    extraCoverSheets: input.extraCoverSheets,
+    servicesCostToman: input.servicesCostToman,
+    printCostToman: input.printCostToman,
+    accessoriesCostToman: input.accessoriesCostToman,
+    otherCostToman: input.otherCostToman,
+    discountToman: input.discountToman,
+    profitPercent: input.profitPercent,
+    taxEnabled: input.taxEnabled,
+    taxPercent: input.taxPercent,
+  };
+
+  const customerRow = await db.prepare('SELECT * FROM customers WHERE id = ?').bind(row.customer_id).first<CustomerRow>();
+
+  if (snapshotRow) {
+    const snapshot = JSON.parse(snapshotRow.result_json) as SnapshotPayload;
+    return {
+      quote: mapQuoteBase(row, input),
+      customer: customerRow ? mapCustomer(customerRow) : null,
+      createdByName: row.created_by_name,
+      finalizedByName: row.finalized_by_name,
+      constants: snapshot.constants,
+      boardRate: snapshot.boardRate,
+      coverRate: snapshot.coverRate,
+      settings: snapshot.settings,
+      result: snapshot.result,
+      isSnapshot: true,
+    };
+  }
+
+  // پیش‌نویس: محاسبه زنده با نرخ‌های فعلی
+  const settings = await loadSettings(db);
+  const boardRow = await db.prepare('SELECT * FROM board_rates WHERE id = ?').bind(row.board_rate_id).first<BoardRateRow>();
+  const coverRow = await db.prepare('SELECT * FROM cover_rates WHERE id = ?').bind(row.cover_rate_id).first<CoverRateRow>();
+  const materials: LoadedMaterials = {
+    board: boardRow ? mapBoardRate(boardRow) : ({} as never),
+    cover: coverRow ? mapCoverRate(coverRow) : ({} as never),
+  };
+
+  let result: QuoteEngineResult;
+  if (boardRow && coverRow) {
+    result = runEngine(engineInput, settings, materials);
+  } else {
+    result = buildUnavailableResult(engineInput);
+  }
+
+  return {
+    quote: mapQuoteBase(row, input),
+    customer: customerRow ? mapCustomer(customerRow) : null,
+    createdByName: row.created_by_name,
+    finalizedByName: row.finalized_by_name,
+    constants: {
+      boardTrimMm: settings.boardTrimMm,
+      lidClearanceMm: settings.lidClearanceMm,
+      coverTurnInMm: settings.coverTurnInMm,
+    },
+    boardRate: boardRow ? mapBoardRate(boardRow) : null,
+    coverRate: coverRow ? mapCoverRate(coverRow) : null,
+    settings,
+    result,
+    isSnapshot: false,
+  };
+}
+
+function mapQuoteBase(row: QuoteFullRow, input: QuoteInput) {
+  return {
+    id: row.id,
+    number: row.number,
+    status: row.status,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    finalizedAt: row.finalized_at,
+    revisionOf: row.revision_of,
+    revisionOfNumber: row.revision_of_number,
+    customerNote: row.customer_note,
+    internalNote: row.internal_note,
+    finalTotalToman: row.final_total_toman,
+    input,
+  };
+}
+
+/** اگر نرخ حذف/غیرفعال شده باشد، پیش‌نویس قدیمی همچنان نمایش داده می‌شود اما محاسبه معتبر نیست. */
+function buildUnavailableResult(input: QuoteEngineInput): QuoteEngineResult {
+  return {
+    ok: false,
+    errors: ['نرخ مقوا یا روکش این پیش‌نویس دیگر در دسترس نیست. یک نرخ فعال انتخاب کنید.'],
+    dimensions: {
+      board: { baseWidthMm: 0, baseLengthMm: 0, lidWidthMm: 0, lidLengthMm: 0 },
+      cover: { baseWidthMm: 0, baseLengthMm: 0, lidWidthMm: 0, lidLengthMm: 0 },
+    },
+    boardPlan: { chosen: null, alternatives: [], setsWithWaste: 0, boardSheets: 0, error: 'نرخ نامعتبر' },
+    coverPlan: {
+      sheetWidthMm: 0,
+      sheetLengthMm: 0,
+      setsPerSheet: 0,
+      basePerSheet: 0,
+      lidPerSheet: 0,
+      layout: null,
+      wastePercent: 100,
+      sheetsNeeded: 0,
+      error: 'نرخ نامعتبر',
+    },
+    quantities: {
+      quantity: input.quantity,
+      wastePercent: input.wastePercent,
+      piecesWithWaste: 0,
+      boardSheets: 0,
+      coverSheets: 0,
+      extraCoverSheets: 0,
+      coverPieces: input.quantity * 2,
+    },
+    pricing: {
+      boardCostToman: 0,
+      coverCostToman: 0,
+      materialsCostToman: 0,
+      servicesCostToman: 0,
+      printCostToman: 0,
+      accessoriesCostToman: 0,
+      otherCostToman: 0,
+      baseCostToman: 0,
+      profitToman: 0,
+      subtotalToman: 0,
+      discountToman: 0,
+      afterDiscountToman: 0,
+      taxToman: 0,
+      finalTotalToman: 0,
+    },
+    totals: { finalTotalToman: 0, finalTotalRial: 0, unitPriceToman: 0, unitPriceRial: 0 },
+    chosenBoardPlan: null,
+    warnings: [],
+  };
+}
+
+quotes.get('/:id', async (c) => {
+  const row = await c.env.DB.prepare(`${QUOTE_SELECT} WHERE q.id = ?`)
+    .bind(c.req.param('id'))
+    .first<QuoteFullRow>();
+  if (!row) throw notFound('استعلام یافت نشد.');
+  return c.json({ ok: true, data: await buildQuoteDetail(c.env.DB, row) });
+});
+
+/* ------------------------------ ایجاد استعلام ----------------------------- */
+
+async function insertQuote(
+  db: D1Database,
+  params: {
+    input: QuoteInput;
+    userId: string;
+    status: QuoteStatus;
+    revisionOf?: string | null;
+    result?: QuoteEngineResult | null;
+  },
+): Promise<string> {
+  const { input, userId, status } = params;
+  const id = uuid();
+  const now = nowIso();
+  const year = toJalaliParts(now).year;
+  const number = await nextQuoteNumber(db, year);
+
+  await db
+    .prepare(
+      `INSERT INTO quotes (
+         id, number, status, customer_id, created_by, finalized_by,
+         width_mm, length_mm, base_height_mm, lid_height_mm, quantity,
+         board_rate_id, cover_rate_id, waste_percent, extra_cover_sheets,
+         services_cost_toman, print_cost_toman, accessories_cost_toman, other_cost_toman,
+         discount_toman, profit_percent, tax_enabled, tax_percent, manual_costs_confirmed,
+         internal_note, customer_note, final_total_toman, revision_of, created_at, updated_at, finalized_at
+       ) VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
+    )
+    .bind(
+      id,
+      number,
+      status,
+      input.customerId,
+      userId,
+      input.widthMm,
+      input.lengthMm,
+      input.baseHeightMm,
+      input.lidHeightMm,
+      input.quantity,
+      input.boardRateId,
+      input.coverRateId,
+      input.wastePercent,
+      input.extraCoverSheets,
+      input.servicesCostToman,
+      input.printCostToman,
+      input.accessoriesCostToman,
+      input.otherCostToman,
+      input.discountToman,
+      input.profitPercent,
+      input.taxEnabled ? 1 : 0,
+      input.taxPercent,
+      input.manualCostsConfirmed ? 1 : 0,
+      input.internalNote ?? null,
+      input.customerNote ?? null,
+      null,
+      params.revisionOf ?? null,
+      now,
+      now,
+    )
+    .run();
+
+  return id;
+}
+
+quotes.post('/', async (c) => {
+  const auth = c.get('auth');
+  const body = parseBody(await c.req.json().catch(() => null));
+  const { input } = parseQuoteFields(body);
+  await ensureCustomer(c.env.DB, input.customerId);
+
+  const id = await insertQuote(c.env.DB, { input, userId: auth.user.id, status: 'draft' });
+
+  await writeAudit(c.env.DB, {
+    actorId: auth.user.id,
+    actorName: auth.user.fullName,
+    action: 'quote.create_draft',
+    entityType: 'quote',
+    entityId: id,
+    details: { customerId: input.customerId, quantity: input.quantity },
+  });
+
+  const row = await c.env.DB.prepare(`${QUOTE_SELECT} WHERE q.id = ?`).bind(id).first<QuoteFullRow>();
+  return c.json({ ok: true, data: await buildQuoteDetail(c.env.DB, row!) }, 201);
+});
+
+/* ----------------------------- ویرایش پیش‌نویس ---------------------------- */
+
+quotes.put('/:id', async (c) => {
+  const auth = c.get('auth');
+  const id = c.req.param('id');
+  const existing = await c.env.DB.prepare('SELECT * FROM quotes WHERE id = ?').bind(id).first<QuoteFullRow>();
+  if (!existing) throw notFound('استعلام یافت نشد.');
+  if (existing.status === 'final') {
+    throw conflict('استعلام نهایی‌شده قابل ویرایش مستقیم نیست. برای اصلاح، از آن کپی بگیرید.');
+  }
+  if (existing.status === 'cancelled') {
+    throw conflict('استعلام لغوشده قابل ویرایش نیست.');
+  }
+
+  const body = parseBody(await c.req.json().catch(() => null));
+  const { input } = parseQuoteFields(body);
+  await ensureCustomer(c.env.DB, input.customerId);
+
+  await c.env.DB.prepare(
+    `UPDATE quotes SET customer_id = ?, width_mm = ?, length_mm = ?, base_height_mm = ?, lid_height_mm = ?, quantity = ?,
+       board_rate_id = ?, cover_rate_id = ?, waste_percent = ?, extra_cover_sheets = ?,
+       services_cost_toman = ?, print_cost_toman = ?, accessories_cost_toman = ?, other_cost_toman = ?,
+       discount_toman = ?, profit_percent = ?, tax_enabled = ?, tax_percent = ?, manual_costs_confirmed = ?,
+       internal_note = ?, customer_note = ?, updated_at = ?
+     WHERE id = ?`,
+  )
+    .bind(
+      input.customerId,
+      input.widthMm,
+      input.lengthMm,
+      input.baseHeightMm,
+      input.lidHeightMm,
+      input.quantity,
+      input.boardRateId,
+      input.coverRateId,
+      input.wastePercent,
+      input.extraCoverSheets,
+      input.servicesCostToman,
+      input.printCostToman,
+      input.accessoriesCostToman,
+      input.otherCostToman,
+      input.discountToman,
+      input.profitPercent,
+      input.taxEnabled ? 1 : 0,
+      input.taxPercent,
+      input.manualCostsConfirmed ? 1 : 0,
+      input.internalNote ?? null,
+      input.customerNote ?? null,
+      nowIso(),
+      id,
+    )
+    .run();
+
+  await writeAudit(c.env.DB, {
+    actorId: auth.user.id,
+    actorName: auth.user.fullName,
+    action: 'quote.update_draft',
+    entityType: 'quote',
+    entityId: id,
+    details: { quantity: input.quantity },
+  });
+
+  const row = await c.env.DB.prepare(`${QUOTE_SELECT} WHERE q.id = ?`).bind(id).first<QuoteFullRow>();
+  return c.json({ ok: true, data: await buildQuoteDetail(c.env.DB, row!) });
+});
+
+/* ------------------------------ نهایی‌سازی ------------------------------- */
+
+quotes.post('/:id/finalize', async (c) => {
+  const auth = c.get('auth');
+  const id = c.req.param('id');
+  const existing = await c.env.DB.prepare('SELECT * FROM quotes WHERE id = ?').bind(id).first<QuoteFullRow>();
+  if (!existing) throw notFound('استعلام یافت نشد.');
+  if (existing.status === 'final') throw conflict('این استعلام قبلاً نهایی شده است.');
+  if (existing.status === 'cancelled') throw conflict('استعلام لغوشده قابل نهایی‌سازی نیست.');
+  if (existing.manual_costs_confirmed !== 1) {
+    throw validationError('برای نهایی‌سازی باید تأیید کنید که هزینه‌های دستی و خدمات بررسی شده است.', {
+      manualCostsConfirmed: 'این تأیید الزامی است. سفارش فقط به‌صورت پیش‌نویس ذخیره می‌شود.',
+    });
+  }
+
+  const input: QuoteEngineInput = {
+    widthMm: existing.width_mm,
+    lengthMm: existing.length_mm,
+    baseHeightMm: existing.base_height_mm,
+    lidHeightMm: existing.lid_height_mm,
+    quantity: existing.quantity,
+    wastePercent: existing.waste_percent,
+    extraCoverSheets: existing.extra_cover_sheets,
+    servicesCostToman: existing.services_cost_toman,
+    printCostToman: existing.print_cost_toman,
+    accessoriesCostToman: existing.accessories_cost_toman,
+    otherCostToman: existing.other_cost_toman,
+    discountToman: existing.discount_toman,
+    profitPercent: existing.profit_percent,
+    taxEnabled: existing.tax_enabled === 1,
+    taxPercent: existing.tax_percent,
+  };
+  validateQuoteInput(input);
+
+  const settings = await loadSettings(c.env.DB);
+  const materials = await loadMaterials(c.env.DB, existing.board_rate_id, existing.cover_rate_id);
+  const result = runEngine(input, settings, materials);
+
+  if (!result.ok) {
+    throw validationError('امکان نهایی‌سازی وجود ندارد.', {
+      calculation: result.errors.join(' '),
+    });
+  }
+
+  const timestamp = nowIso();
+  const snapshotPayload: SnapshotPayload = {
+    boardRate: materials.board,
+    coverRate: materials.cover,
+    settings,
+    constants: {
+      boardTrimMm: settings.boardTrimMm,
+      lidClearanceMm: settings.lidClearanceMm,
+      coverTurnInMm: settings.coverTurnInMm,
+    },
+    result,
+  };
+
+  await c.env.DB.batch([
+    c.env.DB.prepare(
+      `UPDATE quotes SET status = 'final', finalized_by = ?, finalized_at = ?, final_total_toman = ?, updated_at = ?
+       WHERE id = ? AND status = 'draft'`,
+    ).bind(auth.user.id, timestamp, result.totals.finalTotalToman, timestamp, id),
+    c.env.DB.prepare(
+      `INSERT INTO quote_snapshots (id, quote_id, formulas_json, board_rate_json, cover_rate_json, settings_json, result_json, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT (quote_id) DO UPDATE SET
+         formulas_json = excluded.formulas_json,
+         board_rate_json = excluded.board_rate_json,
+         cover_rate_json = excluded.cover_rate_json,
+         settings_json = excluded.settings_json,
+         result_json = excluded.result_json,
+         created_at = excluded.created_at`,
+    ).bind(
+      uuid(),
+      id,
+      JSON.stringify(snapshotPayload.constants),
+      JSON.stringify(snapshotPayload.boardRate),
+      JSON.stringify(snapshotPayload.coverRate),
+      JSON.stringify(snapshotPayload.settings),
+      JSON.stringify(snapshotPayload),
+      timestamp,
+    ),
+  ]);
+
+  await writeAudit(c.env.DB, {
+    actorId: auth.user.id,
+    actorName: auth.user.fullName,
+    action: 'quote.finalize',
+    entityType: 'quote',
+    entityId: id,
+    details: {
+      number: existing.number,
+      finalTotalToman: result.totals.finalTotalToman,
+      constants: snapshotPayload.constants,
+      boardRateId: materials.board.id,
+      coverRateId: materials.cover.id,
+      boardSheets: result.quantities.boardSheets,
+      coverSheets: result.quantities.coverSheets,
+    },
+  });
+
+  const row = await c.env.DB.prepare(`${QUOTE_SELECT} WHERE q.id = ?`).bind(id).first<QuoteFullRow>();
+  return c.json({ ok: true, data: await buildQuoteDetail(c.env.DB, row!) });
+});
+
+/* -------------------------------- لغو ----------------------------------- */
+
+quotes.post('/:id/cancel', async (c) => {
+  const auth = c.get('auth');
+  const id = c.req.param('id');
+  const existing = await c.env.DB.prepare('SELECT * FROM quotes WHERE id = ?').bind(id).first<QuoteFullRow>();
+  if (!existing) throw notFound('استعلام یافت نشد.');
+  if (existing.status === 'cancelled') throw conflict('این استعلام قبلاً لغو شده است.');
+
+  await c.env.DB.prepare("UPDATE quotes SET status = 'cancelled', updated_at = ? WHERE id = ?")
+    .bind(nowIso(), id)
+    .run();
+  await writeAudit(c.env.DB, {
+    actorId: auth.user.id,
+    actorName: auth.user.fullName,
+    action: 'quote.cancel',
+    entityType: 'quote',
+    entityId: id,
+    details: { number: existing.number, previousStatus: existing.status },
+  });
+
+  const row = await c.env.DB.prepare(`${QUOTE_SELECT} WHERE q.id = ?`).bind(id).first<QuoteFullRow>();
+  return c.json({ ok: true, data: await buildQuoteDetail(c.env.DB, row!) });
+});
+
+/* --------------------- کپی به پیش‌نویس جدید با نرخ‌های روز --------------------- */
+
+quotes.post('/:id/duplicate', async (c) => {
+  const auth = c.get('auth');
+  const id = c.req.param('id');
+  const existing = await c.env.DB.prepare('SELECT * FROM quotes WHERE id = ?').bind(id).first<QuoteFullRow>();
+  if (!existing) throw notFound('استعلام یافت نشد.');
+
+  // نرخ‌های فعال فعلی؛ اگر نرخ قبلی هنوز فعال است از همان استفاده می‌شود
+  const boardRow = await c.env.DB.prepare('SELECT * FROM board_rates WHERE id = ? AND active = 1')
+    .bind(existing.board_rate_id)
+    .first<BoardRateRow>();
+  const fallbackBoard = await c.env.DB.prepare(
+    'SELECT * FROM board_rates WHERE active = 1 ORDER BY effective_from DESC, created_at DESC LIMIT 1',
+  ).first<BoardRateRow>();
+  const coverRow = await c.env.DB.prepare('SELECT * FROM cover_rates WHERE id = ? AND active = 1')
+    .bind(existing.cover_rate_id)
+    .first<CoverRateRow>();
+  const fallbackCover = await c.env.DB.prepare(
+    'SELECT * FROM cover_rates WHERE active = 1 ORDER BY effective_from DESC, created_at DESC LIMIT 1',
+  ).first<CoverRateRow>();
+
+  const board = boardRow ?? fallbackBoard;
+  const cover = coverRow ?? fallbackCover;
+  if (!board || !cover) {
+    throw conflict('برای ساخت پیش‌نویس جدید حداقل یک نرخ فعال مقوا و یک نرخ فعال روکش لازم است.');
+  }
+
+  const settings = await loadSettings(c.env.DB);
+  const input: QuoteInput = {
+    customerId: existing.customer_id,
+    widthMm: existing.width_mm,
+    lengthMm: existing.length_mm,
+    baseHeightMm: existing.base_height_mm,
+    lidHeightMm: existing.lid_height_mm,
+    quantity: existing.quantity,
+    boardRateId: board.id,
+    coverRateId: cover.id,
+    wastePercent: existing.waste_percent,
+    extraCoverSheets: existing.extra_cover_sheets,
+    servicesCostToman: existing.services_cost_toman,
+    printCostToman: existing.print_cost_toman,
+    accessoriesCostToman: existing.accessories_cost_toman,
+    otherCostToman: existing.other_cost_toman,
+    discountToman: existing.discount_toman,
+    profitPercent: existing.profit_percent,
+    taxEnabled: existing.tax_enabled === 1,
+    taxPercent: existing.tax_percent,
+    manualCostsConfirmed: true,
+    internalNote: `کپی از ${existing.number}`,
+    customerNote: existing.customer_note,
+  };
+
+  const newId = await insertQuote(c.env.DB, {
+    input,
+    userId: auth.user.id,
+    status: 'draft',
+    revisionOf: existing.id,
+  });
+
+  await writeAudit(c.env.DB, {
+    actorId: auth.user.id,
+    actorName: auth.user.fullName,
+    action: 'quote.duplicate',
+    entityType: 'quote',
+    entityId: newId,
+    details: { from: existing.number, boardRateId: board.id, coverRateId: cover.id },
+  });
+
+  await Promise.resolve(settings);
+  const row = await c.env.DB.prepare(`${QUOTE_SELECT} WHERE q.id = ?`).bind(newId).first<QuoteFullRow>();
+  return c.json({ ok: true, data: await buildQuoteDetail(c.env.DB, row!) }, 201);
+});
+
+export default quotes;

@@ -1,0 +1,35 @@
+{
+  "name": "هیراد باکس",
+  "short_name": "هیراد باکس",
+  "description": "سامانه داخلی ثبت استعلام و صدور پیش‌فاکتور جعبه دوتکه",
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "lang": "fa-IR",
+  "dir": "rtl",
+  "background_color": "#f5f6f8",
+  "theme_color": "#0f172a",
+  "categories": ["business", "productivity"],
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "hiradbox",
+  "main": "./src/worker/index.ts",
+  "compatibility_date": "2025-11-01",
+  "observability": {
+    "enabled": true
+  },
+  "assets": {
+    "directory": "./dist/client",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "hiradbox-db",
+      "database_id": "8b778abc-95c1-4e47-8e9b-30deca0e4888",
+      "migrations_dir": "migrations"
+    }
+  ]
+}
