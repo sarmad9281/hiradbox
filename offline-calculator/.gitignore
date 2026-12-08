@@ -4,3 +4,7 @@ src-tauri/target/
 src-tauri/gen/
 *.log
 .DS_Store
+
+# کلید خصوصی و مجوزهای صادرشده هرگز commit نمی‌شوند
+.license-keys/
+licenses/

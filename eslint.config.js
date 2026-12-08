@@ -52,6 +52,11 @@ export default tseslint.config(
     languageOptions: { ecmaVersion: 2022, globals: { ...globals.node } },
   },
   {
+    files: ['src/client/**/*.{ts,tsx}', 'offline-calculator/src/app/**/*.{ts,tsx}'],
+    plugins: { 'react-hooks': reactHooks },
+    rules: { ...reactHooks.configs.recommended.rules },
+  },
+  {
     files: ['src/client/**/*.{ts,tsx}'],
     plugins: { 'react-hooks': reactHooks, 'react-refresh': reactRefresh },
     rules: {

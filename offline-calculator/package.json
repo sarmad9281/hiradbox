@@ -10,9 +10,18 @@
     "preview": "vite preview --host 0.0.0.0 --port 4180",
     "test": "vitest run",
     "typecheck": "tsc -b tsconfig.json",
-    "sync-engine": "node scripts/sync-engine.mjs",
     "tauri": "tauri",
-    "android:offline": "node scripts/android-offline.mjs"
+    "android:offline": "node scripts/android-offline.mjs",
+    "lint": "node scripts/lint-check.mjs",
+    "cargo:fmt": "cd src-tauri && cargo fmt --check",
+    "cargo:check": "cd src-tauri && cargo check",
+    "cargo:test": "cd src-tauri && cargo test",
+    "build:windows": "tauri build",
+    "android:init": "tauri android init",
+    "android:apk": "tauri android build -- --apk",
+    "license:keygen": "node scripts/license-tool.mjs keygen",
+    "license:issue": "node scripts/license-tool.mjs issue",
+    "engine:check": "node scripts/sync-engine.mjs"
   },
   "dependencies": {
     "jalaali-js": "^2.0.1",

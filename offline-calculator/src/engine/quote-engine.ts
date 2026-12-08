@@ -1,28 +1,31 @@
 /**
- * موتور محاسبه استعلام جعبه دوتکه.
- * این تابع در Worker (مرجع معتبر) و در Frontend (فقط پیش‌نمایش) استفاده می‌شود.
+ * موتور محاسبه استعلام جعبه دوتکه — نسخه آفلاین مستقل (سند §۱۶).
+ *
+ * این فایل جایگزین کپی بایت‌به‌بایت موتور آنلاین است. تفاوت‌های عمدی:
+ *  - چیدمان قطعی روکش (ترکیبی اول، بدون overflow)
+ *  - پول دقیق بدون گردکردن اجباری (میکروتومان + BigInt)
+ *  - چاپ و سلفون مستقل با دو حالت «هر شیت» و «کل سفارش»
+ *  - تخفیف حذف شده، هزینه‌های دستی تفکیک‌شده
+ * موتور آنلاین (`src/shared/*`) دست‌نخورده است.
  */
+import { computeExpandedDimensions, type ExpandedDimensions, type FormulaConstants, type PartDimensions } from './geometry';
 import {
-  boardSheetPrice,
-  computeExpandedDimensions,
-  computePricing,
   planBoardCutting,
   planCoverCutting,
-  toRial,
   type BoardPlan,
   type BoardPlanResult,
   type CoverPlan,
-  type CoverDimensions,
-  type ExpandedDimensions,
-  type FormulaConstants,
-  type PartDimensions,
+} from './layout';
+import {
+  boardSheetPrice,
+  computePricing,
   type PricingBreakdown,
+  type RateMode,
 } from './pricing';
 
 export interface QuoteEngineBoardRate {
   id: string;
   title: string;
-  thicknessMm: number;
   sheetWidthMm: number;
   sheetLengthMm: number;
   pricePerKgToman: number;
@@ -32,10 +35,14 @@ export interface QuoteEngineBoardRate {
 export interface QuoteEngineCoverRate {
   id: string;
   title: string;
-  kind: string;
   sheetWidthMm: number;
   sheetLengthMm: number;
   pricePerSheetToman: number;
+}
+
+export interface QuoteEngineMaterials {
+  board: QuoteEngineBoardRate;
+  cover: QuoteEngineCoverRate;
 }
 
 export interface QuoteEngineInput {
@@ -44,26 +51,31 @@ export interface QuoteEngineInput {
   baseHeightMm: number;
   lidHeightMm: number;
   quantity: number;
+  /** درصد ضایعات روکش */
   wastePercent: number;
   extraCoverSheets: number;
+  /** چاپ: نرخ + حالت */
+  printRateToman: number;
+  printMode: RateMode;
+  /** سلفون: نرخ + حالت */
+  serlonRateToman: number;
+  serlonMode: RateMode;
   servicesCostToman: number;
-  printCostToman: number;
+  dieCostToman: number;
+  clicheCostToman: number;
+  foilCostToman: number;
   accessoriesCostToman: number;
+  shippingCostToman: number;
   otherCostToman: number;
-  discountToman: number;
   profitPercent: number;
   taxEnabled: boolean;
   taxPercent: number;
 }
 
-export interface QuoteEngineMaterials {
-  board: QuoteEngineBoardRate;
-  cover: QuoteEngineCoverRate;
-}
-
 export interface QuoteEngineResult {
   ok: boolean;
   errors: string[];
+  warnings: string[];
   dimensions: ExpandedDimensions;
   boardPlan: BoardPlanResult;
   coverPlan: CoverPlan;
@@ -75,6 +87,7 @@ export interface QuoteEngineResult {
     coverSheets: number;
     extraCoverSheets: number;
     coverPieces: number;
+    boardWeightKg: number;
   };
   pricing: PricingBreakdown;
   totals: {
@@ -84,9 +97,49 @@ export interface QuoteEngineResult {
     unitPriceRial: number;
   };
   chosenBoardPlan: BoardPlan | null;
-  warnings: string[];
 }
 
+export function createEmptyQuoteResult(dimensions: ExpandedDimensions, errors: string[]): QuoteEngineResult {
+  return {
+    ok: false,
+    errors,
+    warnings: [],
+    dimensions,
+    boardPlan: { chosen: null, alternatives: [], setsWithWaste: 0, boardSheets: 0, error: errors[0] ?? null },
+    coverPlan: {
+      sheetWidthMm: 0,
+      sheetLengthMm: 0,
+      pattern: 'combined',
+      setsPerSheet: 0,
+      basePerSheet: 0,
+      lidPerSheet: 0,
+      layout: null,
+      layouts: [],
+      wastePercent: 100,
+      baseSheetsNeeded: 0,
+      sheetsNeeded: 0,
+      baseSheetsNeededOnly: null,
+      lidSheetsNeededOnly: null,
+      overflow: true,
+      error: errors[0] ?? null,
+    },
+    quantities: {
+      quantity: 0,
+      wastePercent: 0,
+      piecesWithWaste: 0,
+      boardSheets: 0,
+      coverSheets: 0,
+      extraCoverSheets: 0,
+      coverPieces: 0,
+      boardWeightKg: 0,
+    },
+    pricing: computePricing({ boardSheetPriceToman: 0, boardSheets: 0, coverSheetPriceToman: 0, coverSheets: 0, print: { amount: 0, mode: 'total' }, profitPercent: 0, taxEnabled: false, taxPercent: 0, quantity: 0 }),
+    totals: { finalTotalToman: 0, finalTotalRial: 0, unitPriceToman: 0, unitPriceRial: 0 },
+    chosenBoardPlan: null,
+  };
+}
+
+/** محاسبه کامل یک استعلام جعبه دوتکه معمولی. */
 export function computeQuote(
   input: QuoteEngineInput,
   constants: FormulaConstants,
@@ -110,7 +163,7 @@ export function computeQuote(
     sheetWidthMm: materials.board.sheetWidthMm,
     sheetLengthMm: materials.board.sheetLengthMm,
     quantity: input.quantity,
-    wastePercent: input.wastePercent,
+    wastePercent: 0,
   });
 
   const coverPlan = planCoverCutting({
@@ -118,51 +171,50 @@ export function computeQuote(
     sheetWidthMm: materials.cover.sheetWidthMm,
     sheetLengthMm: materials.cover.sheetLengthMm,
     quantity: input.quantity,
+    wastePercent: input.wastePercent,
   });
 
   if (boardPlan.error) errors.push(boardPlan.error);
   if (coverPlan.error) errors.push(coverPlan.error);
 
   const boardSheets = boardPlan.boardSheets;
-  const coverSheets = coverPlan.error
-    ? 0
-    : coverPlan.sheetsNeeded + Math.max(0, Math.trunc(input.extraCoverSheets));
+  const extraCoverSheets = Math.max(0, Math.trunc(input.extraCoverSheets));
+  const coverSheets = coverPlan.error ? 0 : coverPlan.sheetsNeeded + extraCoverSheets;
 
-  const boardPricePerSheetToman = boardSheetPrice(materials.board.pricePerKgToman, materials.board.sheetWeightKg);
-  const coverPricePerSheetToman = materials.cover.pricePerSheetToman;
+  const boardPricePerSheet = boardSheetPrice(materials.board.pricePerKgToman, materials.board.sheetWeightKg);
 
   const pricing = computePricing({
-    boardPricePerSheetToman,
+    boardSheetPriceToman: boardPricePerSheet,
     boardSheets,
-    coverPricePerSheetToman,
+    coverSheetPriceToman: materials.cover.pricePerSheetToman,
     coverSheets,
+    print: { amount: input.printRateToman, mode: input.printMode },
+    serlon: { amount: input.serlonRateToman, mode: input.serlonMode },
     servicesCostToman: input.servicesCostToman,
-    printCostToman: input.printCostToman,
+    dieCostToman: input.dieCostToman,
+    clicheCostToman: input.clicheCostToman,
+    foilCostToman: input.foilCostToman,
     accessoriesCostToman: input.accessoriesCostToman,
+    shippingCostToman: input.shippingCostToman,
     otherCostToman: input.otherCostToman,
-    discountToman: input.discountToman,
     profitPercent: input.profitPercent,
     taxEnabled: input.taxEnabled,
     taxPercent: input.taxPercent,
+    quantity: input.quantity,
   });
 
   if (boardPlan.chosen && boardPlan.chosen.basePerSheet !== boardPlan.chosen.lidPerSheet) {
-    warnings.push(
-      `در چیدمان مقوا تعداد کفی و درب در هر ورق برابر نیست؛ ورق‌های اضافی برای جبران اختلاف در نظر گرفته شده است.`,
-    );
-  }
-  if (input.quantity > 0 && coverPlan.pattern === 'combined' && coverPlan.setsPerSheet > 1) {
-    const wastedCapacity = coverPlan.setsPerSheet - (input.quantity % coverPlan.setsPerSheet || coverPlan.setsPerSheet);
-    if (wastedCapacity > 0 && wastedCapacity < coverPlan.setsPerSheet - 1) {
-      warnings.push('تیراژ مضرب بازده شیت روکش نیست؛ ظرفیت باقی‌مانده آخرین شیت استفاده نمی‌شود.');
-    }
+    warnings.push('در چیدمان مقوا تعداد کفی و درب در هر ورق برابر نیست؛ تعداد ورق بر مبنای «دست کامل» محاسبه شده است.');
   }
 
   const finalTotalToman = errors.length > 0 ? 0 : pricing.finalTotalToman;
+  const finalTotalRial = errors.length > 0 ? 0 : pricing.finalTotalRial;
+  const unitPriceToman = errors.length > 0 ? 0 : pricing.unitPriceToman;
 
   return {
     ok: errors.length === 0,
     errors,
+    warnings,
     dimensions,
     boardPlan,
     coverPlan,
@@ -172,19 +224,24 @@ export function computeQuote(
       piecesWithWaste: boardPlan.setsWithWaste,
       boardSheets,
       coverSheets,
-      extraCoverSheets: Math.max(0, Math.trunc(input.extraCoverSheets)),
+      extraCoverSheets,
       coverPieces: input.quantity * 2,
+      boardWeightKg: round3(boardSheets * materials.board.sheetWeightKg),
     },
     pricing,
     totals: {
       finalTotalToman,
-      finalTotalRial: toRial(finalTotalToman),
-      unitPriceToman: input.quantity > 0 ? Math.round(finalTotalToman / input.quantity) : 0,
-      unitPriceRial: input.quantity > 0 ? toRial(Math.round(finalTotalToman / input.quantity)) : 0,
+      finalTotalRial,
+      unitPriceToman,
+      unitPriceRial: finalTotalRial === 0 ? 0 : unitPriceToman * 10,
     },
     chosenBoardPlan: boardPlan.chosen,
-    warnings,
   };
 }
 
-export type { BoardPlan, BoardPlanResult, CoverPlan, ExpandedDimensions, PartDimensions, CoverDimensions, PricingBreakdown };
+function round3(value: number): number {
+  return Math.round(value * 1000) / 1000;
+}
+
+export type { BoardPlan, BoardPlanResult, CoverPlan, ExpandedDimensions, PartDimensions, PricingBreakdown, RateMode };
+export { computeExpandedDimensions, computePricing, boardSheetPrice };
