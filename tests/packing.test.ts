@@ -233,6 +233,21 @@ describe('شیت‌بندی روکش', () => {
     expect(plan.sheetsNeeded).toBe(1001);
   });
 
+  it('اگر روکش کفی و درب فقط روی شیت‌های جدا جا شوند، مجموع هر دو نوع شیت را حساب می‌کند', () => {
+    const plan = planCoverCutting({
+      cover: { baseWidthMm: 400, baseLengthMm: 400, lidWidthMm: 400, lidLengthMm: 400 },
+      sheetWidthMm: 500,
+      sheetLengthMm: 700,
+      quantity: 10,
+    });
+    expect(plan.error).toBeNull();
+    expect(plan.pattern).toBe('separate-sheets');
+    expect(plan.layouts).toHaveLength(2);
+    expect(plan.baseSheetsNeeded).toBe(10);
+    expect(plan.lidSheetsNeeded).toBe(10);
+    expect(plan.sheetsNeeded).toBe(20);
+  });
+
   it('روکشی که در شیت جا نشود خطای فارسی می‌دهد', () => {
     const plan = planCoverCutting({
       cover: { baseWidthMm: 900, baseLengthMm: 900, lidWidthMm: 900, lidLengthMm: 900 },

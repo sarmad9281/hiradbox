@@ -71,13 +71,19 @@ auth.post('/setup', async (c) => {
   const timestamp = nowIso();
 
   try {
-    await c.env.DB.prepare(
+    // شرط داخل همان INSERT از ساخت دو مدیر اولیه در درخواست‌های هم‌زمان جلوگیری می‌کند.
+    const inserted = await c.env.DB.prepare(
       `INSERT INTO users (id, username, full_name, password_hash, password_salt, password_iterations, role, active, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, 'admin', 1, ?, ?)`,
+       SELECT ?, ?, ?, ?, ?, ?, 'admin', 1, ?, ?
+       WHERE NOT EXISTS (SELECT 1 FROM users)`,
     )
       .bind(id, username!.toLowerCase(), fullName!, hash, salt, iterations, timestamp, timestamp)
       .run();
-  } catch {
+    if ((inserted.meta.changes ?? 0) !== 1) {
+      throw conflict('راه‌اندازی اولیه قبلاً انجام شده است. از صفحه ورود استفاده کنید.');
+    }
+  } catch (error) {
+    if (error instanceof AppError) throw error;
     throw conflict('ساخت مدیر اولیه ناموفق بود. اگر کاربری از قبل ساخته شده، از صفحه ورود استفاده کنید.');
   }
 

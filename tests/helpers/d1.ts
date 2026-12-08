@@ -40,8 +40,8 @@ class ShimStatement {
 
   async run(): Promise<{ success: true; meta: Record<string, unknown> }> {
     const stmt = this.db.prepare(this.boundSql);
-    stmt.run(...(this.params as never[]));
-    return { success: true, meta: {} };
+    const result = stmt.run(...(this.params as never[]));
+    return { success: true, meta: { changes: Number(result.changes) } };
   }
 }
 

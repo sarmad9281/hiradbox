@@ -7,7 +7,7 @@ import {
   formatNumber,
   toJalaliParts,
 } from '../../shared/jalali';
-import { ErrorState, Loading } from '../components/ui';
+import { Alert, ErrorState, Loading } from '../components/ui';
 
 type Currency = 'toman' | 'rial';
 
@@ -21,6 +21,22 @@ export default function PrintQuotePage() {
   if (!data) return null;
 
   const { quote, customer, result, settings } = data;
+
+  if (quote.status !== 'final') {
+    return (
+      <div className="auth-wrap">
+        <div className="card" style={{ maxWidth: '34rem' }}>
+          <Alert kind="warning" title="پیش‌فاکتور هنوز نهایی نشده است">
+            برای جلوگیری از ارائه مبلغ آزمایشی به مشتری، چاپ پیش‌فاکتور فقط بعد از نهایی‌سازی استعلام مجاز است.
+          </Alert>
+          <Link to={`/quotes/${quote.id}`} className="btn btn--primary mt-1">
+            بازگشت به استعلام
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
   const total = quote.finalTotalToman ?? result.totals.finalTotalToman;
   const amount = currency === 'toman' ? total : total * 10;
   const currencyLabel = currency === 'toman' ? 'تومان' : 'ریال';
@@ -95,7 +111,7 @@ export default function PrintQuotePage() {
               <tr>
                 <th>ردیف</th>
                 <th>شرح</th>
-                <th>ابعاد داخلی (میلی‌متر)</th>
+                <th>ابعاد داخلی و ارتفاع‌ها (میلی‌متر)</th>
                 <th>تیراژ</th>
                 <th>مبلغ کل</th>
               </tr>
@@ -108,8 +124,10 @@ export default function PrintQuotePage() {
                   {quote.customerNote ? <div style={{ fontSize: '9pt' }}>{quote.customerNote}</div> : null}
                 </td>
                 <td className="num">
-                  {formatNumber(quote.input.widthMm)} × {formatNumber(quote.input.lengthMm)} ×{' '}
-                  {formatNumber(quote.input.baseHeightMm + quote.input.lidHeightMm)}
+                  {formatNumber(quote.input.widthMm)} × {formatNumber(quote.input.lengthMm)}
+                  <div style={{ fontSize: '8.5pt', marginTop: '1mm' }}>
+                    ارتفاع کفی: {formatNumber(quote.input.baseHeightMm)} — ارتفاع درب: {formatNumber(quote.input.lidHeightMm)}
+                  </div>
                 </td>
                 <td className="num">{formatNumber(quote.input.quantity)}</td>
                 <td className="num">

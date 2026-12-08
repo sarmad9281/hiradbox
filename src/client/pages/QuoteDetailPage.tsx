@@ -237,21 +237,31 @@ export default function QuoteDetailPage() {
             </div>
           ) : null}
 
-          {result.coverPlan.layout ? (
+          {result.coverPlan.layouts.length > 0 ? (
             <div className="card">
               <h2 className="card__title">شیت‌بندی روکش</h2>
               <div className="print-kv tiny">
-                <dt>ست در هر شیت</dt>
-                <dd className="mono">{formatNumber(result.coverPlan.setsPerSheet)}</dd>
+                <dt>نوع چیدمان</dt>
+                <dd>{result.coverPlan.pattern === 'combined' ? 'ترکیبی روی یک شیت' : 'شیت‌های جداگانه کفی و درب'}</dd>
+                <dt>بازده کفی / درب</dt>
+                <dd className="mono">
+                  {formatNumber(result.coverPlan.basePerSheet)} / {formatNumber(result.coverPlan.lidPerSheet)}
+                </dd>
                 <dt>شیت موردنیاز</dt>
                 <dd className="mono">{formatNumber(result.quantities.coverSheets)}</dd>
                 <dt>پرت</dt>
                 <dd className="mono">{formatPercent(result.coverPlan.wastePercent)}</dd>
               </div>
-              <div className="mt-1">
-                <SheetMap layout={result.coverPlan.layout} title="شیت روکش" />
+              <div className="mt-1 grid grid--2">
+                {result.coverPlan.layouts.map((layout, index) => (
+                  <SheetMap
+                    key={index}
+                    layout={layout}
+                    title={result.coverPlan.pattern === 'combined' ? 'شیت روکش ترکیبی' : index === 0 ? 'شیت روکش کفی' : 'شیت روکش درب'}
+                  />
+                ))}
               </div>
-              <SheetLegend />
+              <SheetLegend showLid={result.coverPlan.pattern === 'combined'} />
             </div>
           ) : null}
 

@@ -168,15 +168,23 @@ export default function PrintAnalysisPage() {
                 <td className="num">{formatPercent(boardPlan?.wastePercent ?? 0)}</td>
               </tr>
               <tr>
-                <th>ست روکش در هر شیت</th>
-                <td className="num">{formatNumber(result.coverPlan.setsPerSheet)}</td>
-                <th>شیت موردنیاز</th>
-                <td className="num">{formatNumber(result.quantities.coverSheets)}</td>
+                <th>چیدمان روکش</th>
+                <td>{result.coverPlan.pattern === 'combined' ? 'ترکیبی روی یک شیت' : 'شیت جداگانه کفی و درب'}</td>
+                <th>بازده کفی/درب</th>
+                <td className="num">
+                  {formatNumber(result.coverPlan.basePerSheet)} / {formatNumber(result.coverPlan.lidPerSheet)}
+                </td>
               </tr>
               <tr>
+                <th>شیت موردنیاز</th>
+                <td className="num">{formatNumber(result.quantities.coverSheets)}</td>
                 <th>پرت شیت</th>
                 <td className="num">{formatPercent(result.coverPlan.wastePercent)}</td>
-                <th>قطعات با ضایعات</th>
+              </tr>
+              <tr>
+                <th>شیت اضافه روکش</th>
+                <td className="num">{formatNumber(result.quantities.extraCoverSheets)}</td>
+                <th>ست مقوا با ضایعات</th>
                 <td className="num">{formatNumber(result.quantities.piecesWithWaste)}</td>
               </tr>
             </tbody>
@@ -200,12 +208,14 @@ export default function PrintAnalysisPage() {
                 <SheetMap layout={layout} />
               </div>
             ))}
-            {result.coverPlan.layout ? (
-              <div style={{ width: '46%' }}>
-                <div style={{ fontSize: '9pt', marginBottom: '1mm' }}>روکش</div>
-                <SheetMap layout={result.coverPlan.layout} />
+            {result.coverPlan.layouts.map((layout, index) => (
+              <div key={`cover-${index}`} style={{ width: '46%' }}>
+                <div style={{ fontSize: '9pt', marginBottom: '1mm' }}>
+                  روکش — {result.coverPlan.pattern === 'combined' ? 'شیت ترکیبی' : index === 0 ? 'شیت کفی' : 'شیت درب'}
+                </div>
+                <SheetMap layout={layout} />
               </div>
-            ) : null}
+            ))}
           </div>
           <SheetLegend />
 

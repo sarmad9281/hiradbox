@@ -147,6 +147,18 @@ describe('موتور محاسبه استعلام', () => {
     expect(result.quantities.coverSheets).toBe(1005);
   });
 
+  it('در چیدمان جداگانه روکش، هزینه هر دو گروه شیت را محاسبه می‌کند', () => {
+    const result = computeQuote(
+      { ...input, widthMm: 269, lengthMm: 269, baseHeightMm: 50, lidHeightMm: 47.5, quantity: 10 },
+      constants,
+      { board, cover },
+    );
+    expect(result.ok).toBe(true);
+    expect(result.coverPlan.pattern).toBe('separate-sheets');
+    expect(result.quantities.coverSheets).toBe(20);
+    expect(result.pricing.coverCostToman).toBe(20 * cover.pricePerSheetToman);
+  });
+
   it('ضایعات و تیراژ غیرمضرب در تعداد ورق لحاظ می‌شوند', () => {
     const result = computeQuote(
       { ...input, quantity: 1001, wastePercent: 5 },

@@ -402,18 +402,29 @@ export interface CoverPlanInput {
 export interface CoverPlan {
   sheetWidthMm: number;
   sheetLengthMm: number;
+  pattern: 'combined' | 'separate-sheets';
+  /** در حالت ترکیبی بازده ست کامل در هر شیت؛ در حالت جداگانه صرفاً کمینه بازده دو شیت اختصاصی است. */
   setsPerSheet: number;
   basePerSheet: number;
   lidPerSheet: number;
+  /** برای سازگاری نمایش: در حالت ترکیبی همان نقشه واحد و در حالت جداگانه اولین نقشه است. */
   layout: SheetLayout | null;
+  /** یک نقشه در حالت ترکیبی؛ دو نقشه کفی و درب در حالت جداگانه. */
+  layouts: SheetLayout[];
   wastePercent: number;
-  /** تعداد شیت موردنیاز برای تیراژ همین سفارش */
+  /** تعداد کل شیت موردنیاز برای تیراژ همین سفارش */
   sheetsNeeded: number;
+  baseSheetsNeeded: number | null;
+  lidSheetsNeeded: number | null;
   error: string | null;
 }
 
 /** تعداد شیت روکش موردنیاز برای تعداد مشخصی ست */
 export function coverSheetsForSets(plan: CoverPlan, sets: number): number {
+  if (plan.pattern === 'separate-sheets') {
+    if (plan.basePerSheet <= 0 || plan.lidPerSheet <= 0) return 0;
+    return ceilSafe(sets / plan.basePerSheet) + ceilSafe(sets / plan.lidPerSheet);
+  }
   return plan.setsPerSheet > 0 ? ceilSafe(sets / plan.setsPerSheet) : 0;
 }
 
@@ -426,31 +437,43 @@ export function planCoverCutting(input: CoverPlanInput & { quantity?: number }):
   const layout = packSheet(base, lid, sheetWidthMm, sheetLengthMm);
 
   if (!layout || layout.baseCount < 1 || layout.lidCount < 1) {
-    const baseOnly = countSinglePiecePerSheet(base, sheetWidthMm, sheetLengthMm);
-    const lidOnly = countSinglePiecePerSheet(lid, sheetWidthMm, sheetLengthMm);
-    if (baseOnly > 0 && lidOnly > 0) {
-      const setsPerSheet = Math.min(baseOnly, lidOnly);
+    const baseLayout = layoutSinglePiece(base, sheetWidthMm, sheetLengthMm, 'base');
+    const lidLayout = layoutSinglePiece(lid, sheetWidthMm, sheetLengthMm, 'lid');
+    const baseOnly = baseLayout?.baseCount ?? 0;
+    const lidOnly = lidLayout?.lidCount ?? 0;
+    if (baseOnly > 0 && lidOnly > 0 && baseLayout && lidLayout) {
+      const baseSheetsNeeded = quantity > 0 ? ceilSafe(quantity / baseOnly) : 0;
+      const lidSheetsNeeded = quantity > 0 ? ceilSafe(quantity / lidOnly) : 0;
+      const totalUsedArea = baseLayout.usedAreaMm2 + lidLayout.usedAreaMm2;
       return {
         sheetWidthMm,
         sheetLengthMm,
-        setsPerSheet,
+        pattern: 'separate-sheets',
+        setsPerSheet: Math.min(baseOnly, lidOnly),
         basePerSheet: baseOnly,
         lidPerSheet: lidOnly,
-        layout,
-        wastePercent: layout ? layout.wastePercent : 100,
-        sheetsNeeded: quantity > 0 ? ceilSafe(quantity / setsPerSheet) : 0,
+        layout: baseLayout,
+        layouts: [baseLayout, lidLayout],
+        wastePercent: percentWaste(totalUsedArea, 2 * sheetWidthMm * sheetLengthMm),
+        sheetsNeeded: baseSheetsNeeded + lidSheetsNeeded,
+        baseSheetsNeeded,
+        lidSheetsNeeded,
         error: null,
       };
     }
     return {
       sheetWidthMm,
       sheetLengthMm,
+      pattern: 'combined',
       setsPerSheet: 0,
       basePerSheet: baseOnly,
       lidPerSheet: lidOnly,
       layout,
+      layouts: layout ? [layout] : [],
       wastePercent: 100,
       sheetsNeeded: 0,
+      baseSheetsNeeded: null,
+      lidSheetsNeeded: null,
       error: 'روکش کفی یا درب روی شیت انتخابی جا نمی‌شود. اندازه شیت روکش یا ابعاد جعبه را بررسی کنید.',
     };
   }
@@ -459,12 +482,16 @@ export function planCoverCutting(input: CoverPlanInput & { quantity?: number }):
   return {
     sheetWidthMm,
     sheetLengthMm,
+    pattern: 'combined',
     setsPerSheet,
     basePerSheet: layout.baseCount,
     lidPerSheet: layout.lidCount,
     layout,
+    layouts: [layout],
     wastePercent: layout.wastePercent,
     sheetsNeeded: quantity > 0 ? ceilSafe(quantity / setsPerSheet) : 0,
+    baseSheetsNeeded: null,
+    lidSheetsNeeded: null,
     error: null,
   };
 }

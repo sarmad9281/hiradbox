@@ -112,6 +112,22 @@ rates.put('/board/:id', async (c) => {
   const body = parseBody(await c.req.json().catch(() => null));
   const fields = boardFields(body);
 
+  const used = await c.env.DB.prepare('SELECT COUNT(*) AS count FROM quotes WHERE board_rate_id = ?')
+    .bind(id)
+    .first<{ count: number }>();
+  const immutableFieldsChanged =
+    existing.title !== fields.title ||
+    existing.thickness_mm !== fields.thicknessMm ||
+    existing.sheet_width_mm !== fields.sheetWidthMm ||
+    existing.sheet_length_mm !== fields.sheetLengthMm ||
+    existing.price_per_kg_toman !== fields.pricePerKgToman ||
+    existing.sheet_weight_kg !== fields.sheetWeightKg ||
+    existing.effective_from !== fields.effectiveFrom ||
+    (existing.note ?? '') !== (fields.note ?? '');
+  if ((used?.count ?? 0) > 0 && immutableFieldsChanged) {
+    throw conflict('این نرخ در استعلام استفاده شده و سابقه آن قابل تغییر نیست. نسخه جدید نرخ بسازید.');
+  }
+
   await c.env.DB.prepare(
     `UPDATE board_rates SET title = ?, thickness_mm = ?, sheet_width_mm = ?, sheet_length_mm = ?, price_per_kg_toman = ?,
        sheet_weight_kg = ?, effective_from = ?, active = ?, note = ?, updated_at = ? WHERE id = ?`,
@@ -331,6 +347,22 @@ rates.put('/cover/:id', async (c) => {
 
   const body = parseBody(await c.req.json().catch(() => null));
   const fields = coverFields(body);
+
+  const used = await c.env.DB.prepare('SELECT COUNT(*) AS count FROM quotes WHERE cover_rate_id = ?')
+    .bind(id)
+    .first<{ count: number }>();
+  const immutableFieldsChanged =
+    existing.title !== fields.title ||
+    existing.kind !== fields.kind ||
+    existing.sheet_width_mm !== fields.sheetWidthMm ||
+    existing.sheet_length_mm !== fields.sheetLengthMm ||
+    existing.price_per_sheet_toman !== fields.pricePerSheetToman ||
+    existing.effective_from !== fields.effectiveFrom ||
+    (existing.note ?? '') !== (fields.note ?? '');
+  if ((used?.count ?? 0) > 0 && immutableFieldsChanged) {
+    throw conflict('این نرخ در استعلام استفاده شده و سابقه آن قابل تغییر نیست. نسخه جدید نرخ بسازید.');
+  }
+
   await c.env.DB.prepare(
     `UPDATE cover_rates SET title = ?, kind = ?, sheet_width_mm = ?, sheet_length_mm = ?, price_per_sheet_toman = ?,
        effective_from = ?, active = ?, note = ?, updated_at = ? WHERE id = ?`,

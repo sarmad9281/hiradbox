@@ -252,6 +252,35 @@ describe('مشتریان و نرخ‌ها', () => {
     expect(all.data.data.filter((rate: { active: boolean }) => !rate.active)).toHaveLength(1);
   });
 
+  it('نرخ استفاده‌شده در استعلام به‌صورت درجا تغییر نمی‌کند', async () => {
+    const admin = await client.setupAdmin();
+    const rates = await seedRates(client, admin.cookie, admin.csrfToken);
+    await client.request('/api/quotes', {
+      method: 'POST',
+      cookie: admin.cookie,
+      csrf: admin.csrfToken,
+      body: referenceQuoteBody(rates.customerId, rates.boardRateId, rates.coverRateId),
+    });
+
+    const response = await client.request(`/api/rates/board/${rates.boardRateId}`, {
+      method: 'PUT',
+      cookie: admin.cookie,
+      csrf: admin.csrfToken,
+      body: {
+        title: 'مقوا ۲ میل',
+        thicknessMm: 2,
+        sheetWidthMm: 1200,
+        sheetLengthMm: 880,
+        pricePerKgToman: 99000,
+        sheetWeightKg: 3.2,
+        effectiveFrom: new Date().toISOString(),
+        active: true,
+      },
+    });
+    expect(response.status).toBe(409);
+    expect(response.data.error.message).toContain('نسخه جدید');
+  });
+
   it('تنظیمات فقط با مدیر تغییر می‌کند و audit می‌شود', async () => {
     const admin = await client.setupAdmin();
     const current = await client.request('/api/settings', { cookie: admin.cookie });
@@ -425,6 +454,7 @@ describe('چرخه استعلام', () => {
     expect(duplicate.status).toBe(201);
     expect(duplicate.data.data.quote.status).toBe('draft');
     expect(duplicate.data.data.quote.revisionOfNumber).toBe(created.data.data.quote.number);
+    expect(duplicate.data.data.quote.input.manualCostsConfirmed).toBe(false);
     expect(duplicate.data.data.boardRate.id).toBe(newRateId);
     expect(duplicate.data.data.result.totals.finalTotalToman).toBeGreaterThan(52000000);
   });

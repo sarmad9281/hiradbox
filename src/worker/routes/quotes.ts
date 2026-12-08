@@ -363,12 +363,16 @@ function buildUnavailableResult(input: QuoteEngineInput): QuoteEngineResult {
     coverPlan: {
       sheetWidthMm: 0,
       sheetLengthMm: 0,
+      pattern: 'combined',
       setsPerSheet: 0,
       basePerSheet: 0,
       lidPerSheet: 0,
       layout: null,
+      layouts: [],
       wastePercent: 100,
       sheetsNeeded: 0,
+      baseSheetsNeeded: null,
+      lidSheetsNeeded: null,
       error: 'نرخ نامعتبر',
     },
     quantities: {
@@ -740,7 +744,8 @@ quotes.post('/:id/duplicate', async (c) => {
     profitPercent: existing.profit_percent,
     taxEnabled: existing.tax_enabled === 1,
     taxPercent: existing.tax_percent,
-    manualCostsConfirmed: true,
+    // نرخ‌ها و شرایط نسخه جدید باید دوباره توسط پرسنل بررسی شوند.
+    manualCostsConfirmed: false,
     internalNote: `کپی از ${existing.number}`,
     customerNote: existing.customer_note,
   };

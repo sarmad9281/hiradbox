@@ -26,6 +26,33 @@ const SECURITY_HEADERS: Record<string, string> = {
 };
 
 app.use('*', async (c, next) => {
+  const requestUrl = new URL(c.req.url);
+  const method = c.req.method.toUpperCase();
+
+  // این بررسی در سطح app و پیش از ثبت routeهاست تا login و setup را هم پوشش دهد.
+  if (
+    requestUrl.pathname.startsWith('/api/') &&
+    method !== 'GET' &&
+    method !== 'HEAD' &&
+    method !== 'OPTIONS'
+  ) {
+    const origin = c.req.header('origin');
+    if (origin) {
+      const forwardedHost = c.req.header('x-forwarded-host');
+      const allowedHosts = new Set<string>([requestUrl.host]);
+      if (forwardedHost) allowedHosts.add(forwardedHost.split(',')[0]!.trim());
+      let originHost: string;
+      try {
+        originHost = new URL(origin).host;
+      } catch {
+        throw forbidden('درخواست از منبع نامعتبر رد شد.');
+      }
+      if (!allowedHosts.has(originHost)) {
+        throw forbidden('درخواست از منبع نامعتبر رد شد.');
+      }
+    }
+  }
+
   await next();
   for (const [key, value] of Object.entries(SECURITY_HEADERS)) {
     c.header(key, value);
@@ -80,36 +107,6 @@ api.use('*', async (c, next) => {
   });
 
   verifyCsrf(c, resolved.csrfToken);
-  return next();
-});
-
-/* ------------------------------ محافظت CSRF ------------------------------- */
-
-/**
- * Origin درخواست‌های تغییردهنده باید با میزبان سامانه هم‌خوان باشد.
- * این لایه دوم محافظت CSRF است (لایه اول: توکن CSRF در هدر).
- * در محیط توسعه/پیش‌نمایش، میزبان اصلی در هدر x-forwarded-host منتقل می‌شود.
- */
-api.use('*', async (c, next) => {
-  const method = c.req.method.toUpperCase();
-  if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') return next();
-
-  const origin = c.req.header('origin');
-  if (origin) {
-    const requestUrl = new URL(c.req.url);
-    const forwardedHost = c.req.header('x-forwarded-host');
-    const allowedHosts = new Set<string>([requestUrl.host]);
-    if (forwardedHost) allowedHosts.add(forwardedHost.split(',')[0]!.trim());
-    let originHost: string;
-    try {
-      originHost = new URL(origin).host;
-    } catch {
-      throw forbidden('درخواست از منبع نامعتبر رد شد.');
-    }
-    if (!allowedHosts.has(originHost)) {
-      throw forbidden('درخواست از منبع نامعتبر رد شد.');
-    }
-  }
   return next();
 });
 

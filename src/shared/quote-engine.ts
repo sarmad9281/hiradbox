@@ -4,7 +4,6 @@
  */
 import {
   boardSheetPrice,
-  ceilSafe,
   computeExpandedDimensions,
   computePricing,
   planBoardCutting,
@@ -127,7 +126,7 @@ export function computeQuote(
   const boardSheets = boardPlan.boardSheets;
   const coverSheets = coverPlan.error
     ? 0
-    : ceilSafe(input.quantity / Math.max(1, coverPlan.setsPerSheet)) + Math.max(0, Math.trunc(input.extraCoverSheets));
+    : coverPlan.sheetsNeeded + Math.max(0, Math.trunc(input.extraCoverSheets));
 
   const boardPricePerSheetToman = boardSheetPrice(materials.board.pricePerKgToman, materials.board.sheetWeightKg);
   const coverPricePerSheetToman = materials.cover.pricePerSheetToman;
@@ -152,7 +151,7 @@ export function computeQuote(
       `در چیدمان مقوا تعداد کفی و درب در هر ورق برابر نیست؛ ورق‌های اضافی برای جبران اختلاف در نظر گرفته شده است.`,
     );
   }
-  if (input.quantity > 0 && coverPlan.setsPerSheet > 1) {
+  if (input.quantity > 0 && coverPlan.pattern === 'combined' && coverPlan.setsPerSheet > 1) {
     const wastedCapacity = coverPlan.setsPerSheet - (input.quantity % coverPlan.setsPerSheet || coverPlan.setsPerSheet);
     if (wastedCapacity > 0 && wastedCapacity < coverPlan.setsPerSheet - 1) {
       warnings.push('تیراژ مضرب بازده شیت روکش نیست؛ ظرفیت باقی‌مانده آخرین شیت استفاده نمی‌شود.');

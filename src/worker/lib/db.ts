@@ -140,13 +140,15 @@ export async function writeAudit(
 
 /** شماره استعلام یکتا و خوانا: HB-{سال شمسی}-{شماره ترتیبی} */
 export async function nextQuoteNumber(db: D1Database, jalaliYear: number): Promise<string> {
-  await db.prepare('UPDATE counters SET value = value + 1 WHERE name = ?').bind('quote_number').run();
+  // افزایش و دریافت مقدار در یک statement انجام می‌شود تا درخواست‌های هم‌زمان شماره تکراری نگیرند.
   const row = await db
-    .prepare('SELECT value FROM counters WHERE name = ?')
+    .prepare('UPDATE counters SET value = value + 1 WHERE name = ? RETURNING value')
     .bind('quote_number')
     .first<{ value: number }>();
-  const seq = row?.value ?? 1;
-  return `HB-${jalaliYear}-${String(seq).padStart(4, '0')}`;
+  if (!row) {
+    throw new Error('شمارنده استعلام مقداردهی نشده است؛ migrationهای دیتابیس را اجرا کنید.');
+  }
+  return `HB-${jalaliYear}-${String(row.value).padStart(4, '0')}`;
 }
 
 export interface QuoteRow {
