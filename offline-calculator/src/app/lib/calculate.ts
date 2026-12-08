@@ -1,15 +1,13 @@
 /**
  * خط لوله محاسبه آفلاین.
  *
- * همان موتور پروژه آنلاین (`../engine/quote-engine` و `../engine/pricing`) را
- * صدا می‌زند؛ هیچ فرمول موازی یا نسخه دومی وجود ندارد.
- *
- * خروجی: یا خطاهای فارسی به‌ازای هر فیلد، یا نتیجه کامل محاسبه (هندسه، شیت‌بندی،
- * قیمت‌گذاری و جمع نهایی) که فقط در حافظه می‌ماند.
+ * ورودی فرم → اعتبارسنجی فارسی → موتور مستقل آفلاین (`src/engine`).
+ * هیچ داده‌ای از سفارش یا نتیجه بیرون از حافظه نمی‌رود.
  */
 import { computeQuote, type QuoteEngineResult } from '../../engine/quote-engine';
-import type { FormulaConstants } from '../../engine/pricing';
-import type { CalculatorForm, CoverRate, BoardRate, OfflineSettings } from './types';
+import type { FormulaConstants } from '../../engine/geometry';
+import type { CalculatorForm, OfflineSettings } from './types';
+import { NO_RATES_MESSAGE, isBoardRateComplete, isCoverRateComplete } from './storage';
 
 export interface FieldErrors {
   [field: string]: string;
@@ -19,16 +17,12 @@ export interface CalculationOutcome {
   ok: boolean;
   fieldErrors: FieldErrors;
   result: QuoteEngineResult | null;
-  board: BoardRate | null;
-  cover: CoverRate | null;
+  boardTitle: string | null;
+  coverTitle: string | null;
 }
 
 export function formulaConstants(settings: OfflineSettings): FormulaConstants {
-  return {
-    boardTrimMm: settings.boardTrimMm,
-    lidClearanceMm: settings.lidClearanceMm,
-    coverTurnInMm: settings.coverTurnInMm,
-  };
+  return { ...settings.formula };
 }
 
 function numberOf(value: number | '', fallback = NaN): number {
@@ -36,7 +30,10 @@ function numberOf(value: number | '', fallback = NaN): number {
   return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
 }
 
-/** اعتبارسنجی ورودی با پیام‌های فارسی (هم‌رفتار با اعتبارسنجی نسخه آنلاین). */
+/**
+ * اعتبارسنجی فارسی؛ نام فیلدها برای نمایش کنار همان فیلد استفاده می‌شود.
+ * پیام‌ها همه فارسی‌اند و به کاربر می‌گویند چه کاری انجام دهد.
+ */
 export function validateForm(form: CalculatorForm, settings: OfflineSettings): FieldErrors {
   const errors: FieldErrors = {};
 
@@ -53,40 +50,39 @@ export function validateForm(form: CalculatorForm, settings: OfflineSettings): F
   }
 
   const board = settings.boardRates.find((rate) => rate.id === form.boardRateId);
-  if (!form.boardRateId) {
+  if (settings.boardRates.length === 0) {
+    errors.boardRateId = NO_RATES_MESSAGE;
+  } else if (!form.boardRateId) {
     errors.boardRateId = 'نوع مقوا را انتخاب کنید.';
   } else if (!board) {
     errors.boardRateId = 'نرخ مقوای انتخابی یافت نشد.';
   } else if (!board.active) {
     errors.boardRateId = 'نرخ مقوای انتخابی غیرفعال است.';
-  } else if (!(board.pricePerKgToman > 0) || !(board.sheetWeightKg > 0) || board.sheetWidthMm <= 0 || board.sheetLengthMm <= 0) {
+  } else if (!isBoardRateComplete(board)) {
     errors.boardRateId = 'نرخ مقوای انتخابی کامل نیست (قیمت، وزن و ابعاد ورق را در پنل مدیریت ثبت کنید).';
   }
 
   const cover = settings.coverRates.find((rate) => rate.id === form.coverRateId);
-  if (!form.coverRateId) {
+  if (settings.coverRates.length === 0) {
+    errors.coverRateId = NO_RATES_MESSAGE;
+  } else if (!form.coverRateId) {
     errors.coverRateId = 'نوع روکش را انتخاب کنید.';
   } else if (!cover) {
     errors.coverRateId = 'نرخ روکش انتخابی یافت نشد.';
   } else if (!cover.active) {
     errors.coverRateId = 'نرخ روکش انتخابی غیرفعال است.';
-  } else if (!(cover.pricePerSheetToman > 0) || cover.sheetWidthMm <= 0 || cover.sheetLengthMm <= 0) {
+  } else if (!isCoverRateComplete(cover)) {
     errors.coverRateId = 'نرخ روکش انتخابی کامل نیست (قیمت و ابعاد شیت را در پنل مدیریت ثبت کنید).';
   }
 
   const waste = numberOf(form.wastePercent, 0);
   if (!Number.isFinite(waste) || waste < 0 || waste > 100) {
-    errors.wastePercent = 'درصد ضایعات باید بین ۰ تا ۱۰۰ باشد.';
-  }
-
-  const extraSheets = numberOf(form.extraCoverSheets, 0);
-  if (!Number.isInteger(extraSheets) || extraSheets < 0) {
-    errors.extraCoverSheets = 'تعداد شیت اضافه روکش باید عدد صحیح نامنفی باشد.';
+    errors.wastePercent = 'درصد ضایعات روکش باید بین ۰ تا ۱۰۰ باشد.';
   }
 
   const profit = numberOf(form.profitPercent, 0);
-  if (!Number.isFinite(profit) || profit < -100 || profit > 1000) {
-    errors.profitPercent = 'درصد سود نامعتبر است (بین ۱۰۰− تا ۱۰۰۰).';
+  if (!Number.isFinite(profit) || profit < 0 || profit > 1000) {
+    errors.profitPercent = 'درصد سود باید بین ۰ تا ۱۰۰۰ باشد.';
   }
 
   const tax = numberOf(form.taxPercent, 0);
@@ -95,11 +91,15 @@ export function validateForm(form: CalculatorForm, settings: OfflineSettings): F
   }
 
   const costFields: [keyof CalculatorForm, string][] = [
-    ['servicesCostToman', 'خدمات و اجرت'],
-    ['printCostToman', 'چاپ و سلفون'],
+    ['printRateToman', 'نرخ چاپ'],
+    ['serlonRateToman', 'نرخ سلفون'],
+    ['servicesCostToman', 'اجرت'],
+    ['dieCostToman', 'قالب'],
+    ['clicheCostToman', 'کلیشه'],
+    ['foilCostToman', 'طلاکوب'],
     ['accessoriesCostToman', 'متعلقات'],
+    ['shippingCostToman', 'حمل'],
     ['otherCostToman', 'سایر هزینه‌ها'],
-    ['discountToman', 'تخفیف'],
   ];
   for (const [key, label] of costFields) {
     const value = numberOf(form[key] as number | '', 0);
@@ -113,13 +113,13 @@ export function validateForm(form: CalculatorForm, settings: OfflineSettings): F
 export function calculate(form: CalculatorForm, settings: OfflineSettings): CalculationOutcome {
   const fieldErrors = validateForm(form, settings);
   if (Object.keys(fieldErrors).length > 0) {
-    return { ok: false, fieldErrors, result: null, board: null, cover: null };
+    return { ok: false, fieldErrors, result: null, boardTitle: null, coverTitle: null };
   }
 
-  const board = settings.boardRates.find((rate) => rate.id === form.boardRateId) ?? null;
-  const cover = settings.coverRates.find((rate) => rate.id === form.coverRateId) ?? null;
+  const board = settings.boardRates.find((rate) => rate.id === form.boardRateId);
+  const cover = settings.coverRates.find((rate) => rate.id === form.coverRateId);
   if (!board || !cover) {
-    return { ok: false, fieldErrors, result: null, board, cover };
+    return { ok: false, fieldErrors, result: null, boardTitle: null, coverTitle: null };
   }
 
   const result = computeQuote(
@@ -130,12 +130,18 @@ export function calculate(form: CalculatorForm, settings: OfflineSettings): Calc
       lidHeightMm: numberOf(form.lidHeightMm),
       quantity: numberOf(form.quantity),
       wastePercent: numberOf(form.wastePercent, 0),
-      extraCoverSheets: numberOf(form.extraCoverSheets, 0),
+      extraCoverSheets: 0,
+      printRateToman: numberOf(form.printRateToman, 0),
+      printMode: form.printMode,
+      serlonRateToman: numberOf(form.serlonRateToman, 0),
+      serlonMode: form.serlonMode,
       servicesCostToman: numberOf(form.servicesCostToman, 0),
-      printCostToman: numberOf(form.printCostToman, 0),
+      dieCostToman: numberOf(form.dieCostToman, 0),
+      clicheCostToman: numberOf(form.clicheCostToman, 0),
+      foilCostToman: numberOf(form.foilCostToman, 0),
       accessoriesCostToman: numberOf(form.accessoriesCostToman, 0),
+      shippingCostToman: numberOf(form.shippingCostToman, 0),
       otherCostToman: numberOf(form.otherCostToman, 0),
-      discountToman: numberOf(form.discountToman, 0),
       profitPercent: numberOf(form.profitPercent, 0),
       taxEnabled: form.taxEnabled,
       taxPercent: numberOf(form.taxPercent, 0),
@@ -145,7 +151,6 @@ export function calculate(form: CalculatorForm, settings: OfflineSettings): Calc
       board: {
         id: board.id,
         title: board.title,
-        thicknessMm: board.thicknessMm,
         sheetWidthMm: board.sheetWidthMm,
         sheetLengthMm: board.sheetLengthMm,
         pricePerKgToman: board.pricePerKgToman,
@@ -154,7 +159,6 @@ export function calculate(form: CalculatorForm, settings: OfflineSettings): Calc
       cover: {
         id: cover.id,
         title: cover.title,
-        kind: cover.kind,
         sheetWidthMm: cover.sheetWidthMm,
         sheetLengthMm: cover.sheetLengthMm,
         pricePerSheetToman: cover.pricePerSheetToman,
@@ -162,5 +166,5 @@ export function calculate(form: CalculatorForm, settings: OfflineSettings): Calc
     },
   );
 
-  return { ok: true, fieldErrors: {}, result, board, cover };
+  return { ok: result.ok, fieldErrors: {}, result, boardTitle: board.title, coverTitle: cover.title };
 }

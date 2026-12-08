@@ -110,6 +110,7 @@ export function TextField({
   hint,
   dir,
   placeholder,
+  disabled,
 }: {
   label: string;
   value: string;
@@ -118,6 +119,7 @@ export function TextField({
   hint?: string;
   dir?: 'rtl' | 'ltr';
   placeholder?: string;
+  disabled?: boolean;
 }) {
   const { inputId, errorId, hintId } = useFieldIds();
   const describedBy = error ? errorId : hint ? hintId : undefined;
@@ -130,6 +132,7 @@ export function TextField({
         dir={dir}
         value={value}
         placeholder={placeholder}
+        disabled={disabled}
         aria-invalid={error ? 'true' : undefined}
         aria-describedby={describedBy}
         onChange={(event) => onChange(event.target.value)}

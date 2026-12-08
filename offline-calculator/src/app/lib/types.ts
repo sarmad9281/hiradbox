@@ -1,27 +1,30 @@
 /**
  * انواع داده نسخه آفلاین.
  *
- * اصل حاکم: هیچ داده‌ای از محاسبه، مشتری یا نتیجه در دستگاه ذخیره نمی‌شود.
- * فقط تنظیمات مدیریتی (نرخ‌ها، مشخصات مقوا/روکش، ثابت‌های فرمول، درصد ضایعات،
- * سود/مالیات، تنظیمات چاپ، اطلاعات مجوز و تنظیمات عمومی) ماندگار است.
+ * دو سطل جدا:
+ *  ۱) OfflineSettings — فقط نرخ‌ها و تنظیمات محاسبه/چاپ/مجموعه (قابل export)
+ *  ۲) LocalState — trial، مجوز و شناسه دستگاه (هرگز در export تنظیمات نمی‌آید)
+ *
+ * هیچ داده سفارش، مشتری یا نتیجه در هیچ‌کدام ذخیره نمی‌شود.
  */
+import type { FormulaConstants } from '../../engine/geometry';
+import type { RateMode } from '../../engine/pricing';
 
-export type BoardThickness = 1.5 | 2;
-
-export type CoverKind = 'glossy' | 'fantasy' | 'printed' | 'custom';
+export const SETTINGS_SCHEMA_VERSION = 1;
 
 export interface BoardRate {
   id: string;
-  /** نام قابل نمایش، مثلاً «مقوا ۲ میلی‌متر» */
   title: string;
-  thicknessMm: BoardThickness;
-  /** ابعاد ورق استاندارد (mm) */
+  /** عرض ورق کامل (mm) */
   sheetWidthMm: number;
+  /** طول ورق کامل (mm) */
   sheetLengthMm: number;
+  /** ضخامت (mm) — هر عدد مثبت مجاز است، محدود به ۱٫۵/۲ نیست */
+  thicknessMm: number;
+  /** وزن هر ورق (کیلوگرم) — توسط کاربر وارد می‌شود */
+  sheetWeightKg: number;
   /** قیمت هر کیلوگرم (تومان) */
   pricePerKgToman: number;
-  /** وزن یک ورق کامل (کیلوگرم) */
-  sheetWeightKg: number;
   active: boolean;
   note: string;
   updatedAt: string;
@@ -30,55 +33,85 @@ export interface BoardRate {
 export interface CoverRate {
   id: string;
   title: string;
-  kind: CoverKind;
   sheetWidthMm: number;
   sheetLengthMm: number;
-  /** قیمت هر شیت (تومان) */
   pricePerSheetToman: number;
   active: boolean;
   note: string;
   updatedAt: string;
 }
 
-/** تنظیمات ماندگار برنامه (همه در حافظه محلی دستگاه) */
-export interface OfflineSettings {
-  /** ثابت‌های فرمول */
-  boardTrimMm: number;
-  lidClearanceMm: number;
-  coverTurnInMm: number;
+export interface PrintSettings {
+  showUnitPrice: boolean;
+  showDimensions: boolean;
+  showBreakdown: boolean;
+  footerNote: string;
+}
 
-  /** پیش‌فرض‌های محاسبه */
+/** اطلاعات مجموعه — اختیاری و فقط برای نمایش در خروجی چاپ */
+export interface CompanyInfo {
+  name: string;
+  phone: string;
+  address: string;
+  nationalId: string;
+}
+
+/** تنظیمات ماندگار و قابل انتقال (بدون داده مجوز) */
+export interface OfflineSettings {
+  schemaVersion: number;
+  formula: FormulaConstants;
   defaultWastePercent: number;
   defaultProfitPercent: number;
   defaultTaxPercent: number;
-
-  /** مشخصات مقوا و روکش */
+  defaultTaxEnabled: boolean;
   boardRates: BoardRate[];
   coverRates: CoverRate[];
-  /** نرخ پیش‌فرض انتخاب‌شده در فرم */
   defaultBoardRateId: string | null;
   defaultCoverRateId: string | null;
-
-  /** تنظیمات چاپ */
-  printShowUnitPrice: boolean;
-  printShowDimensions: boolean;
-  printShowBreakdown: boolean;
-  printFooterNote: string;
-
-  /** اطلاعات مجوز (اختیاری؛ فقط برای نمایش در چاپ) */
-  companyName: string;
-  companyPhone: string;
-  companyAddress: string;
-  companyNationalId: string;
-
-  /** تنظیمات عمومی برنامه */
+  print: PrintSettings;
+  company: CompanyInfo;
   appTitle: string;
   calculatorNote: string;
   updatedAt: string;
 }
 
-/** ورودی یک محاسبه — فقط در حافظه، ذخیره نمی‌شود */
+export interface TrialState {
+  /** زمان شروع trial (ISO) — اولین اجرا */
+  startedAt: string;
+  /** آخرین زمانی که برنامه دیده شده (برای تشخیص عقب‌بردن ساعت) */
+  lastSeenAt: string;
+  /** مهمان: آیا trial منقضی شده و قفل شده است */
+  expired: boolean;
+}
+
+export interface LicenseState {
+  licenseVersion: number;
+  licenseId: string;
+  customerName: string;
+  deviceId: string;
+  issuedAt: string;
+  expiresAt: string;
+  edition: string;
+  signature: string;
+}
+
+/** داده محلی دستگاه: هرگز export نمی‌شود */
+export interface LocalState {
+  schemaVersion: number;
+  /** installation UUID پایدار (fallback وقتی شناسه سخت‌افزاری نیست) */
+  installationId: string;
+  /** شناسه دستگاه هش‌شده (نمایش/مجوز) */
+  deviceId: string | null;
+  trial: TrialState;
+  license: LicenseState | null;
+  /** آخرین مجوز تأییدشده (کش) — اعتبار دوباره هنگام اجرا بررسی می‌شود */
+  licenseVerifiedAt: string | null;
+}
+
+/** ورودی یک محاسبه — فقط در حافظه، هرگز ذخیره نمی‌شود */
 export interface CalculatorForm {
+  customerName: string;
+  notes: string;
   widthMm: number | '';
   lengthMm: number | '';
   baseHeightMm: number | '';
@@ -87,18 +120,25 @@ export interface CalculatorForm {
   boardRateId: string;
   coverRateId: string;
   wastePercent: number | '';
-  extraCoverSheets: number | '';
+  printRateToman: number | '';
+  printMode: RateMode;
+  serlonRateToman: number | '';
+  serlonMode: RateMode;
   servicesCostToman: number | '';
-  printCostToman: number | '';
+  dieCostToman: number | '';
+  clicheCostToman: number | '';
+  foilCostToman: number | '';
   accessoriesCostToman: number | '';
+  shippingCostToman: number | '';
   otherCostToman: number | '';
-  discountToman: number | '';
   profitPercent: number | '';
   taxEnabled: boolean;
   taxPercent: number | '';
 }
 
 export const DEFAULT_FORM = (settings: OfflineSettings): CalculatorForm => ({
+  customerName: '',
+  notes: '',
   widthMm: '',
   lengthMm: '',
   baseHeightMm: '',
@@ -107,13 +147,18 @@ export const DEFAULT_FORM = (settings: OfflineSettings): CalculatorForm => ({
   boardRateId: settings.defaultBoardRateId ?? '',
   coverRateId: settings.defaultCoverRateId ?? '',
   wastePercent: settings.defaultWastePercent,
-  extraCoverSheets: 0,
+  printRateToman: 0,
+  printMode: 'total',
+  serlonRateToman: 0,
+  serlonMode: 'total',
   servicesCostToman: 0,
-  printCostToman: 0,
+  dieCostToman: 0,
+  clicheCostToman: 0,
+  foilCostToman: 0,
   accessoriesCostToman: 0,
+  shippingCostToman: 0,
   otherCostToman: 0,
-  discountToman: 0,
   profitPercent: settings.defaultProfitPercent,
-  taxEnabled: settings.defaultTaxPercent > 0,
+  taxEnabled: settings.defaultTaxEnabled,
   taxPercent: settings.defaultTaxPercent,
 });

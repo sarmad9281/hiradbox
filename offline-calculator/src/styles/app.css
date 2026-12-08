@@ -273,6 +273,13 @@ body {
   cursor: not-allowed;
 }
 
+/* دکمه‌های کم‌اهمیت داخل کارت‌های پنل مدیریت */
+.btn--small {
+  font-size: 0.78rem;
+  padding: 0.3rem 0.7rem;
+  border-radius: 7px;
+}
+
 .row {
   display: flex;
   gap: 0.5rem;
@@ -327,10 +334,17 @@ body {
 
 .kv {
   display: grid;
-  grid-template-columns: 1fr auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: 0.3rem 0.75rem;
   font-size: 0.85rem;
   margin: 0;
+}
+
+/* مقادیر طولانی (مبلغ، تاریخ) در موبایل می‌شکنند و اسکرول افقی نمی‌سازند */
+.kv dd {
+  margin: 0;
+  text-align: end;
+  overflow-wrap: anywhere;
 }
 
 .kv dt {
@@ -489,5 +503,226 @@ body {
   }
   body {
     background: #fff;
+  }
+}
+
+/* ---------------- خروجی‌های چاپی (پیش‌فاکتور / تحلیل کارگاه) ---------------- */
+
+.doc-preview {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: rgba(15, 23, 42, 0.45);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 1rem;
+  overflow: auto;
+}
+
+.doc-preview__bar {
+  width: min(820px, 100%);
+  background: #fff;
+  border-radius: 10px;
+  padding: 0.7rem 0.9rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+  box-shadow: 0 10px 30px rgba(15, 23, 42, 0.25);
+}
+
+.doc-preview__bar .row {
+  margin: 0;
+}
+
+.doc-preview__page {
+  width: min(820px, 100%);
+  margin-top: 0.8rem;
+  background: #fff;
+  border-radius: 10px;
+  box-shadow: 0 10px 30px rgba(15, 23, 42, 0.25);
+}
+
+.doc {
+  background: #fff;
+  color: #0f172a;
+  padding: 1.2rem 1.4rem;
+  font-size: 0.85rem;
+  line-height: 1.7;
+}
+
+.doc__head {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  border-bottom: 2px solid #0f172a;
+  padding-bottom: 0.6rem;
+  margin-bottom: 0.9rem;
+}
+
+.doc__title {
+  margin: 0;
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+
+.doc__sub {
+  margin: 0.2rem 0 0;
+  color: #475569;
+  font-size: 0.78rem;
+}
+
+.doc__meta {
+  text-align: left;
+  font-size: 0.75rem;
+  color: #334155;
+}
+
+.doc__company {
+  margin-top: 0.3rem;
+  color: #475569;
+}
+
+.doc__h2 {
+  font-size: 0.9rem;
+  margin: 1rem 0 0.4rem;
+  padding-bottom: 0.2rem;
+  border-bottom: 1px solid #cbd5e1;
+}
+
+.doc__table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.8rem;
+}
+
+.doc__table th,
+.doc__table td {
+  border: 1px solid #cbd5e1;
+  padding: 0.35rem 0.5rem;
+  text-align: right;
+  vertical-align: top;
+}
+
+.doc__table th {
+  background: #f1f5f9;
+  font-weight: 600;
+  width: 35%;
+}
+
+.doc__table--dense th {
+  width: auto;
+}
+
+.doc__total th,
+.doc__total td {
+  background: #e2e8f0;
+  font-weight: 700;
+}
+
+.doc__rial {
+  color: #475569;
+  font-size: 0.75rem;
+}
+
+.doc__notes {
+  margin-top: 0.8rem;
+}
+
+.doc__notes h2 {
+  font-size: 0.85rem;
+  margin: 0 0 0.2rem;
+}
+
+.doc__notes p {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.doc__footer {
+  margin-top: 0.9rem;
+  padding-top: 0.5rem;
+  border-top: 1px dashed #94a3b8;
+  font-size: 0.75rem;
+  color: #475569;
+}
+
+.doc__sign {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 1.6rem;
+  font-size: 0.75rem;
+  color: #475569;
+}
+
+.doc__sign > div {
+  border-top: 1px dashed #94a3b8;
+  padding-top: 0.3rem;
+  width: 40%;
+  text-align: center;
+}
+
+.device-id {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+
+.device-id code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.85rem;
+  background: #f1f5f9;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 0.45rem 0.7rem;
+  letter-spacing: 0.04em;
+  word-break: break-all;
+}
+
+.layout--single {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@media print {
+  @page {
+    size: A4;
+    margin: 12mm;
+  }
+
+  /* فقط سند پیش‌نمایش‌شده چاپ می‌شود */
+  body * {
+    visibility: hidden;
+  }
+
+  .doc-preview,
+  .doc-preview * {
+    visibility: visible;
+  }
+
+  .doc-preview {
+    position: static;
+    display: block;
+    padding: 0;
+    background: #fff;
+    overflow: visible;
+  }
+
+  .doc-preview__page {
+    width: 100%;
+    margin: 0;
+    box-shadow: none;
+    border-radius: 0;
+  }
+
+  .doc {
+    padding: 0;
+    font-size: 0.82rem;
+  }
+
+  .no-print {
+    display: none !important;
   }
 }

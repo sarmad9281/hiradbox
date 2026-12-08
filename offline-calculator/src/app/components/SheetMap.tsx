@@ -1,5 +1,5 @@
 import { formatNumber, formatPercent } from '../../engine/jalali';
-import type { SheetLayout } from '../../engine/pricing';
+import type { SheetLayout } from '../../engine/layout';
 
 /**
  * نقشه شیت — مستقیماً از داده چیدمان موتور رسم می‌شود (بدون هیچ منبع بیرونی).

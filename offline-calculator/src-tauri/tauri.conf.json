@@ -25,7 +25,11 @@
     ],
     "security": {
       "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'",
-      "freezePrototype": true
+      "freezePrototype": true,
+      "capabilities": [
+        "default-offline"
+      ],
+      "dangerousDisableAssetCspModification": false
     }
   },
   "bundle": {
@@ -54,12 +58,14 @@
         "languages": [
           "Persian"
         ]
-      }
+      },
+      "allowDowngrades": false
     },
     "android": {
       "minSdkVersion": 24,
       "versionCode": 1
-    }
+    },
+    "createUpdaterArtifacts": false
   },
   "mainBinaryName": "hiradbox-calculator"
 }
