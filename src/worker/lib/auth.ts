@@ -18,6 +18,8 @@ export interface SessionRow {
   username: string;
   full_name: string;
   role: Role;
+  is_primary: number;
+  permissions: string | null;
   active: number;
 }
 
@@ -92,7 +94,7 @@ export async function resolveSession(c: Context<AppEnv>): Promise<ResolvedSessio
 
   const row = await c.env.DB.prepare(
     `SELECT s.id, s.user_id, s.token_hash, s.csrf_token, s.expires_at,
-            u.username, u.full_name, u.role, u.active
+            u.username, u.full_name, u.role, u.is_primary, u.permissions, u.active
        FROM sessions s
        JOIN users u ON u.id = s.user_id
       WHERE s.token_hash = ?`,
@@ -123,6 +125,9 @@ export async function resolveSession(c: Context<AppEnv>): Promise<ResolvedSessio
       username: row.username,
       fullName: row.full_name,
       role: row.role,
+      isPrimary: row.is_primary === 1,
+      // مقدار خام؛ index.ts آن را با مجوزهای مؤثر جایگزین می‌کند
+      permissions: [],
     },
   };
 }

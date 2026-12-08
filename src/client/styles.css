@@ -622,6 +622,13 @@ table.data td.actions {
   border-color: #cfdcfb;
 }
 
+/* نشان «حساب اصلی» */
+.badge--primary {
+  background: #fef3c7;
+  color: #92400e;
+  border-color: #fde68a;
+}
+
 /* --------------------------------- Alerts -------------------------------- */
 
 .alert {

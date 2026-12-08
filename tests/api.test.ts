@@ -132,7 +132,8 @@ describe('احراز هویت و دسترسی', () => {
       body: { active: false },
     });
     expect(response.status).toBe(409);
-    expect(response.data.error.message).toContain('آخرین مدیر');
+    // حساب اصلی هرگز غیرفعال نمی‌شود (همیشه حداقل یک مدیر فعال می‌ماند)
+    expect(response.data.error.message).toContain('حساب اصلی');
   });
 
   it('کاربر غیرفعال نمی‌تواند وارد شود', async () => {

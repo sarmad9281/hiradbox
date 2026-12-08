@@ -3,6 +3,8 @@ import { Navigate, Route, Routes } from 'react-router-dom';
 import { AuthProvider } from './lib/auth-context';
 import { useAuth } from './lib/auth-hooks';
 import { ToastProvider } from './lib/toast';
+import { hasPermission, type PermissionKey } from '../shared/permissions';
+import { PrimaryClaimBanner } from './components/PrimaryClaimBanner';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { Layout } from './components/Layout';
 import { Loading } from './components/ui';
@@ -18,6 +20,7 @@ const RatesPage = lazy(() => import('./pages/RatesPage'));
 const SettingsPage = lazy(() => import('./pages/SettingsPage'));
 const UsersPage = lazy(() => import('./pages/UsersPage'));
 const AuditPage = lazy(() => import('./pages/AuditPage'));
+const AccessPage = lazy(() => import('./pages/AccessPage'));
 const PrintQuotePage = lazy(() => import('./pages/PrintQuotePage'));
 const PrintAnalysisPage = lazy(() => import('./pages/PrintAnalysisPage'));
 
@@ -25,12 +28,25 @@ function RequireAuth({ children, bare = false }: { children: React.ReactNode; ba
   const { user, loading } = useAuth();
   if (loading) return <Loading label="در حال بررسی نشست…" />;
   if (!user) return <Navigate to="/login" replace />;
-  return <Layout bare={bare}>{children}</Layout>;
+  return (
+    <Layout bare={bare}>
+      <PrimaryClaimBanner />
+      {children}
+    </Layout>
+  );
 }
 
-function RequireAdmin({ children }: { children: React.ReactNode }) {
+/** فقط حساب اصلی */
+function RequirePrimary({ children }: { children: React.ReactNode }) {
   const { user } = useAuth();
-  if (user && user.role !== 'admin') return <Navigate to="/" replace />;
+  if (user && !user.isPrimary) return <Navigate to="/" replace />;
+  return <>{children}</>;
+}
+
+/** محافظ صفحه بر اساس مجوز */
+function RequirePermission({ permission, children }: { permission: PermissionKey; children: React.ReactNode }) {
+  const { user } = useAuth();
+  if (user && !hasPermission(user, permission)) return <Navigate to="/" replace />;
   return <>{children}</>;
 }
 
@@ -123,11 +139,11 @@ function AppRoutes() {
         path="/settings"
         element={
           <RequireAuth>
-            <RequireAdmin>
+            <RequirePermission permission="settings.edit">
               <Suspense fallback={<Loading />}>
                 <SettingsPage />
               </Suspense>
-            </RequireAdmin>
+            </RequirePermission>
           </RequireAuth>
         }
       />
@@ -135,11 +151,11 @@ function AppRoutes() {
         path="/users"
         element={
           <RequireAuth>
-            <RequireAdmin>
+            <RequirePermission permission="users.view">
               <Suspense fallback={<Loading />}>
                 <UsersPage />
               </Suspense>
-            </RequireAdmin>
+            </RequirePermission>
           </RequireAuth>
         }
       />
@@ -147,11 +163,23 @@ function AppRoutes() {
         path="/audit"
         element={
           <RequireAuth>
-            <RequireAdmin>
+            <RequirePermission permission="audit.view">
               <Suspense fallback={<Loading />}>
                 <AuditPage />
               </Suspense>
-            </RequireAdmin>
+            </RequirePermission>
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/access"
+        element={
+          <RequireAuth>
+            <RequirePrimary>
+              <Suspense fallback={<Loading />}>
+                <AccessPage />
+              </Suspense>
+            </RequirePrimary>
           </RequireAuth>
         }
       />

@@ -70,6 +70,30 @@ export class Validator {
     return value;
   }
 
+  /** آرایه‌ای از رشته‌ها (مثلاً فهرست مجوزها) */
+  stringArray(field: string, label: string, opts: { max?: number } = {}): string[] | undefined {
+    const raw = this.value(field);
+    if (raw === undefined || raw === null) return undefined;
+    if (!Array.isArray(raw)) {
+      this.fail(field, `${label} باید فهرست باشد.`);
+      return undefined;
+    }
+    const values: string[] = [];
+    for (const item of raw) {
+      if (typeof item !== 'string') {
+        this.fail(field, `${label} شامل مقدار نامعتبر است.`);
+        return undefined;
+      }
+      values.push(item);
+    }
+    const max = opts.max ?? 100;
+    if (values.length > max) {
+      this.fail(field, `${label} نباید بیش از ${max} مورد باشد.`);
+      return undefined;
+    }
+    return values;
+  }
+
   number(
     field: string,
     label: string,

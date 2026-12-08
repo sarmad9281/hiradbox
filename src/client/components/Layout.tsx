@@ -3,22 +3,25 @@ import type { ReactNode } from 'react';
 import { useAuth } from '../lib/auth-hooks';
 import { useOnline } from '../lib/useOnline';
 import { ROLE_LABELS } from '../lib/format';
+import { hasPermission, type PermissionKey } from '../../shared/permissions';
 
 interface NavItem {
   to: string;
   label: string;
   icon: string;
-  adminOnly?: boolean;
+  /** مجوز لازم برای دیدن این گزینه؛ بدون مقدار یعنی برای همه */
+  permission?: PermissionKey;
 }
 
 const NAV_ITEMS: NavItem[] = [
   { to: '/', label: 'داشبورد', icon: '▦' },
-  { to: '/quotes/new', label: 'استعلام جدید', icon: '✚' },
+  { to: '/quotes/new', label: 'استعلام جدید', icon: '✚', permission: 'quotes.create' },
   { to: '/quotes', label: 'استعلام‌ها', icon: '☰' },
   { to: '/customers', label: 'مشتریان', icon: '👤' },
   { to: '/rates', label: 'نرخ‌ها', icon: '💰' },
-  { to: '/settings', label: 'تنظیمات', icon: '⚙', adminOnly: true },
-  { to: '/users', label: 'کاربران', icon: '👥', adminOnly: true },
+  { to: '/settings', label: 'تنظیمات', icon: '⚙', permission: 'settings.edit' },
+  { to: '/users', label: 'مدیریت کاربران', icon: '👥', permission: 'users.view' },
+  { to: '/access', label: 'کنترل دسترسی', icon: '🔑' },
 ];
 
 const MOBILE_ITEMS: NavItem[] = [
@@ -32,7 +35,11 @@ const MOBILE_ITEMS: NavItem[] = [
 export function Layout({ children, bare = false }: { children: ReactNode; bare?: boolean }) {
   const { user, logout } = useAuth();
   const online = useOnline();
-  const items = NAV_ITEMS.filter((item) => !item.adminOnly || user?.role === 'admin');
+  // «کنترل دسترسی» فقط برای حساب اصلی دیده می‌شود
+  const items = NAV_ITEMS.filter((item) => {
+    if (item.to === '/access') return Boolean(user?.isPrimary);
+    return !item.permission || (user ? hasPermission(user, item.permission) : false);
+  });
 
   if (bare) {
     return <div className="bare-shell">{children}</div>;
@@ -56,7 +63,12 @@ export function Layout({ children, bare = false }: { children: ReactNode; bare?:
         {user ? (
           <div className="topbar__user">
             <span>
-              {user.fullName} <span className="badge badge--info">{ROLE_LABELS[user.role]}</span>
+              {user.fullName}{' '}
+              {user.isPrimary ? (
+                <span className="badge badge--primary">حساب اصلی</span>
+              ) : (
+                <span className="badge badge--info">{ROLE_LABELS[user.role]}</span>
+              )}
             </span>
             <button
               type="button"

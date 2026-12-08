@@ -5,16 +5,17 @@ import { hashPassword, validatePasswordPolicy } from '../lib/password';
 import { nowIso, uuid } from '../lib/util';
 import { Validator, parseBody } from '../lib/validation';
 import { mapUser, writeAudit, type UserRowDb } from '../lib/db';
+import { requirePermission, serializePermissions } from '../lib/access';
+import { DEFAULT_ADMIN_PERMISSIONS } from '../../shared/permissions';
 import type { Role } from '../../shared/types';
 
 type AppEnv = { Bindings: Env; Variables: { auth: AuthContext } };
 
 const users = new Hono<AppEnv>();
 
-function assertAdmin(c: { get: (key: 'auth') => AuthContext }): AuthContext {
-  const auth = c.get('auth');
-  if (auth.user.role !== 'admin') throw forbidden('این بخش فقط برای مدیر در دسترس است.');
-  return auth;
+/** کنترل دسترسی این بخش: «مدیریت کاربران» */
+function assertUserManager(c: { get: (key: 'auth') => AuthContext }): AuthContext {
+  return requirePermission(c.get('auth'), 'users.manage');
 }
 
 async function countActiveAdmins(db: D1Database, excludeId?: string): Promise<number> {
@@ -28,13 +29,13 @@ async function countActiveAdmins(db: D1Database, excludeId?: string): Promise<nu
 }
 
 users.get('/', async (c) => {
-  assertAdmin(c);
+  requirePermission(c.get('auth'), 'users.view');
   const rows = await c.env.DB.prepare('SELECT * FROM users ORDER BY created_at ASC').all<UserRowDb>();
   return c.json({ ok: true, data: (rows.results ?? []).map(mapUser) });
 });
 
 users.post('/', async (c) => {
-  const auth = assertAdmin(c);
+  const auth = assertUserManager(c);
   const body = parseBody(await c.req.json().catch(() => null));
   const v = new Validator(body);
   const fullName = v.string('fullName', 'نام و نام خانوادگی', { required: true, min: 3, max: 100 });
@@ -63,11 +64,25 @@ users.post('/', async (c) => {
   const { hash, salt, iterations } = await hashPassword(password!);
   const id = uuid();
   const timestamp = nowIso();
+  // مدیر جدید بدون مجوزهای حساس (کنترل دسترسی و ویرایش تنظیمات) ساخته می‌شود
+  const initialPermissions = role === 'admin' ? serializePermissions(DEFAULT_ADMIN_PERMISSIONS) : '[]';
   await c.env.DB.prepare(
-    `INSERT INTO users (id, username, full_name, password_hash, password_salt, password_iterations, role, active, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
+    `INSERT INTO users (id, username, full_name, password_hash, password_salt, password_iterations,
+                        role, permissions, active, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
   )
-    .bind(id, username!.toLowerCase(), fullName!, hash, salt, iterations, role!, timestamp, timestamp)
+    .bind(
+      id,
+      username!.toLowerCase(),
+      fullName!,
+      hash,
+      salt,
+      iterations,
+      role!,
+      initialPermissions,
+      timestamp,
+      timestamp,
+    )
     .run();
 
   await writeAudit(c.env.DB, {
@@ -85,7 +100,7 @@ users.post('/', async (c) => {
 });
 
 users.patch('/:id', async (c) => {
-  const auth = assertAdmin(c);
+  const auth = assertUserManager(c);
   const id = c.req.param('id');
   const target = await c.env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(id).first<UserRowDb>();
   if (!target) throw notFound('کاربر یافت نشد.');
@@ -100,6 +115,19 @@ users.patch('/:id', async (c) => {
 
   const nextRole = role ?? target.role;
   const nextActive = active === undefined ? target.active === 1 : active;
+
+  // قواعد حساب اصلی: نه غیرفعال می‌شود، نه نقشش عوض می‌شود، نه توسط مدیر دیگری تغییر می‌کند
+  if (target.is_primary === 1) {
+    if (!nextActive) {
+      throw conflict('حساب اصلی را نمی‌توان غیرفعال کرد. برای جابه‌جایی، ابتدا حساب اصلی دیگری تعیین کنید.');
+    }
+    if (nextRole !== 'admin') {
+      throw conflict('نقش حساب اصلی قابل تغییر نیست.');
+    }
+    if (target.id !== auth.user.id) {
+      throw forbidden('اطلاعات حساب اصلی فقط توسط خودش قابل تغییر است.');
+    }
+  }
 
   const isDemotingOrDeactivatingAdmin =
     target.role === 'admin' && target.active === 1 && (nextRole !== 'admin' || !nextActive);

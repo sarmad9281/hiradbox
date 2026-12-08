@@ -4,6 +4,7 @@ import { useApi } from '../lib/useApi';
 import { useToast } from '../lib/toast-hooks';
 import { useAuth } from '../lib/auth-hooks';
 import type { UserListItem } from '../../shared/api-types';
+import { hasPermission } from '../../shared/permissions';
 import { ROLE_LABELS, formatJalaliDate } from '../lib/format';
 import { Alert, EmptyState, ErrorState, Loading, PageHeader, SelectField, TextField } from '../components/ui';
 
@@ -16,6 +17,7 @@ interface UserForm {
 
 export default function UsersPage() {
   const { user: currentUser } = useAuth();
+  const canManage = currentUser ? hasPermission(currentUser, 'users.manage') : false;
   const { data, loading, error, reload } = useApi<UserListItem[]>('/users');
   const toast = useToast();
   const [open, setOpen] = useState(false);
@@ -75,14 +77,22 @@ export default function UsersPage() {
   return (
     <>
       <PageHeader
-        title="کاربران"
+        title="مدیریت کاربران"
         subtitle="سامانه ثبت‌نام عمومی ندارد؛ کاربران فقط توسط مدیر ساخته می‌شوند."
         actions={
-          <button type="button" className="btn btn--primary" onClick={() => setOpen((value) => !value)}>
-            {open ? 'بستن' : '＋ کاربر جدید'}
-          </button>
+          canManage ? (
+            <button type="button" className="btn btn--primary" onClick={() => setOpen((value) => !value)}>
+              {open ? 'بستن' : '＋ کاربر جدید'}
+            </button>
+          ) : null
         }
       />
+
+      {currentUser?.isPrimary ? (
+        <Alert kind="info">
+          این حساب «حساب اصلی» است. دسترسی مدیران دیگر از صفحه «کنترل دسترسی» واگذار می‌شود.
+        </Alert>
+      ) : null}
 
       {open ? (
         <div className="card">
@@ -162,18 +172,29 @@ export default function UsersPage() {
                     <td className="mono">{user.username}</td>
                     <td>{ROLE_LABELS[user.role]}</td>
                     <td>
+                      {user.isPrimary ? <span className="badge badge--primary">حساب اصلی</span> : null}{' '}
                       <span className={`badge badge--${user.active ? 'active' : 'inactive'}`}>
                         {user.active ? 'فعال' : 'غیرفعال'}
                       </span>
                     </td>
                     <td className="tiny">{formatJalaliDate(user.createdAt)}</td>
                     <td className="actions">
+                      {!canManage ? (
+                        <span className="tiny muted">بدون مجوز ویرایش</span>
+                      ) : (
+                        <>
                       <button
                         type="button"
                         className="btn btn--sm"
                         onClick={() => void patch(user.id, { active: !user.active }, user.active ? 'کاربر غیرفعال شد.' : 'کاربر فعال شد.')}
-                        disabled={user.id === currentUser?.id}
-                        title={user.id === currentUser?.id ? 'غیرفعال‌کردن حساب خودتان مجاز نیست' : undefined}
+                        disabled={user.id === currentUser?.id || user.isPrimary}
+                        title={
+                          user.isPrimary
+                            ? 'حساب اصلی غیرفعال‌شدنی نیست'
+                            : user.id === currentUser?.id
+                              ? 'غیرفعال‌کردن حساب خودتان مجاز نیست'
+                              : undefined
+                        }
                       >
                         {user.active ? 'غیرفعال' : 'فعال'}
                       </button>{' '}
@@ -183,6 +204,8 @@ export default function UsersPage() {
                       <button
                         type="button"
                         className="btn btn--sm"
+                        disabled={user.isPrimary}
+                        title={user.isPrimary ? 'نقش حساب اصلی قابل تغییر نیست' : undefined}
                         onClick={() =>
                           void patch(
                             user.id,
@@ -193,6 +216,8 @@ export default function UsersPage() {
                       >
                         {user.role === 'admin' ? 'تبدیل به کارمند' : 'تبدیل به مدیر'}
                       </button>
+                        </>
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -203,7 +228,8 @@ export default function UsersPage() {
       </div>
 
       <Alert kind="info">
-        غیرفعال‌کردن یا تغییر نقش آخرین مدیر فعال مجاز نیست. رمزها با PBKDF2-SHA256 و salt مستقل ذخیره می‌شوند.
+        غیرفعال‌کردن یا تغییر نقش آخرین مدیر فعال مجاز نیست. حساب اصلی نه غیرفعال می‌شود و نه نقشش تغییر می‌کند.
+        رمزها با PBKDF2-SHA256 و salt مستقل ذخیره می‌شوند.
       </Alert>
     </>
   );
