@@ -27,7 +27,14 @@ export interface LoginResponse {
   csrfToken: string;
 }
 
+/**
+ * ردیف فهرست کاربران.
+ * برای مدیری که فقط کارمندها را می‌بیند، `isPrimary` و `permissions` عمداً ارسال نمی‌شوند
+ * تا اطلاعات دسترسی مدیران افشا نشود.
+ */
 export type UserListItem = SessionUser & {
+  isPrimary?: boolean;
+  permissions?: SessionUser['permissions'];
   active: boolean;
   createdAt: string;
   updatedAt: string;
@@ -107,7 +114,30 @@ export interface FormulaSnapshot {
   coverTurnInMm: number;
 }
 
+/**
+ * پیش‌نمایش محاسبه (`POST /api/quotes/preview`).
+ *
+ * عدد نهایی/قیمت واحد، خطاها و اخطارها برای همه مجاز است، ولی داده داخلی
+ * (نرخ مقوا و روکش، ثابت‌های فرمول، ریز هزینه، شیت‌بندی، پرت و نقشه چیدمان)
+ * فقط با مجوز `view_workshop_analysis` فرستاده می‌شود.
+ */
 export interface QuotePreviewResponse {
+  /** همیشه: وضعیت محاسبه، خطاها/اخطارها و قیمت واحد */
+  totals: {
+    ok: boolean;
+    errors: string[];
+    warnings: string[];
+    finalTotalToman: number;
+    finalTotalRial: number;
+    unitPriceToman: number;
+    unitPriceRial: number;
+  };
+  /** فقط با مجوز `view_workshop_analysis` */
+  analysis?: QuotePreviewAnalysis | null;
+}
+
+/** داده داخلی پیش‌نمایش — فقط برای دارنده مجوز تحلیل کارگاه */
+export interface QuotePreviewAnalysis {
   result: QuoteEngineResult;
   constants: FormulaSnapshot;
   boardRate: BoardRate;
@@ -115,6 +145,99 @@ export interface QuotePreviewResponse {
   settings: AppSettings;
 }
 
+/**
+ * پاسخ حداقلی عملیات‌های استعلام (ایجاد، ویرایش، نهایی‌سازی، لغو، کپی).
+ * هیچ نرخ، فرمول، ریز هزینه، شیت‌بندی، نقشه، پرت، snapshot یا یادداشت داخلی ندارد.
+ */
+export interface QuoteMutationResponse {
+  quote: {
+    id: string;
+    number: string;
+    status: QuoteStatus;
+    finalTotalToman: number | null;
+    updatedAt: string;
+    revisionOf: string | null;
+  };
+}
+
+/**
+ * پاسخ عمومی استعلام (`GET /api/quotes/:id`) — بدون هیچ داده داخلی.
+ * این پاسخ عمداً هیچ نرخ، فرمول، ریز هزینه، تعداد ورق/شیت، نقشه و یادداشت داخلی ندارد.
+ */
+export interface QuotePublicResponse {
+  quote: {
+    id: string;
+    number: string;
+    status: QuoteStatus;
+    createdAt: string;
+    updatedAt: string;
+    finalizedAt: string | null;
+    revisionOf: string | null;
+    revisionOfNumber: string | null;
+    customerNote: string | null;
+    finalTotalToman: number | null;
+    /** فقط ورودی‌های عمومی (ابعاد جعبه، تیراژ) — نه نرخ‌ها */
+    box: {
+      widthMm: number;
+      lengthMm: number;
+      baseHeightMm: number;
+      lidHeightMm: number;
+      quantity: number;
+    };
+  };
+  customer: Customer;
+  createdByName: string;
+  finalizedByName: string | null;
+  validityDays: number;
+}
+
+/** پیش‌فاکتور مشتری (`GET /api/quotes/:id/customer-print`) */
+export interface QuoteCustomerPrintResponse {
+  quote: QuotePublicResponse['quote'];
+  customer: Customer;
+  createdByName: string;
+  finalizedByName: string | null;
+  validityDays: number;
+  company: {
+    name: string;
+    phone: string;
+    address: string;
+    nationalId: string;
+    note: string;
+  };
+  /** فقط مبلغ نهایی و قیمت واحد؛ بدون تفکیک داخلی */
+  totals: {
+    finalTotalToman: number;
+    unitPriceToman: number;
+  };
+}
+
+/**
+ * برگه تحلیل کارگاه (`GET /api/quotes/:id/workshop-analysis`) — تمام داده داخلی.
+ * فقط با مجوز `view_workshop_analysis`.
+ */
+export interface QuoteWorkshopResponse {
+  quote: QuotePublicResponse['quote'] & {
+    internalNote: string | null;
+    /** ورودی کامل شامل نرخ‌ها، هزینه‌های دستی، سود/مالیات */
+    input: QuoteInput;
+  };
+  customer: Customer;
+  createdByName: string;
+  finalizedByName: string | null;
+  constants: FormulaSnapshot;
+  boardRate: BoardRate;
+  coverRate: CoverRate;
+  settings: AppSettings;
+  result: QuoteEngineResult;
+  isSnapshot: boolean;
+}
+
+/**
+ * پاسخ کامل داخلی — همان چیزی که پیش از تفکیک وجود داشت.
+ * فقط در مسیر محافظت‌شده `GET /api/quotes/:id/workshop-analysis` استفاده می‌شود.
+ * پاسخ عملیات‌های استعلام (`QuoteMutationResponse`) عمداً حداقلی است.
+ */
 export interface QuoteDetailResponse {
   quote: {
     id: string;

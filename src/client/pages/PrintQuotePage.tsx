@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useApi } from '../lib/useApi';
-import type { QuoteDetailResponse } from '../../shared/api-types';
+import type { QuoteCustomerPrintResponse } from '../../shared/api-types';
 import {
   formatJalaliDateLong,
   formatNumber,
@@ -13,14 +13,17 @@ type Currency = 'toman' | 'rial';
 
 export default function PrintQuotePage() {
   const { id } = useParams<{ id: string }>();
-  const { data, loading, error, reload } = useApi<QuoteDetailResponse>(id ? `/quotes/${id}` : null);
+  // صفحه چاپ مشتری فقط از endpoint مخصوص خودش استفاده می‌کند (بدون نرخ و ریز هزینه داخلی)
+  const { data, loading, error, reload } = useApi<QuoteCustomerPrintResponse>(
+    id ? `/quotes/${id}/customer-print` : null,
+  );
   const [currency, setCurrency] = useState<Currency>('toman');
 
   if (loading) return <Loading label="در حال آماده‌سازی پیش‌فاکتور…" />;
   if (error) return <ErrorState message={error} onRetry={reload} />;
   if (!data) return null;
 
-  const { quote, customer, result, settings } = data;
+  const { quote, customer, company, totals, validityDays } = data;
 
   if (quote.status !== 'final') {
     return (
@@ -37,11 +40,11 @@ export default function PrintQuotePage() {
     );
   }
 
-  const total = quote.finalTotalToman ?? result.totals.finalTotalToman;
+  const total = quote.finalTotalToman ?? totals.finalTotalToman;
   const amount = currency === 'toman' ? total : total * 10;
   const currencyLabel = currency === 'toman' ? 'تومان' : 'ریال';
 
-  const validityDate = new Date(new Date(quote.createdAt).getTime() + settings.quoteValidityDays * 86400000).toISOString();
+  const validityDate = new Date(new Date(quote.createdAt).getTime() + validityDays * 86400000).toISOString();
   const parts = toJalaliParts(quote.createdAt);
 
   return (
@@ -72,12 +75,10 @@ export default function PrintQuotePage() {
         <div className="print-sheet">
           <div className="print-header">
             <div>
-              <div className="print-header__brand">{settings.companyName}</div>
-              <div style={{ fontSize: '9.5pt', whiteSpace: 'pre-line' }}>{settings.companyAddress}</div>
-              {settings.companyPhone ? <div style={{ fontSize: '9.5pt' }}>تلفن: {settings.companyPhone}</div> : null}
-              {settings.companyNationalId ? (
-                <div style={{ fontSize: '9.5pt' }}>شناسه ملی: {settings.companyNationalId}</div>
-              ) : null}
+              <div className="print-header__brand">{company.name}</div>
+              <div style={{ fontSize: '9.5pt', whiteSpace: 'pre-line' }}>{company.address}</div>
+              {company.phone ? <div style={{ fontSize: '9.5pt' }}>تلفن: {company.phone}</div> : null}
+              {company.nationalId ? <div style={{ fontSize: '9.5pt' }}>شناسه ملی: {company.nationalId}</div> : null}
             </div>
             <div className="print-header__meta">
               <div>
@@ -124,12 +125,12 @@ export default function PrintQuotePage() {
                   {quote.customerNote ? <div style={{ fontSize: '9pt' }}>{quote.customerNote}</div> : null}
                 </td>
                 <td className="num">
-                  {formatNumber(quote.input.widthMm)} × {formatNumber(quote.input.lengthMm)}
+                  {formatNumber(quote.box.widthMm)} × {formatNumber(quote.box.lengthMm)}
                   <div style={{ fontSize: '8.5pt', marginTop: '1mm' }}>
-                    ارتفاع کفی: {formatNumber(quote.input.baseHeightMm)} — ارتفاع درب: {formatNumber(quote.input.lidHeightMm)}
+                    ارتفاع کفی: {formatNumber(quote.box.baseHeightMm)} — ارتفاع درب: {formatNumber(quote.box.lidHeightMm)}
                   </div>
                 </td>
-                <td className="num">{formatNumber(quote.input.quantity)}</td>
+                <td className="num">{formatNumber(quote.box.quantity)}</td>
                 <td className="num">
                   {formatNumber(amount, 0)} {currencyLabel}
                 </td>
@@ -146,13 +147,13 @@ export default function PrintQuotePage() {
 
           <div style={{ marginTop: '6mm', fontSize: '9.5pt', lineHeight: 2 }}>
             <div>
-              <strong>مدت اعتبار پیش‌فاکتور:</strong> {formatNumber(settings.quoteValidityDays)} روز از تاریخ صدور.
+              <strong>مدت اعتبار پیش‌فاکتور:</strong> {formatNumber(validityDays)} روز از تاریخ صدور.
             </div>
-            {settings.companyNote ? <div>{settings.companyNote}</div> : null}
+            {company.note ? <div>{company.note}</div> : null}
           </div>
 
           <div className="print-footer">
-            <span>{settings.companyName}</span>
+            <span>{company.name}</span>
             <span>
               {parts.year} — صفحه ۱ از ۱
             </span>

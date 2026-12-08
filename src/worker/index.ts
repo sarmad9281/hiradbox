@@ -3,6 +3,7 @@ import type { Context } from 'hono';
 import type { Env, AuthContext } from './types';
 import { AppError, forbidden, unauthorized } from '../shared/errors';
 import { resolveSession, verifyCsrf } from './lib/auth';
+import { loadUserAccess, requirePermission, withAccess } from './lib/access';
 import authRoutes from './routes/auth';
 import userRoutes from './routes/users';
 import customerRoutes from './routes/customers';
@@ -11,6 +12,7 @@ import settingsRoutes from './routes/settings';
 import quoteRoutes from './routes/quotes';
 import dashboardRoutes from './routes/dashboard';
 import auditRoutes from './routes/audit';
+import accessRoutes from './routes/access';
 import healthRoutes from './routes/health';
 
 type AppEnv = { Bindings: Env; Variables: { auth: AuthContext } };
@@ -81,6 +83,7 @@ api.route('/auth', authRoutes);
 
 const PROTECTED_PREFIXES = [
   '/api/users',
+  '/api/access',
   '/api/customers',
   '/api/rates',
   '/api/settings',
@@ -100,11 +103,27 @@ api.use('*', async (c, next) => {
   const resolved = await resolveSession(c);
   if (!resolved) throw unauthorized();
 
-  c.set('auth', {
+  const base: AuthContext = {
     user: resolved.user,
     sessionId: resolved.session.id,
     csrfToken: resolved.csrfToken,
-  });
+  };
+
+  // مجوزها در هر درخواست از دیتابیس خوانده می‌شوند تا تغییر دسترسی فوراً اثر کند
+  const access = await loadUserAccess(c.env.DB, resolved.user.id);
+  const auth = access ? withAccess(base, access) : base;
+  if (!access) throw unauthorized();
+
+  // سیاست دسترسی: تنظیمات فقط با مجوز، گزارش فعالیت‌ها فقط با مجوز
+  const requestPath = new URL(c.req.url).pathname;
+  if (requestPath === '/api/settings' || requestPath.startsWith('/api/settings/')) {
+    if (c.req.method !== 'GET') requirePermission(auth, 'manage_settings');
+  }
+  if (requestPath === '/api/audit' || requestPath.startsWith('/api/audit/')) {
+    requirePermission(auth, 'view_audit');
+  }
+
+  c.set('auth', auth);
 
   verifyCsrf(c, resolved.csrfToken);
   return next();
@@ -117,6 +136,7 @@ api.route('/settings', settingsRoutes);
 api.route('/quotes', quoteRoutes);
 api.route('/dashboard', dashboardRoutes);
 api.route('/audit', auditRoutes);
+api.route('/access', accessRoutes);
 
 app.route('/api', api);
 

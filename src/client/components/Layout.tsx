@@ -3,36 +3,52 @@ import type { ReactNode } from 'react';
 import { useAuth } from '../lib/auth-hooks';
 import { useOnline } from '../lib/useOnline';
 import { ROLE_LABELS } from '../lib/format';
+import { hasPermission, type PermissionKey } from '../../shared/permissions';
 
 interface NavItem {
   to: string;
   label: string;
   icon: string;
-  adminOnly?: boolean;
+  /** مجوز لازم برای دیدن این گزینه؛ بدون مقدار یعنی برای همه */
+  permission?: PermissionKey;
 }
 
 const NAV_ITEMS: NavItem[] = [
   { to: '/', label: 'داشبورد', icon: '▦' },
-  { to: '/quotes/new', label: 'استعلام جدید', icon: '✚' },
-  { to: '/quotes', label: 'استعلام‌ها', icon: '☰' },
-  { to: '/customers', label: 'مشتریان', icon: '👤' },
-  { to: '/rates', label: 'نرخ‌ها', icon: '💰' },
-  { to: '/settings', label: 'تنظیمات', icon: '⚙', adminOnly: true },
-  { to: '/users', label: 'کاربران', icon: '👥', adminOnly: true },
+  { to: '/quotes/new', label: 'استعلام جدید', icon: '✚', permission: 'create_quotes' },
+  { to: '/quotes', label: 'استعلام‌ها', icon: '☰', permission: 'view_quotes' },
+  { to: '/customers', label: 'مشتریان', icon: '👤', permission: 'view_customers' },
+  { to: '/rates', label: 'نرخ‌ها', icon: '💰', permission: 'view_rates' },
+  { to: '/settings', label: 'تنظیمات', icon: '⚙', permission: 'manage_settings' },
+  { to: '/users', label: 'مدیریت کاربران', icon: '👥', permission: 'manage_users' },
+  { to: '/access', label: 'کنترل دسترسی', icon: '🔑' },
 ];
 
+/**
+ * منوی پایین در موبایل — هر آیتم مجوز خودش را دارد و با همان فیلتر منوی اصلی
+ * نمایش داده می‌شود؛ کاربر هیچ لینک غیرمجازی نمی‌بیند.
+ */
 const MOBILE_ITEMS: NavItem[] = [
   { to: '/', label: 'داشبورد', icon: '▦' },
-  { to: '/quotes', label: 'استعلام‌ها', icon: '☰' },
-  { to: '/quotes/new', label: 'جدید', icon: '✚' },
-  { to: '/customers', label: 'مشتریان', icon: '👤' },
-  { to: '/rates', label: 'نرخ‌ها', icon: '💰' },
+  { to: '/quotes', label: 'استعلام‌ها', icon: '☰', permission: 'view_quotes' },
+  { to: '/quotes/new', label: 'جدید', icon: '✚', permission: 'create_quotes' },
+  { to: '/customers', label: 'مشتریان', icon: '👤', permission: 'view_customers' },
+  { to: '/rates', label: 'نرخ‌ها', icon: '💰', permission: 'view_rates' },
 ];
 
 export function Layout({ children, bare = false }: { children: ReactNode; bare?: boolean }) {
   const { user, logout } = useAuth();
   const online = useOnline();
-  const items = NAV_ITEMS.filter((item) => !item.adminOnly || user?.role === 'admin');
+  // «کنترل دسترسی» فقط برای حساب اصلی دیده می‌شود
+  const items = NAV_ITEMS.filter((item) => {
+    if (item.to === '/access') return Boolean(user?.isPrimary);
+    return !item.permission || (user ? hasPermission(user, item.permission) : false);
+  });
+  // همان قاعده منوی اصلی: بدون مجوز، آیتم در منوی موبایل هم ساخته نمی‌شود
+  const mobileItems = MOBILE_ITEMS.filter((item) => {
+    if (item.to === '/access') return Boolean(user?.isPrimary);
+    return !item.permission || (user ? hasPermission(user, item.permission) : false);
+  });
 
   if (bare) {
     return <div className="bare-shell">{children}</div>;
@@ -56,7 +72,12 @@ export function Layout({ children, bare = false }: { children: ReactNode; bare?:
         {user ? (
           <div className="topbar__user">
             <span>
-              {user.fullName} <span className="badge badge--info">{ROLE_LABELS[user.role]}</span>
+              {user.fullName}{' '}
+              {user.isPrimary ? (
+                <span className="badge badge--primary">حساب اصلی</span>
+              ) : (
+                <span className="badge badge--info">{ROLE_LABELS[user.role]}</span>
+              )}
             </span>
             <button
               type="button"
@@ -94,7 +115,7 @@ export function Layout({ children, bare = false }: { children: ReactNode; bare?:
       </main>
 
       <nav className="bottom-nav" aria-label="منوی اصلی موبایل">
-        {MOBILE_ITEMS.map((item) => (
+        {mobileItems.map((item) => (
           <NavLink key={item.to} to={item.to} end={item.to === '/'} className={({ isActive }) => (isActive ? 'active' : '')}>
             <span className="nav-icon" aria-hidden="true">
               {item.icon}

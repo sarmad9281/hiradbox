@@ -22,6 +22,13 @@ import type { QuoteInput } from '../../shared/api-types';
 import type { QuoteEngineInput, QuoteEngineResult } from '../../shared/quote-engine';
 import type { AppSettings, QuoteStatus } from '../../shared/types';
 import { toJalaliParts } from '../../shared/jalali';
+import { requirePermission } from '../lib/access';
+import {
+  buildPreviewResponse,
+  toQuoteMutationResponse,
+  toQuotePublicFields,
+} from '../lib/quote-payloads';
+import type { PermissionKey } from '../../shared/permissions';
 
 type AppEnv = { Bindings: Env; Variables: { auth: AuthContext } };
 
@@ -121,34 +128,48 @@ async function ensureCustomer(db: D1Database, customerId: string): Promise<Custo
   return row;
 }
 
+/** بارگذاری یک ردیف استعلام یا خطای ۴۰۴ */
+async function loadQuoteRow(db: D1Database, id: string): Promise<QuoteFullRow> {
+  const row = await db.prepare(`${QUOTE_SELECT} WHERE q.id = ?`).bind(id).first<QuoteFullRow>();
+  if (!row) throw notFound('استعلام یافت نشد.');
+  return row;
+}
+
+/* ------------------------------ دسترسی‌ها -------------------------------- */
+
+/** هر تابع مسیر مجوز لازم خودش را کنترل می‌کند؛ مجوز در هر درخواست از دیتابیس خوانده می‌شود. */
+function guard(c: { get: (key: 'auth') => AuthContext }, permission: PermissionKey): AuthContext {
+  return requirePermission(c.get('auth'), permission);
+}
+
 /* -------------------------------- پیش‌نمایش ------------------------------- */
 
 quotes.post('/preview', async (c) => {
+  guard(c, 'create_quotes');
   const body = parseBody(await c.req.json().catch(() => null));
   const { input, engineInput } = parseQuoteFields(body);
   await ensureCustomer(c.env.DB, input.customerId);
   const settings = await loadSettings(c.env.DB);
   const materials = await loadMaterials(c.env.DB, input.boardRateId, input.coverRateId);
   const result = runEngine(engineInput, settings, materials);
+
+  // داده داخلی پیش‌نمایش فقط با مجوز تحلیل کارگاه؛ مجوز create_quotes به‌تنهایی کافی نیست.
   return c.json({
     ok: true,
-    data: {
+    data: buildPreviewResponse({
+      user: c.get('auth').user,
       result,
-      constants: {
-        boardTrimMm: settings.boardTrimMm,
-        lidClearanceMm: settings.lidClearanceMm,
-        coverTurnInMm: settings.coverTurnInMm,
-      },
+      settings,
       boardRate: materials.board,
       coverRate: materials.cover,
-      settings,
-    },
+    }),
   });
 });
 
 /* ------------------------------- لیست سفارش‌ها ------------------------------ */
 
 quotes.get('/', async (c) => {
+  guard(c, 'view_quotes');
   const q = (c.req.query('q') ?? '').trim();
   const status = c.req.query('status');
   const from = c.req.query('from');
@@ -406,11 +427,83 @@ function buildUnavailableResult(input: QuoteEngineInput): QuoteEngineResult {
   };
 }
 
+/**
+ * پاسخ عمومی استعلام — فقط اطلاعات مجاز برای `view_quotes`.
+ * هیچ نرخ، فرمول، ریز هزینه، تعداد ورق/شیت، نقشه چیدمان یا یادداشت داخلی ندارد.
+ */
 quotes.get('/:id', async (c) => {
-  const row = await c.env.DB.prepare(`${QUOTE_SELECT} WHERE q.id = ?`)
-    .bind(c.req.param('id'))
-    .first<QuoteFullRow>();
-  if (!row) throw notFound('استعلام یافت نشد.');
+  guard(c, 'view_quotes');
+  const row = await loadQuoteRow(c.env.DB, c.req.param('id'));
+  const customerRow = await c.env.DB.prepare('SELECT * FROM customers WHERE id = ?')
+    .bind(row.customer_id)
+    .first<CustomerRow>();
+  const settings = await loadSettings(c.env.DB);
+  return c.json({
+    ok: true,
+    data: {
+      quote: toQuotePublicFields(row),
+      customer: customerRow ? mapCustomer(customerRow) : null,
+      createdByName: row.created_by_name,
+      finalizedByName: row.finalized_by_name,
+      validityDays: settings.quoteValidityDays,
+    },
+  });
+});
+
+/** پیش‌فاکتور مشتری — فقط مبلغ نهایی، بدون هیچ داده داخلی. */
+quotes.get('/:id/customer-print', async (c) => {
+  guard(c, 'print_customer_quote');
+  const row = await loadQuoteRow(c.env.DB, c.req.param('id'));
+  const customerRow = await c.env.DB.prepare('SELECT * FROM customers WHERE id = ?')
+    .bind(row.customer_id)
+    .first<CustomerRow>();
+  const settings = await loadSettings(c.env.DB);
+  const finalTotalToman = row.final_total_toman ?? 0;
+  return c.json({
+    ok: true,
+    data: {
+      quote: {
+        id: row.id,
+        number: row.number,
+        status: row.status,
+        createdAt: row.created_at,
+        updatedAt: row.updated_at,
+        finalizedAt: row.finalized_at,
+        revisionOf: row.revision_of,
+        revisionOfNumber: row.revision_of_number,
+        customerNote: row.customer_note,
+        finalTotalToman: row.final_total_toman,
+        box: {
+          widthMm: row.width_mm,
+          lengthMm: row.length_mm,
+          baseHeightMm: row.base_height_mm,
+          lidHeightMm: row.lid_height_mm,
+          quantity: row.quantity,
+        },
+      },
+      customer: customerRow ? mapCustomer(customerRow) : null,
+      createdByName: row.created_by_name,
+      finalizedByName: row.finalized_by_name,
+      validityDays: settings.quoteValidityDays,
+      company: {
+        name: settings.companyName,
+        phone: settings.companyPhone,
+        address: settings.companyAddress,
+        nationalId: settings.companyNationalId,
+        note: settings.companyNote,
+      },
+      totals: {
+        finalTotalToman,
+        unitPriceToman: row.quantity > 0 ? Math.round(finalTotalToman / row.quantity) : 0,
+      },
+    },
+  });
+});
+
+/** برگه تحلیل کارگاه — تمام اطلاعات داخلی؛ فقط با مجوز اختصاصی. */
+quotes.get('/:id/workshop-analysis', async (c) => {
+  guard(c, 'view_workshop_analysis');
+  const row = await loadQuoteRow(c.env.DB, c.req.param('id'));
   return c.json({ ok: true, data: await buildQuoteDetail(c.env.DB, row) });
 });
 
@@ -480,6 +573,7 @@ async function insertQuote(
 }
 
 quotes.post('/', async (c) => {
+  guard(c, 'create_quotes');
   const auth = c.get('auth');
   const body = parseBody(await c.req.json().catch(() => null));
   const { input } = parseQuoteFields(body);
@@ -497,12 +591,13 @@ quotes.post('/', async (c) => {
   });
 
   const row = await c.env.DB.prepare(`${QUOTE_SELECT} WHERE q.id = ?`).bind(id).first<QuoteFullRow>();
-  return c.json({ ok: true, data: await buildQuoteDetail(c.env.DB, row!) }, 201);
+  return c.json({ ok: true, data: toQuoteMutationResponse(row!) }, 201);
 });
 
 /* ----------------------------- ویرایش پیش‌نویس ---------------------------- */
 
 quotes.put('/:id', async (c) => {
+  guard(c, 'edit_drafts');
   const auth = c.get('auth');
   const id = c.req.param('id');
   const existing = await c.env.DB.prepare('SELECT * FROM quotes WHERE id = ?').bind(id).first<QuoteFullRow>();
@@ -563,12 +658,13 @@ quotes.put('/:id', async (c) => {
   });
 
   const row = await c.env.DB.prepare(`${QUOTE_SELECT} WHERE q.id = ?`).bind(id).first<QuoteFullRow>();
-  return c.json({ ok: true, data: await buildQuoteDetail(c.env.DB, row!) });
+  return c.json({ ok: true, data: toQuoteMutationResponse(row!) });
 });
 
 /* ------------------------------ نهایی‌سازی ------------------------------- */
 
 quotes.post('/:id/finalize', async (c) => {
+  guard(c, 'finalize_quotes');
   const auth = c.get('auth');
   const id = c.req.param('id');
   const existing = await c.env.DB.prepare('SELECT * FROM quotes WHERE id = ?').bind(id).first<QuoteFullRow>();
@@ -668,12 +764,13 @@ quotes.post('/:id/finalize', async (c) => {
   });
 
   const row = await c.env.DB.prepare(`${QUOTE_SELECT} WHERE q.id = ?`).bind(id).first<QuoteFullRow>();
-  return c.json({ ok: true, data: await buildQuoteDetail(c.env.DB, row!) });
+  return c.json({ ok: true, data: toQuoteMutationResponse(row!) });
 });
 
 /* -------------------------------- لغو ----------------------------------- */
 
 quotes.post('/:id/cancel', async (c) => {
+  guard(c, 'cancel_quotes');
   const auth = c.get('auth');
   const id = c.req.param('id');
   const existing = await c.env.DB.prepare('SELECT * FROM quotes WHERE id = ?').bind(id).first<QuoteFullRow>();
@@ -693,12 +790,13 @@ quotes.post('/:id/cancel', async (c) => {
   });
 
   const row = await c.env.DB.prepare(`${QUOTE_SELECT} WHERE q.id = ?`).bind(id).first<QuoteFullRow>();
-  return c.json({ ok: true, data: await buildQuoteDetail(c.env.DB, row!) });
+  return c.json({ ok: true, data: toQuoteMutationResponse(row!) });
 });
 
 /* --------------------- کپی به پیش‌نویس جدید با نرخ‌های روز --------------------- */
 
 quotes.post('/:id/duplicate', async (c) => {
+  guard(c, 'create_quotes');
   const auth = c.get('auth');
   const id = c.req.param('id');
   const existing = await c.env.DB.prepare('SELECT * FROM quotes WHERE id = ?').bind(id).first<QuoteFullRow>();
@@ -768,7 +866,7 @@ quotes.post('/:id/duplicate', async (c) => {
 
   await Promise.resolve(settings);
   const row = await c.env.DB.prepare(`${QUOTE_SELECT} WHERE q.id = ?`).bind(newId).first<QuoteFullRow>();
-  return c.json({ ok: true, data: await buildQuoteDetail(c.env.DB, row!) }, 201);
+  return c.json({ ok: true, data: toQuoteMutationResponse(row!) }, 201);
 });
 
 export default quotes;

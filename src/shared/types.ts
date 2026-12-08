@@ -3,6 +3,8 @@
  * این فایل نباید هیچ وابستگی به DOM یا Cloudflare داشته باشد.
  */
 
+import type { PermissionKey } from './permissions';
+
 export type Role = 'admin' | 'staff';
 
 export interface SessionUser {
@@ -10,6 +12,10 @@ export interface SessionUser {
   username: string;
   fullName: string;
   role: Role;
+  /** حساب اصلی: دسترسی کامل و تغییرناپذیر */
+  isPrimary: boolean;
+  /** مجوزهای ذخیره‌شده (برای حساب اصلی همیشه همه مجوزها) */
+  permissions: PermissionKey[];
 }
 
 export interface UserRow {
@@ -17,6 +23,8 @@ export interface UserRow {
   username: string;
   fullName: string;
   role: Role;
+  isPrimary: boolean;
+  permissions: PermissionKey[];
   active: number;
   createdAt: string;
   updatedAt: string;
@@ -103,12 +111,17 @@ export interface Paginated<T> {
   pageSize: number;
 }
 
+/**
+ * داده داشبورد، مجوزمحور.
+ * هر فیلد عددی که کاربر مجوز حوزه‌اش را ندارد `null` است (نه صفر ساختگی)،
+ * و `recentQuotes` بدون `view_quotes` همیشه آرایه خالی است.
+ */
 export interface DashboardSummary {
-  todayQuotes: number;
-  monthQuotes: number;
-  totalCustomers: number;
-  activeBoardRates: number;
-  activeCoverRates: number;
+  todayQuotes: number | null;
+  monthQuotes: number | null;
+  totalCustomers: number | null;
+  activeBoardRates: number | null;
+  activeCoverRates: number | null;
   recentQuotes: QuoteListItem[];
   warnings: string[];
 }
