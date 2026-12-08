@@ -460,7 +460,7 @@ describe('قرارداد شناسه دستگاه (اصلاح ۵)', () => {
     expect(await hashDeviceId(identity.deviceId)).not.toBe(identity.deviceId);
   });
 
-  it('شناسه نمایش‌داده‌شده همان چیزی است که برای تطبیق مجوز به Rust می‌رود', async () => {
+  it('تطبیق مجوز شناسه قابل‌اعتماد را از WebView دریافت نمی‌کند', async () => {
     const local: LocalState = {
       schemaVersion: 1,
       installationId: 'install-xyz',
@@ -469,12 +469,12 @@ describe('قرارداد شناسه دستگاه (اصلاح ۵)', () => {
       license: null,
       licenseVerifiedAt: null,
     };
-    let askedFor: string | null = null;
+    let verifyCalls = 0;
     const bridge = {
       available: true,
       deviceIdentity: async () => ({ finalDeviceId: 'AAAA-BBBB-CCCC-DDDD-EEEE-FFFF-0000-1111', source: 'hardware' as const }),
-      verifyLicense: async (_license: LicenseState, deviceId: string) => {
-        askedFor = deviceId;
+      verifyLicense: async (_license: LicenseState) => {
+        verifyCalls += 1;
         return { ok: false as const, reason: 'expired' as const, expiresAt: null, customerName: null };
       },
       trialStatus: async () => ({ state: 'active' as const, remaining_seconds: 3600, started_at: 1, last_seen_at: 2 }),
@@ -495,7 +495,7 @@ describe('قرارداد شناسه دستگاه (اصلاح ۵)', () => {
     const fresh = createAccessSession({ bridge, storage, clock: fixedClock('2026-01-01T00:00:00Z') });
     const snapshot = await fresh.start();
     expect(snapshot.device?.deviceId).toBe('AAAA-BBBB-CCCC-DDDD-EEEE-FFFF-0000-1111');
-    expect(askedFor).toBe(snapshot.device?.deviceId);
+    expect(verifyCalls).toBe(1);
     session.dispose();
     fresh.dispose();
   });

@@ -6,8 +6,9 @@
  *  - مسیر بومی (Tauri): Rust شناسه سخت‌افزاری خام را می‌خواند، هش می‌کند و
  *    `finalDeviceId` آماده نمایش/مجوز را برمی‌گرداند. JavaScript آن را **دیگر
  *    هش نمی‌کند** و همان مقدار را به Rust برای تطبیق مجوز می‌دهد.
- *  - مسیر fallback: اگر شناسه سخت‌افزاری در دسترس نبود (اندروید، وب)،
- *    installation UUID پایدار یک بار در TypeScript هش می‌شود.
+ *  - داخل Tauri، Rust در نبود شناسه سخت‌افزاری نیز شناسه نصب پایدار را مدیریت
+ *    می‌کند. این fallback TypeScript فقط برای پیش‌نمایش مرورگر است و
+ *    installation UUID را یک بار هش می‌کند.
  *  - شناسه خام سخت‌افزاری هرگز به JavaScript نمی‌رسد.
  */
 import type { LocalState } from './types';
@@ -58,7 +59,7 @@ export async function hashDeviceId(raw: string, namespace = 'hiradbox-offline-v1
 /**
  * شناسه دستگاه را تعیین می‌کند.
  *
- * ترتیب: شناسه نهایی بومی (بدون هش دوباره) → installation UUID (یک بار هش).
+ * ترتیب: شناسه نهایی بومی (بدون هش دوباره) → fallback مرورگر (یک بار هش).
  */
 export async function resolveDeviceIdentity(
   local: LocalState,

@@ -157,3 +157,20 @@ describe('دروازه بارگذاری و بررسی خودکار مجوز (ا�
     expect(sessionSource).toContain('isCorruptNativeTrial');
   });
 });
+
+describe('مرجع بومی شناسه دستگاه برای مجوز', () => {
+  const rustSource = readFileSync(join(root, 'src-tauri', 'src', 'lib.rs'), 'utf8');
+  const nativeBridgeSource = readFileSync(join(srcDir, 'app', 'lib', 'native.ts'), 'utf8');
+
+  it('فرمان Rust شناسه قابل‌اعتماد را خودش می‌سازد', () => {
+    expect(rustSource).toContain('authoritative_device_id(&app)');
+    expect(rustSource).toContain('let (native_device_id, _)');
+    expect(rustSource).not.toMatch(/fn verify_license\([^)]*device_id\s*:/s);
+  });
+
+  it('WebView هنگام verify شناسه دستگاه ارسال نمی‌کند', () => {
+    const invocation = nativeBridgeSource.match(/invoke<[^>]+>\('verify_license',[\s\S]*?\n\s*\}\);/)?.[0] ?? '';
+    expect(invocation).toContain('licenseJson');
+    expect(invocation).not.toContain('deviceId');
+  });
+});

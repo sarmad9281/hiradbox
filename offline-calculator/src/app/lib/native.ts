@@ -29,7 +29,8 @@ export interface NativeBridge {
    * دوباره هش کند (سند بازبینی §۵).
    */
   deviceIdentity(): Promise<{ finalDeviceId: string | null; source: 'hardware' | 'installation' }>;
-  verifyLicense(license: LicenseState, deviceId: string): Promise<LicenseCheck>;
+  /** Rust مجوز را با شناسه‌ای که خودش از دستگاه می‌گیرد تطبیق می‌دهد. */
+  verifyLicense(license: LicenseState): Promise<LicenseCheck>;
   /** وضعیت trial بومی (مرجع قطعی در Tauri). */
   trialStatus(): Promise<NativeTrialStatus | null>;
   /** آیا build با کلید production ساخته شده است؟ (اختیاری) */
@@ -61,10 +62,9 @@ export function createTauriBridge(): NativeBridge | null {
       const result = await tauri.invoke<{ final_device_id: string | null; source: 'hardware' | 'installation' }>('device_id');
       return { finalDeviceId: result.final_device_id, source: result.source };
     },
-    async verifyLicense(license: LicenseState, deviceId: string) {
+    async verifyLicense(license: LicenseState) {
       const result = await tauri.invoke<{ ok: boolean; reason: string }>('verify_license', {
         licenseJson: JSON.stringify(license),
-        deviceId,
       });
       return {
         ok: result.ok,
