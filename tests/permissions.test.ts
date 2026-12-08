@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createClient, referenceQuoteBody, seedRates, type TestClient } from './helpers/harness';
 import {
@@ -753,6 +754,72 @@ describe('۲۰ — پاسخ عملیات استعلام داده داخلی نش
   });
 });
 
+describe('۲۱ — داشبورد مجوزمحور', () => {
+  it('بدون view_quotes هیچ داده‌ای از استعلام‌ها نمی‌آید', async () => {
+    const { primary } = await seedQuote();
+    const manager = await client.createAdminWith(primary, 'dash1', ['view_customers', 'view_rates']);
+
+    const res = await client.request('/api/dashboard', { cookie: manager.cookie });
+    expect(res.status).toBe(200);
+    expect(res.data.data.todayQuotes).toBeNull();
+    expect(res.data.data.monthQuotes).toBeNull();
+    expect(res.data.data.recentQuotes).toEqual([]);
+    // نام مشتری/شماره استعلام/تیراژ/مبلغ نباید جایی در پاسخ باشد
+    const text = JSON.stringify(res.data);
+    for (const key of ['customerName', 'customerPhone', 'number', 'quantity', 'finalTotalToman', 'HB-']) {
+      expect(text).not.toContain(key);
+    }
+  });
+
+  it('بدون view_customers شمارش مشتریان افشا نمی‌شود', async () => {
+    const { primary } = await seedQuote();
+    const manager = await client.createAdminWith(primary, 'dash2', ['view_quotes', 'view_rates']);
+
+    const res = await client.request('/api/dashboard', { cookie: manager.cookie });
+    expect(res.data.data.totalCustomers).toBeNull();
+    expect(res.data.data.todayQuotes).toBe(1); // حوزه مجاز دست‌نخورده می‌ماند
+  });
+
+  it('بدون view_rates نرخ‌ها و هشدارهای نرخ نمی‌آیند', async () => {
+    const { primary } = await seedQuote();
+    const manager = await client.createAdminWith(primary, 'dash3', ['view_quotes', 'view_customers']);
+
+    const res = await client.request('/api/dashboard', { cookie: manager.cookie });
+    expect(res.data.data.activeBoardRates).toBeNull();
+    expect(res.data.data.activeCoverRates).toBeNull();
+    expect(res.data.data.warnings).toEqual([]);
+  });
+
+  it('حساب بدون هیچ مجوزی فقط null و فهرست خالی می‌گیرد (نه صفر ساختگی)', async () => {
+    const { primary } = await seedQuote();
+    const manager = await client.createAdminWith(primary, 'dash4', []);
+
+    const res = await client.request('/api/dashboard', { cookie: manager.cookie });
+    expect(res.status).toBe(200);
+    expect(res.data.data).toEqual({
+      todayQuotes: null,
+      monthQuotes: null,
+      totalCustomers: null,
+      activeBoardRates: null,
+      activeCoverRates: null,
+      recentQuotes: [],
+      warnings: [],
+    });
+  });
+
+  it('حساب اصلی همه بخش‌ها را با مقدار واقعی می‌بیند', async () => {
+    const { primary } = await seedQuote();
+    const res = await client.request('/api/dashboard', { cookie: primary.cookie });
+    expect(res.data.data.todayQuotes).toBe(1);
+    expect(res.data.data.monthQuotes).toBe(1);
+    expect(res.data.data.totalCustomers).toBe(1);
+    expect(res.data.data.activeBoardRates).toBe(1);
+    expect(res.data.data.activeCoverRates).toBe(1);
+    expect(res.data.data.recentQuotes).toHaveLength(1);
+    expect(res.data.data.warnings).toEqual([]);
+  });
+});
+
 describe('۱۸ تا ۱۹ — حساب اصلی در migration و setup', () => {
   it('۱۹) اولین Setup در دیتابیس خالی حساب اصلی می‌سازد', async () => {
     const primary = await client.setupAdmin();
@@ -835,5 +902,29 @@ describe('۱۸ تا ۱۹ — حساب اصلی در migration و setup', () => {
       body: { password: 'Admin1234' },
     });
     expect(allowed.status).toBe(200);
+  });
+});
+
+describe('۲۲ — منوی موبایل مجوزها را رعایت می‌کند', () => {
+  const source = readFileSync('src/client/components/Layout.tsx', 'utf8');
+
+  it('هر آیتم منوی موبایل مجوز درست خودش را دارد', () => {
+    const expected: [string, string][] = [
+      ['/quotes', 'view_quotes'],
+      ['/quotes/new', 'create_quotes'],
+      ['/customers', 'view_customers'],
+      ['/rates', 'view_rates'],
+    ];
+    for (const [path, permission] of expected) {
+      const pattern = new RegExp(`to: '${path.replace('/', '\\/')}'[^}]*permission: '${permission}'`);
+      expect(source).toMatch(pattern);
+    }
+  });
+
+  it('آیتم داشبورد بدون مجوز می‌ماند و منوی موبایل هم با همان فیلتر ساخته می‌شود', () => {
+    expect(source).toMatch(/to: '\/'[^}]*label: 'داشبورد'/);
+    // فیلتر مشترک: بدون مجوز، آیتم ساخته نمی‌شود
+    expect(source).toMatch(/mobileItems = MOBILE_ITEMS\.filter\(\(item\) => \{/);
+    expect(source).toMatch(/hasPermission\(user, item\.permission\)/);
   });
 });

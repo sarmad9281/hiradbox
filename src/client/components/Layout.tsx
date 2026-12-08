@@ -24,12 +24,16 @@ const NAV_ITEMS: NavItem[] = [
   { to: '/access', label: 'کنترل دسترسی', icon: '🔑' },
 ];
 
+/**
+ * منوی پایین در موبایل — هر آیتم مجوز خودش را دارد و با همان فیلتر منوی اصلی
+ * نمایش داده می‌شود؛ کاربر هیچ لینک غیرمجازی نمی‌بیند.
+ */
 const MOBILE_ITEMS: NavItem[] = [
   { to: '/', label: 'داشبورد', icon: '▦' },
-  { to: '/quotes', label: 'استعلام‌ها', icon: '☰' },
-  { to: '/quotes/new', label: 'جدید', icon: '✚' },
-  { to: '/customers', label: 'مشتریان', icon: '👤' },
-  { to: '/rates', label: 'نرخ‌ها', icon: '💰' },
+  { to: '/quotes', label: 'استعلام‌ها', icon: '☰', permission: 'view_quotes' },
+  { to: '/quotes/new', label: 'جدید', icon: '✚', permission: 'create_quotes' },
+  { to: '/customers', label: 'مشتریان', icon: '👤', permission: 'view_customers' },
+  { to: '/rates', label: 'نرخ‌ها', icon: '💰', permission: 'view_rates' },
 ];
 
 export function Layout({ children, bare = false }: { children: ReactNode; bare?: boolean }) {
@@ -40,9 +44,11 @@ export function Layout({ children, bare = false }: { children: ReactNode; bare?:
     if (item.to === '/access') return Boolean(user?.isPrimary);
     return !item.permission || (user ? hasPermission(user, item.permission) : false);
   });
-  const mobileItems = MOBILE_ITEMS.filter(
-    (item) => !item.permission || (user ? hasPermission(user, item.permission) : false),
-  );
+  // همان قاعده منوی اصلی: بدون مجوز، آیتم در منوی موبایل هم ساخته نمی‌شود
+  const mobileItems = MOBILE_ITEMS.filter((item) => {
+    if (item.to === '/access') return Boolean(user?.isPrimary);
+    return !item.permission || (user ? hasPermission(user, item.permission) : false);
+  });
 
   if (bare) {
     return <div className="bare-shell">{children}</div>;

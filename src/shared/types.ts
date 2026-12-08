@@ -111,12 +111,17 @@ export interface Paginated<T> {
   pageSize: number;
 }
 
+/**
+ * داده داشبورد، مجوزمحور.
+ * هر فیلد عددی که کاربر مجوز حوزه‌اش را ندارد `null` است (نه صفر ساختگی)،
+ * و `recentQuotes` بدون `view_quotes` همیشه آرایه خالی است.
+ */
 export interface DashboardSummary {
-  todayQuotes: number;
-  monthQuotes: number;
-  totalCustomers: number;
-  activeBoardRates: number;
-  activeCoverRates: number;
+  todayQuotes: number | null;
+  monthQuotes: number | null;
+  totalCustomers: number | null;
+  activeBoardRates: number | null;
+  activeCoverRates: number | null;
   recentQuotes: QuoteListItem[];
   warnings: string[];
 }

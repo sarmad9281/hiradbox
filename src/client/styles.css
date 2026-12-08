@@ -227,6 +227,9 @@ body {
   text-align: center;
   font-size: 0.95rem;
   opacity: 0.85;
+  /* آیکون‌ها ایموجی‌اند؛ فونت ایموجی صریح تا در دستگاه‌های بدون فونت پیش‌فرض هم درست بیایند */
+  font-family: 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', 'Twemoji Mozilla', sans-serif;
+  line-height: 1.2;
 }
 
 .bottom-nav {
@@ -267,6 +270,7 @@ body {
 
 .bottom-nav .nav-icon {
   font-size: 1.05rem;
+  min-height: 1.3rem;
 }
 
 /* --------------------------------- Cards --------------------------------- */
