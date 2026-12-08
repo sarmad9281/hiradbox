@@ -224,14 +224,30 @@ describe('چیدمان روکش (بند ۸ و موارد ۱۲ و ۱۳)', () => {
     }
   });
 
-  it('طول دو قطعه (۴۳۱ + ۳۹۶ = ۸۲۷) روی شیت ۵۰۰×۷۰۰ یک راستا جا نمی‌شود، اما چیدمان ردیفی ممکن است', () => {
-    // ۸۲۷ از طول ۷۰۰ بیشتر است، پس نمی‌توان هر دو را پشت سر هم در یک ستون گذاشت…
+  it('حساب ابعاد روکش: عرض ترکیبی ۶۲۷ و ارتفاع لازم ۸۲۷ (نه ۶۲۷)', () => {
+    // عرض‌ها: ۳۳۱ + ۲۹۶ = ۶۲۷ → داخل ضلع ۷۰۰ جا می‌شود
+    expect(dims.cover.baseWidthMm + dims.cover.lidWidthMm).toBe(627);
+    expect(dims.cover.baseWidthMm + dims.cover.lidWidthMm).toBeLessThanOrEqual(700);
+    // طول‌ها: ۴۳۱ + ۳۹۶ = ۸۲۷ → در یک ستون ۷۰۰ جا نمی‌شود
     expect(dims.cover.baseLengthMm + dims.cover.lidLengthMm).toBe(827);
     expect(dims.cover.baseLengthMm + dims.cover.lidLengthMm).toBeGreaterThan(700);
-    // …ولی با چرخش، هر دو در دو ردیف افقی روی همان شیت جا می‌شوند:
-    expect(Math.max(dims.cover.baseWidthMm, dims.cover.lidWidthMm)).toBeLessThanOrEqual(500);
-    expect(dims.cover.baseLengthMm).toBeLessThanOrEqual(700);
-    expect(dims.cover.lidLengthMm).toBeLessThanOrEqual(700);
+    // ارتفاع لازم برای چیدمان کنارهم: max(۴۳۱, ۳۹۶) = ۴۳۱ → داخل ضلع ۵۰۰
+    expect(Math.max(dims.cover.baseLengthMm, dims.cover.lidLengthMm)).toBe(431);
+    expect(Math.max(dims.cover.baseLengthMm, dims.cover.lidLengthMm)).toBeLessThanOrEqual(500);
+  });
+
+  it('شیت ۷۰۰×۵۰۰ هر دو قطعه را در یک دست کامل کنار هم می‌گذارد', () => {
+    const plan = planCoverCutting({
+      cover: dims.cover,
+      sheetWidthMm: 700,
+      sheetLengthMm: 500,
+      quantity: 1,
+      wastePercent: 0,
+    });
+    expect(plan.pattern).toBe('combined');
+    expect(plan.setsPerSheet).toBe(1);
+    expect(plan.overflow).toBe(false);
+    expect(placementsFit(plan.layout!)).toBe(true);
   });
 
   it('شیت کوچک‌تر از قطعه روکش → overflow و پیام فارسی', () => {

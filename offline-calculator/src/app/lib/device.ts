@@ -1,72 +1,76 @@
 /**
  * شناسه دستگاه برای قفل آفلاین.
  *
- * سیاست (سند §۱۴.۲):
- *  - شناسه خام سخت‌افزاری هرگز نمایش داده نمی‌شود؛ با namespace برنامه هش می‌شود.
- *  - در Tauri شناسه پایدار بومی از پوسته Rust خوانده می‌شود (بدون permission حساس).
- *  - در وب/پیش‌نمایش یا وقتی شناسه بومی در دسترس نیست، installation UUID پایدار
- *    ذخیره‌شده در حافظه محلی fallback است (این محدودیت در UI و README مستند شده).
+ * قرارداد نهایی (سند بازبینی §۵) — شناسه **دقیقاً یک بار** هش می‌شود:
+ *
+ *  - مسیر بومی (Tauri): Rust شناسه سخت‌افزاری خام را می‌خواند، هش می‌کند و
+ *    `finalDeviceId` آماده نمایش/مجوز را برمی‌گرداند. JavaScript آن را **دیگر
+ *    هش نمی‌کند** و همان مقدار را به Rust برای تطبیق مجوز می‌دهد.
+ *  - مسیر fallback: اگر شناسه سخت‌افزاری در دسترس نبود (اندروید، وب)،
+ *    installation UUID پایدار یک بار در TypeScript هش می‌شود.
+ *  - شناسه خام سخت‌افزاری هرگز به JavaScript نمی‌رسد.
  */
 import type { LocalState } from './types';
 
-export const HARDWARE_ID_UNAVAILABLE = 'hardware-id-unavailable';
+/** پاسخ پوسته بومی: `finalDeviceId` از قبل هش‌شده است. */
+export interface NativeDeviceIdentity {
+  finalDeviceId: string | null;
+  source: 'hardware' | 'installation';
+}
 
+/**
+ * منبع شناسه بومی. خروجی آن شناسه **نهایی** است، نه خام؛ بنابراین لایه UI
+ * نباید دوباره هش کند.
+ */
 export interface DeviceIdProvider {
-  /** شناسه پایدار سخت‌افزاری/بومی؛ اگر نباشد null */
-  hardwareId(): Promise<string | null>;
+  nativeIdentity(): Promise<NativeDeviceIdentity | null>;
 }
 
 /** پیش‌فرض وب: هیچ شناسه سخت‌افزاری در دسترس نیست. */
 export const webDeviceIdProvider: DeviceIdProvider = {
-  hardwareId: async () => null,
+  nativeIdentity: async () => null,
 };
-
-/** پل بومی (Tauri) به‌عنوان provider؛ در مرورگر null برمی‌گردد. */
-export function nativeDeviceIdProvider(
-  bridge: { available: boolean; deviceId(): Promise<{ deviceId: string | null; source: 'hardware' | 'installation' }> },
-): DeviceIdProvider {
-  return {
-    hardwareId: async () => {
-      if (!bridge.available) return null;
-      const result = await bridge.deviceId();
-      return result.source === 'hardware' ? result.deviceId : null;
-    },
-  };
-}
 
 export type DeviceIdSource = 'hardware' | 'installation';
 
 export interface DeviceIdentity {
+  /** شناسه نهایی، هش‌شده و آماده نمایش/مجوز */
   deviceId: string;
   source: DeviceIdSource;
   /** توضیح فارسی برای نمایش در صفحه فعال‌سازی */
   sourceLabel: string;
 }
 
-/** هش SHA-256 با namespace برنامه؛ خروجی hex کوتاه‌شده و خوانا. */
+/** یگانه‌سازی قالب: ۳۲ نویسه hex در هشت گروه چهارتایی (هم‌قالب با Rust) */
+export function formatDeviceId(hex: string): string {
+  return hex.slice(0, 32).toUpperCase().replace(/(.{4})(?=.)/g, '$1-');
+}
+
+/** هش SHA-256 با namespace برنامه — فقط برای installation UUID استفاده می‌شود. */
 export async function hashDeviceId(raw: string, namespace = 'hiradbox-offline-v1'): Promise<string> {
   const data = new TextEncoder().encode(`${namespace}:${raw}`);
   const digest = await globalThis.crypto.subtle.digest('SHA-256', data);
   const bytes = new Uint8Array(digest);
   const hex = [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');
-  // ۳۲ نویسه کافی است و مثل گروه‌های ۴تایی خوانده/کپی می‌شود
-  return hex.slice(0, 32).toUpperCase().replace(/(.{4})(?=.)/g, '$1-');
+  return formatDeviceId(hex);
 }
 
 /**
- * شناسه دستگاه را تعیین می‌کند. اگر شناسه بومی بود از آن استفاده می‌شود،
- * در غیر این صورت installation UUID پایدار.
+ * شناسه دستگاه را تعیین می‌کند.
+ *
+ * ترتیب: شناسه نهایی بومی (بدون هش دوباره) → installation UUID (یک بار هش).
  */
 export async function resolveDeviceIdentity(
   local: LocalState,
   provider: DeviceIdProvider = webDeviceIdProvider,
 ): Promise<DeviceIdentity> {
-  const hardware = await provider.hardwareId().catch(() => null);
-  if (hardware && hardware.trim() !== '') {
+  const native = await provider.nativeIdentity().catch(() => null);
+  const finalId = native?.finalDeviceId?.trim();
+  if (finalId) {
     return {
-      deviceId: await hashDeviceId(hardware),
+      deviceId: finalId,
       source: 'hardware',
-      sourceLabel: 'شناسه سخت‌افزاری دستگاه (هش‌شده)',
+      sourceLabel: 'شناسه سخت‌افزاری دستگاه (یک بار هش‌شده در پوسته بومی)',
     };
   }
   return {

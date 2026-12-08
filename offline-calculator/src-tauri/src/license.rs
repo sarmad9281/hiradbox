@@ -44,6 +44,26 @@ pub fn canonical_payload(license: &License) -> String {
     .join("|")
 }
 
+/// نویسه‌های ممنوع در فیلدهای متنی payload (سند بازبینی §۶).
+///
+/// payload با `|` به هم متصل می‌شود؛ اگر یک فیلد `|` یا newline یا نویسه کنترلی
+/// داشته باشد مرز فیلدها مبهم می‌شود. ابزار صدور هم همین قاعده را دارد.
+pub fn has_safe_fields(license: &License) -> bool {
+    let fields = [
+        &license.license_id,
+        &license.device_id,
+        &license.customer_name,
+        &license.issued_at,
+        &license.expires_at,
+        &license.edition,
+    ];
+    fields.iter().all(|value| {
+        !value
+            .chars()
+            .any(|c| c == '|' || c == '\r' || c == '\n' || (c as u32) < 0x20 || c as u32 == 0x7f)
+    })
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct LicenseCheck {
     pub ok: bool,
@@ -122,7 +142,13 @@ pub fn verify_license(
         || license.license_id.is_empty()
         || license.device_id.is_empty()
         || license.signature.is_empty()
+        || license.signature.contains(['\r', '\n'])
     {
+        return LicenseCheck::fail("invalid-license");
+    }
+
+    // مرز فیلدها در payload متعارف نباید ابهام داشته باشد
+    if !has_safe_fields(license) {
         return LicenseCheck::fail("invalid-license");
     }
 
@@ -162,20 +188,44 @@ pub fn verify_license(
     }
 }
 
-/// کلید عمومی برنامه. با `scripts/license-tool.mjs` جایگزین می‌شود.
-///
-/// مقدار پیش‌فرض یک کلید عمومی «تست» است که فقط در توسعه پذیرفته می‌شود؛
-/// در build نهایی باید کلید عمومی واقعی جایگزین شود (کلید خصوصی هرگز در Git).
+/// کلید عمومی برنامه. با `scripts/license-tool.mjs keygen` تولید و در build
+/// به‌صورت `HIRADBOX_LICENSE_PUBLIC_KEY` تزریق می‌شود (کلید خصوصی هرگز در Git).
 pub const LICENSE_PUBLIC_KEY_ENV: &str = "HIRADBOX_LICENSE_PUBLIC_KEY";
 
+/// مقدار پیش‌فرض **فقط برای dev/test**. در build release اگر این مقدار دیده شود،
+/// `build.rs` قبل از ساخت بسته‌بندی خطا می‌دهد (سند بازبینی §۴).
+pub const TEST_PUBLIC_KEY_BASE64: &str = "PLACEHOLDER_TEST_PUBLIC_KEY_REPLACE_ME=";
+
+/// آیا این رشته کلید عمومی Ed25519 معتبر (base64 دقیقاً ۳۲ بایت) است؟
+///
+/// placeholder، رشته خالی و طول نادرست همه رد می‌شوند.
+pub fn is_valid_public_key(public_key_base64: &str) -> bool {
+    let trimmed = public_key_base64.trim();
+    if trimmed.is_empty() || trimmed == TEST_PUBLIC_KEY_BASE64 {
+        return false;
+    }
+    let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(trimmed) else {
+        return false;
+    };
+    if bytes.len() != 32 {
+        return false;
+    }
+    let mut array = [0u8; 32];
+    array.copy_from_slice(&bytes);
+    VerifyingKey::from_bytes(&array).is_ok()
+}
+
+/// کلید عمومی که برنامه در زمان اجرا استفاده می‌کند (زمان build تزریق می‌شود).
 pub fn license_public_key() -> String {
     option_env!("HIRADBOX_LICENSE_PUBLIC_KEY")
         .unwrap_or(TEST_PUBLIC_KEY_BASE64)
         .to_string()
 }
 
-/// کلید عمومی تست (جفت کلید خصوصی آن فقط در ابزار تست تولید می‌شود و commit نمی‌شود).
-pub const TEST_PUBLIC_KEY_BASE64: &str = "PLACEHOLDER_TEST_PUBLIC_KEY_REPLACE_ME=";
+/// آیا این build با کلید production ساخته شده است؟
+pub fn is_production_key_configured() -> bool {
+    is_valid_public_key(&license_public_key())
+}
 
 #[cfg(test)]
 mod tests {
@@ -202,6 +252,56 @@ mod tests {
         let signature = signing_key.sign(payload.as_bytes());
         license.signature = base64::engine::general_purpose::STANDARD.encode(signature.to_bytes());
         (license, public_key)
+    }
+
+    // ---------------------------- کلید عمومی ----------------------------
+
+    #[test]
+    fn placeholder_and_empty_keys_are_rejected() {
+        assert!(!is_valid_public_key(""));
+        assert!(!is_valid_public_key("   "));
+        assert!(!is_valid_public_key(TEST_PUBLIC_KEY_BASE64));
+    }
+
+    #[test]
+    fn wrong_length_keys_are_rejected() {
+        use base64::engine::general_purpose::STANDARD;
+        assert!(!is_valid_public_key(&STANDARD.encode([7u8; 31])));
+        assert!(!is_valid_public_key(&STANDARD.encode([7u8; 33])));
+        assert!(!is_valid_public_key("not-base64!!"));
+    }
+
+    #[test]
+    fn real_32_byte_key_is_accepted() {
+        use base64::engine::general_purpose::STANDARD;
+        let key = STANDARD.encode([7u8; 32]);
+        assert!(is_valid_public_key(&key));
+    }
+
+    // ---------------------------- delimiter ----------------------------
+
+    #[test]
+    fn fields_with_delimiters_are_rejected() {
+        let (mut license, _) = signed_license("DEV-1", "2027-01-01T00:00:00Z");
+        assert!(has_safe_fields(&license));
+        license.customer_name = "کارگاه | نمونه".to_string();
+        assert!(!has_safe_fields(&license));
+        license.customer_name = "کارگاه\nنمونه".to_string();
+        assert!(!has_safe_fields(&license));
+        license.customer_name = "کارگاه".to_string();
+        license.license_id = "lic|2".to_string();
+        assert!(!has_safe_fields(&license));
+    }
+
+    #[test]
+    fn license_with_delimiter_is_invalid_even_with_good_signature() {
+        let (mut license, public_key) = signed_license("DEV-1", "2027-01-01T00:00:00Z");
+        license.customer_name = "کارگاه|نمونه".to_string();
+        // امضا دوباره ساخته نمی‌شود؛ ولی اگر هم می‌شد، ساختار مرزدار باید رد شود
+        let now = iso_to_unix_seconds("2026-06-01T00:00:00Z").unwrap();
+        let check = verify_license(&license, "DEV-1", &public_key, now);
+        assert!(!check.ok);
+        assert_eq!(check.reason, "invalid-license");
     }
 
     #[test]

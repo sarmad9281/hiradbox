@@ -125,3 +125,35 @@ describe('رابط موبایل (مورد ۴۰)', () => {
     expect(css).not.toMatch(/body\s*\{[^}]*overflow-x:\s*scroll/);
   });
 });
+
+describe('دروازه بارگذاری و بررسی خودکار مجوز (اصلاح ۱ و ۲)', () => {
+  const appSource = readFileSync(join(srcDir, 'app', 'App.tsx'), 'utf8');
+
+  it('App از نشست دسترسی استفاده می‌کند، نه منطق تکراری داخلی', () => {
+    expect(appSource).toContain('createAccessSession');
+    expect(appSource).toContain('session.start()');
+    // وضعیت loading باید هر دو بخش را بپوشاند
+    expect(appSource).toMatch(/loading \|\| !state\.access/);
+    expect(appSource).toContain('در حال بررسی وضعیت دوره آزمایشی و مجوز…');
+  });
+
+  it('بازبینی هنگام focus/resume بسته می‌شود و timer در نشست مدیریت می‌گردد', () => {
+    expect(appSource).toContain("window.addEventListener('focus'");
+    expect(appSource).toContain('visibilitychange');
+    expect(appSource).toContain('session.refresh()');
+    const sessionSource = readFileSync(join(srcDir, 'app', 'lib', 'session.ts'), 'utf8');
+    expect(sessionSource).toContain('cancelTimer');
+    expect(sessionSource).toContain('setInterval');
+  });
+
+  it('محاسبه‌گر و پنل پشت قفل غیرفعال می‌شوند', () => {
+    expect(appSource).toContain('disabled={loading || locked}');
+  });
+
+  it('نشست، trial بومی را مرجع می‌گیرد و fail-closed دارد', () => {
+    const sessionSource = readFileSync(join(srcDir, 'app', 'lib', 'session.ts'), 'utf8');
+    expect(sessionSource).toContain('applyNativeTrial');
+    expect(sessionSource).toContain('trial-unavailable');
+    expect(sessionSource).toContain('isCorruptNativeTrial');
+  });
+});

@@ -36,6 +36,8 @@ export interface TrialStatus {
   remainingMs: number;
   /** ساعت دستگاه عقب رفته است؟ */
   clockRollback: boolean;
+  /** آخرین زمان معتبر دیده‌شده */
+  lastSeenAt: Date;
 }
 
 /**
@@ -56,7 +58,7 @@ export function evaluateTrial(trial: TrialState, clock: Clock = systemClock): Tr
   else if (clockRollback) state = 'clock-backwards';
   else if (remainingMs <= 0) state = 'expired';
 
-  return { state, startedAt, expiresAt, remainingMs, clockRollback };
+  return { state, startedAt, expiresAt, remainingMs, clockRollback, lastSeenAt: lastSeen };
 }
 
 /** به‌روزرسانی trial با «الان» — lastSeenAt فقط جلو می‌رود. */
@@ -77,6 +79,34 @@ export function touchTrial(trial: TrialState, clock: Clock = systemClock): Trial
 /* -------------------------------------------------------------------------- */
 
 export const LICENSE_VERSION = 1;
+
+/**
+ * نویسه‌های ممنوع در فیلدهای متنی مجوز (سند بازبینی §۶).
+ *
+ * payload متعارف با `|` به هم متصل می‌شود؛ اگر یک فیلد خودش `|` یا newline یا
+ * نویسه کنترلی داشته باشد، مرز فیلدها مبهم می‌شود و دو مجوز مختلف می‌توانند
+ * payload یکسان بسازند. پس هم ابزار صدور و هم بررسی‌کننده این نویسه‌ها را رد
+ * می‌کنند.
+ */
+// نویسه‌های کنترلی عمداً در الگو هستند؛ هدف همین است.
+// eslint-disable-next-line no-control-regex
+export const LICENSE_FIELD_FORBIDDEN = /[|\r\n\u0000-\u001F\u007F]/;
+
+/**
+ * امضا (base64) نباید newline یا نویسه کنترلی داشته باشد؛ ولی `|` در آن
+ * مجاز است چون خودِ امضا نیست که مرز payload را می‌سازد.
+ */
+// eslint-disable-next-line no-control-regex
+export const LICENSE_SIGNATURE_FORBIDDEN = /[\r\n\u0000-\u001F\u007F]/;
+
+/** آیا فیلدهای متنی مجوز امن (بدون مرز‌شکن) هستند؟ */
+export function hasSafeLicenseFields(
+  license: Pick<LicenseState, 'licenseId' | 'deviceId' | 'customerName' | 'issuedAt' | 'expiresAt' | 'edition'>,
+): boolean {
+  return [license.licenseId, license.deviceId, license.customerName, license.issuedAt, license.expiresAt, license.edition].every(
+    (value) => typeof value === 'string' && !LICENSE_FIELD_FORBIDDEN.test(value),
+  );
+}
 
 /**
  * payload متعارف برای امضا. ترتیب کلیدها و قالب رشته‌ای قطعی است تا امضای
@@ -129,12 +159,18 @@ export async function verifyLicense(
   if (
     !license ||
     typeof license.signature !== 'string' ||
+    LICENSE_SIGNATURE_FORBIDDEN.test(license.signature) ||
     license.signature.length < 32 ||
     typeof license.deviceId !== 'string' ||
     typeof license.expiresAt !== 'string' ||
     typeof license.issuedAt !== 'string' ||
     license.licenseVersion !== LICENSE_VERSION
   ) {
+    return { ok: false, reason: 'invalid-license', ...empty };
+  }
+
+  // مرز فیلدها در payload متعارف نباید ابهام داشته باشد
+  if (!hasSafeLicenseFields(license)) {
     return { ok: false, reason: 'invalid-license', ...empty };
   }
 
@@ -180,13 +216,25 @@ export interface AccessDecision {
 }
 
 /**
- * تصمیم نهایی دسترسی. ترتیب: مجوز معتبر → trial فعال → قفل.
- * وقتی trial تمام شده، تنظیمات پاک نمی‌شود؛ فقط ورود به محاسبه و پنل بسته است.
+ * تصمیم نهایی دسترسی از روی یک `TrialStatus` آماده.
+ *
+ * این شکل تابع لازم است چون در Tauri وضعیت trial از پوسته بومی می‌آید و باید
+ * همان (نه trial محلی) مبنای قفل باشد (سند بازبینی §۲).
+ *
+ * ترتیب: مجوز معتبر → trial فعال → قفل. وقتی trial تمام شده، تنظیمات پاک
+ * نمی‌شود؛ فقط ورود به محاسبه و پنل بسته است.
  */
-export function decideAccess(trial: TrialState, license: LicenseCheck | null, clock: Clock = systemClock): AccessDecision {
-  const trialStatus = evaluateTrial(trial, clock);
+export function decideAccessFromStatus(
+  trialStatus: TrialStatus,
+  license: LicenseCheck | null,
+  clock: Clock = systemClock,
+): AccessDecision {
+  const now = clock.now().getTime();
+  // اگر عمر مجوز در همین نشست تمام شود، بدون نیاز به restart قفل می‌شود
+  const licenseStillValid =
+    Boolean(license && license.ok) && (!license?.expiresAt || license.expiresAt.getTime() > now);
 
-  if (license && license.ok) {
+  if (license && license.ok && licenseStillValid) {
     return {
       state: 'licensed',
       canUseApp: true,
@@ -199,10 +247,17 @@ export function decideAccess(trial: TrialState, license: LicenseCheck | null, cl
     return { state: 'trial', canUseApp: true, trial: trialStatus, license, message: 'دوره آزمایشی فعال است.' };
   }
   const reason =
-    trialStatus.state === 'clock-backwards'
-      ? 'ساعت دستگاه عقب رفته است؛ برای ادامه، مجوز رسمی را وارد کنید.'
-      : 'دوره آزمایشی ۷۲ ساعته به پایان رسیده است. برای ادامه، مجوز رسمی را وارد کنید.';
+    license && license.ok && !licenseStillValid
+      ? 'مجوز شما در همین نشست به پایان رسید؛ برای ادامه، مجوز تمدیدشده را وارد کنید.'
+      : trialStatus.state === 'clock-backwards'
+        ? 'ساعت دستگاه عقب رفته است؛ برای ادامه، مجوز رسمی را وارد کنید.'
+        : 'دوره آزمایشی ۷۲ ساعته به پایان رسیده است. برای ادامه، مجوز رسمی را وارد کنید.';
   return { state: 'trial-expired', canUseApp: false, trial: trialStatus, license, message: reason };
+}
+
+/** تصمیم دسترسی از روی trial ذخیره‌شده (مسیر محلی/پیش‌نمایش). */
+export function decideAccess(trial: TrialState, license: LicenseCheck | null, clock: Clock = systemClock): AccessDecision {
+  return decideAccessFromStatus(evaluateTrial(trial, clock), license, clock);
 }
 
 /** فایل مجوز: همان شیء LicenseState (JSON) */
@@ -221,17 +276,18 @@ export function parseLicenseFile(raw: string): { ok: true; license: LicenseState
       return { ok: false, error: 'فایل مجوز کامل نیست (فیلدهای لازم موجود نیست).' };
     }
   }
-  return {
-    ok: true,
-    license: {
-      licenseVersion: typeof record.licenseVersion === 'number' ? record.licenseVersion : LICENSE_VERSION,
-      licenseId: record.licenseId as string,
-      deviceId: record.deviceId as string,
-      customerName: record.customerName as string,
-      issuedAt: record.issuedAt as string,
-      expiresAt: record.expiresAt as string,
-      edition: typeof record.edition === 'string' ? record.edition : 'standard',
-      signature: record.signature as string,
-    },
+  const license: LicenseState = {
+    licenseVersion: typeof record.licenseVersion === 'number' ? record.licenseVersion : LICENSE_VERSION,
+    licenseId: record.licenseId as string,
+    deviceId: record.deviceId as string,
+    customerName: record.customerName as string,
+    issuedAt: record.issuedAt as string,
+    expiresAt: record.expiresAt as string,
+    edition: typeof record.edition === 'string' ? record.edition : 'standard',
+    signature: record.signature as string,
   };
+  if (!hasSafeLicenseFields(license) || LICENSE_SIGNATURE_FORBIDDEN.test(license.signature)) {
+    return { ok: false, error: 'فایل مجوز شامل نویسه‌های غیرمجاز (| یا newline) در فیلدهای خود است.' };
+  }
+  return { ok: true, license };
 }

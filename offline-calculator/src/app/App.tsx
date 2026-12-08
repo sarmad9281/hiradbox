@@ -1,10 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import type { DeviceIdentity } from './lib/device';
-import { nativeDeviceIdProvider, resolveDeviceIdentity, webDeviceIdProvider } from './lib/device';
 import { resolveNativeBridge } from './lib/native';
-import { decideAccess, touchTrial, type AccessDecision } from './lib/license';
-import { DEFAULT_SETTINGS, loadLocalState, loadSettings, saveLocalState, saveSettings } from './lib/storage';
-import type { LicenseState, LocalState, OfflineSettings } from './lib/types';
+import { createAccessSession, type AccessSnapshot } from './lib/session';
+import { DEFAULT_SETTINGS, loadSettings, saveSettings } from './lib/storage';
+import type { LicenseState, OfflineSettings } from './lib/types';
 import { CalculatorPage } from './pages/CalculatorPage';
 import { AdminPage } from './pages/AdminPage';
 import { LicensePage } from './pages/LicensePage';
@@ -12,114 +10,87 @@ import { formatNumber } from '../engine/jalali';
 
 type View = 'calculator' | 'admin' | 'license';
 
-/**
- * پیام فارسی هر دلیل رد مجوز (سند §۱۴.۳).
- * امضا در پوسته بومی و با Ed25519 بررسی می‌شود؛ در مرورگر هیچ مجوزی پذیرفته نمی‌شود.
- */
-const LICENSE_REASON_MESSAGES: Record<string, string> = {
-  'device-mismatch': 'این مجوز برای دستگاه دیگری صادر شده است.',
-  expired: 'این مجوز منقضی شده است.',
-  'not-yet-valid': 'تاریخ شروع این مجوز در آینده است؛ ساعت دستگاه را بررسی کنید.',
-  'bad-signature': 'امضای مجوز معتبر نیست (فایل دست‌کاری شده است).',
-  'invalid-license': 'ساختار فایل مجوز درست نیست.',
-  invalid: 'ساختار فایل مجوز درست نیست.',
-  valid: '',
-};
+/** چند وقت یک‌بار وضعیت trial/مجوز دوباره ارزیابی شود */
+const ACCESS_REFRESH_MS = 30_000;
 
 /**
  * ریشه برنامه آفلاین.
  *
  * - سه بخش: محاسبه‌گر، پنل مدیریت، وضعیت مجوز.
- * - قفل آفلاین: مجوز معتبر یا دوره آزمایشی؛ پس از پایان trial فقط صفحه
- *   فعال‌سازی باز است و تنظیمات پاک نمی‌شود.
+ * - قفل آفلاین: مجوز معتبر (بررسی‌شده در Rust) یا دوره آزمایشی بومی؛ پس از
+ *   پایان، فقط صفحه فعال‌سازی باز است و تنظیمات پاک نمی‌شود.
+ * - تا پایان بررسی هنگام راه‌اندازی فقط «در حال بررسی…» دیده می‌شود؛ نه
+ *   محاسبه‌گر و نه پنل.
  * - هیچ درخواست شبکه‌ای در هیچ مرحله‌ای انجام نمی‌شود.
  */
 export function App() {
   const [settings, setSettings] = useState<OfflineSettings>(() => loadSettings());
-  const [local, setLocal] = useState<LocalState>(() => {
-    const loaded = loadLocalState();
-    const touched = { ...loaded, trial: touchTrial(loaded.trial) };
-    saveLocalState(touched);
-    return touched;
-  });
   const [bridge] = useState(() => resolveNativeBridge());
-  const [device, setDevice] = useState<DeviceIdentity | null>(null);
-  const [licenseCheck, setLicenseCheck] = useState<AccessDecision['license']>(null);
+  const [state, setState] = useState<AccessSnapshot>(() => ({
+    phase: 'loading',
+    access: null,
+    device: null,
+    local: {
+      schemaVersion: 1,
+      installationId: '',
+      deviceId: null,
+      trial: { startedAt: new Date(0).toISOString(), lastSeenAt: new Date(0).toISOString(), expired: false },
+      license: null,
+      licenseVerifiedAt: null,
+    },
+    preview: !bridge.available,
+    trialSource: bridge.available ? 'native' : 'local',
+    error: null,
+  }));
   const [view, setView] = useState<View>('calculator');
 
-  /**
-   * در پوسته بومی، وضعیت trial از فایل داده برنامه (نه localStorage) خوانده
-   * می‌شود؛ بنابراین پاک‌کردن حافظه وب‌ویو دوره آزمایشی را از نو نمی‌کند.
-   */
-  useEffect(() => {
-    let alive = true;
-    void bridge.trialStatus().then((status) => {
-      if (!alive || !status) return;
-      if (status.state === 'expired' || status.state === 'clock-rollback') {
-        setLocal((prev) => {
-          if (prev.trial.expired) return prev;
-          const next = { ...prev, trial: { ...prev.trial, expired: true } };
-          saveLocalState(next);
-          return next;
-        });
-      }
-    });
-    return () => {
-      alive = false;
-    };
-  }, [bridge]);
-
-  // شناسه دستگاه یک بار و به‌صورت async محاسبه می‌شود
-  useEffect(() => {
-    let alive = true;
-    const provider = bridge.available ? nativeDeviceIdProvider(bridge) : webDeviceIdProvider;
-    void resolveDeviceIdentity(local, provider).then((identity) => {
-      if (alive) setDevice(identity);
-    });
-    return () => {
-      alive = false;
-    };
-    // فقط با installationId عوض می‌شود
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [local.installationId, bridge]);
-
-  const access: AccessDecision = useMemo(
-    () => decideAccess(local.trial, licenseCheck),
-    [local.trial, licenseCheck],
+  const session = useMemo(
+    () =>
+      createAccessSession({
+        bridge,
+        storage: window.localStorage,
+        refreshMs: ACCESS_REFRESH_MS,
+      }),
+    [bridge],
   );
+
+  useEffect(() => {
+    const unsubscribe = session.subscribe(setState);
+    void session.start().then(setState);
+    return () => {
+      unsubscribe();
+      session.dispose();
+    };
+  }, [session]);
+
+  /** بازبینی فوری هنگام برگشتن به برنامه (resume/focus) */
+  useEffect(() => {
+    const onFocus = () => {
+      void session.refresh().then(setState);
+    };
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onFocus);
+    return () => {
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onFocus);
+    };
+  }, [session]);
 
   useEffect(() => {
     document.title = settings.appTitle || 'محاسبه‌گر هیراد باکس';
   }, [settings.appTitle]);
 
   /**
-   * بررسی مجوز.
-   *
-   * منبع نهایی تصمیم: پوسته بومی (Rust). اگر Tauri در دسترس نباشد (پیش‌نمایش
-   * مرورگر)، امضا با WebCrypto بررسی نمی‌شود و مجوز «تأیید نشده» می‌ماند —
-   * این رفتار عمدی است تا در محیط بدون پوسته بومی هیچ مجوزی پذیرفته نشود.
+   * فعال‌سازی مجوز؛ بررسی امضا در پوسته بومی (Rust) انجام می‌شود.
+   * `activate` خطای فارسی یا null برمی‌گرداند.
    */
   const activate = useCallback(
     async (license: LicenseState): Promise<string | null> => {
-      if (!device) return 'شناسه دستگاه هنوز آماده نیست؛ چند لحظه بعد دوباره تلاش کنید.';
-
-      const check = await bridge.verifyLicense(license, device.deviceId).catch(() => ({
-        ok: false,
-        reason: 'invalid-license' as const,
-        expiresAt: null,
-        customerName: null,
-      }));
-      if (!check.ok) {
-        return LICENSE_REASON_MESSAGES[check.reason] ?? 'مجوز پذیرفته نشد.';
-      }
-
-      const nextLocal: LocalState = { ...local, license, licenseVerifiedAt: new Date().toISOString() };
-      saveLocalState(nextLocal);
-      setLocal(nextLocal);
-      setLicenseCheck({ ok: true, reason: 'valid', expiresAt: new Date(license.expiresAt), customerName: license.customerName });
-      return null;
+      const error = await session.activate(license);
+      setState(session.snapshot());
+      return error;
     },
-    [bridge, device, local],
+    [session],
   );
 
   const applySettings = useCallback((next: OfflineSettings) => {
@@ -130,18 +101,20 @@ export function App() {
     applySettings({ ...DEFAULT_SETTINGS, updatedAt: new Date().toISOString() });
   };
 
-  const locked = !access.canUseApp;
-  /** قفل: بدون توجه به انتخاب کاربر، تنها صفحه فعال‌سازی نمایش داده می‌شود */
-  const activeView: View = locked ? 'license' : view;
+  const loading = state.phase === 'loading';
+  const locked = !state.access || !state.access.canUseApp;
+  /** قفل یا بارگذاری: بدون توجه به انتخاب کاربر، تنها صفحه مناسب نمایش داده می‌شود */
+  const activeView: View = loading ? 'license' : locked ? 'license' : view;
   const lockedNote = locked
-    ? 'دوره آزمایشی به پایان رسیده است؛ برای تغییر تنظیمات ابتدا مجوز رسمی را فعال کنید.'
+    ? 'دسترسی به محاسبه و پنل مدیریت بسته است؛ برای ادامه مجوز رسمی را فعال کنید.'
     : undefined;
 
-  const statusLabel =
-    access.state === 'licensed'
+  const statusLabel = loading
+    ? 'در حال بررسی…'
+    : state.access?.state === 'licensed'
       ? 'مجوز فعال'
-      : access.state === 'trial'
-        ? `آزمایشی — ${formatNumber(Math.max(0, Math.floor(access.trial.remainingMs / 3_600_000)))} ساعت باقی‌مانده`
+      : state.access?.state === 'trial'
+        ? `آزمایشی — ${formatNumber(Math.max(0, Math.floor(state.access.trial.remainingMs / 3_600_000)))} ساعت باقی‌مانده`
         : 'دوره آزمایشی پایان یافته';
 
   return (
@@ -162,7 +135,7 @@ export function App() {
           <button
             type="button"
             aria-current={activeView === 'calculator' ? 'page' : undefined}
-            disabled={locked}
+            disabled={loading || locked}
             onClick={() => setView('calculator')}
           >
             محاسبه‌گر
@@ -170,28 +143,41 @@ export function App() {
           <button
             type="button"
             aria-current={activeView === 'admin' ? 'page' : undefined}
-            disabled={locked}
+            disabled={loading || locked}
             onClick={() => setView('admin')}
           >
             پنل مدیریت
           </button>
-          <button type="button" aria-current={activeView === 'license' ? 'page' : undefined} onClick={() => setView('license')}>
+          <button
+            type="button"
+            aria-current={activeView === 'license' ? 'page' : undefined}
+            onClick={() => setView('license')}
+          >
             مجوز
           </button>
-          <span className={`badge ${access.state === 'licensed' ? 'badge--on' : 'badge--off'}`}>{statusLabel}</span>
+          <span className={`badge ${state.access?.state === 'licensed' ? 'badge--on' : 'badge--off'}`}>{statusLabel}</span>
         </nav>
       </header>
 
       <main>
-        {activeView === 'calculator' ? (
+        {loading || !state.access ? (
+          <div className="layout layout--single">
+            <div className="card" role="status" aria-live="polite">
+              <p style={{ margin: 0 }}>در حال بررسی وضعیت دوره آزمایشی و مجوز…</p>
+              <p className="tiny muted" style={{ marginBottom: 0 }}>
+                بررسی امضا و وضعیت دوره آزمایشی روی همین دستگاه انجام می‌شود و به اینترنت نیازی ندارد.
+              </p>
+            </div>
+          </div>
+        ) : activeView === 'calculator' ? (
           <CalculatorPage key={settings.updatedAt} settings={settings} />
         ) : activeView === 'admin' ? (
           <AdminPage settings={settings} onChange={applySettings} onReset={resetSettings} lockedNote={lockedNote} />
         ) : (
           <LicensePage
-            access={access}
-            device={device}
-            currentLicense={local.license}
+            access={state.access}
+            device={state.device}
+            currentLicense={state.local.license}
             onActivate={activate}
             onBack={() => setView('calculator')}
             canGoBack={!locked}

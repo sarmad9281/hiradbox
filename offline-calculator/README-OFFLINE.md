@@ -19,7 +19,7 @@
 | --- | --- |
 | موتور محاسبه، چیدمان، پول دقیق | ✅ پیاده‌سازی و با تست پوشش داده شده |
 | رابط کاربری (محاسبه، پنل مدیریت، فعال‌سازی) | ✅ پیاده‌سازی و در مرورگر بررسی شده |
-| تست‌های TypeScript | ✅ ۸۰ تست در ۴ فایل، همه سبز |
+| تست‌های TypeScript | ✅ ۱۱۳ تست در ۵ فایل، همه سبز |
 | `typecheck` / `lint` / `build` فرانت‌اند | ✅ سبز |
 | پیکربندی Tauri 2 (ویندوز + اندروید) | ✅ با شمای رسمی Tauri 2 اعتبارسنجی شد |
 | سورس Rust و تست‌های Rust | ✅ نوشته شده — ⚠️ **اجرا نشده** (Rust در این محیط نیست) |
@@ -54,7 +54,7 @@
 cd offline-calculator
 npm ci                 # نصب دقیق بر اساس package-lock.json
 npm run dev            # اجرای رابط در مرورگر (برای توسعه UI)
-npm test               # ۸۰ تست TypeScript
+npm test               # ۱۱۳ تست TypeScript
 npm run typecheck      # بررسی نوع‌ها
 npm run lint           # بررسی آفلاین‌بودن، نبود API شبکه‌ای و آدرس بیرونی
 npm run build          # خروجی وب در dist/
@@ -228,12 +228,25 @@ src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-rele
 ### دوره آزمایشی
 
 - ۷۲ ساعت از اولین اجرا.
-- وضعیت در پوسته بومی در فایل داده برنامه نگه داشته می‌شود (نه فقط
-  `localStorage`)، پس پاک‌کردن حافظه وب‌ویو دوره را از نو نمی‌کند.
+- در نسخه بومی، **نتیجه `trial_status` از Rust مرجع قطعی است** و داده
+  `localStorage` فقط یک کپی هم‌گام (mirror) برای نمایش است. زمان شروع، آخرین
+  زمان دیده‌شده و ثانیه‌های باقی‌مانده از فایل داده برنامه می‌آیند؛ بنابراین
+  پاک‌شدن یا ساخته‌شدن دوباره `localStorage` دوره آزمایشی را از ۷۲ ساعت شروع
+  نمی‌کند.
 - آخرین زمان معتبر دیده‌شده ذخیره می‌شود؛ اگر ساعت دستگاه عقب برود، برنامه
   «ساعت دستگاه عقب برده شده» را تشخیص می‌دهد.
+- اگر فایل وضعیت trial وجود داشته باشد ولی **خراب/ناخوانا** باشد، برنامه
+  «fail closed» می‌کند: نه دوره جدید صادر می‌شود و نه قفل باز می‌شود؛ پیام
+  فارسی و مسیر فعال‌سازی با مجوز نشان داده می‌شود.
+- پایان trial یا انقضای مجوز **بدون نیاز به restart** تشخیص داده می‌شود: وضعیت
+  دسترسی هر ۳۰ ثانیه و همچنین هنگام برگشتن به برنامه (focus/resume) دوباره
+  بررسی می‌شود.
+- در پیش‌نمایش مرورگر (بدون پوسته Tauri) فقط trial محلی به‌عنوان fallback کار
+  می‌کند و امضا بررسی نمی‌شود؛ این مسیر **production نیست**.
 - پس از پایان: محاسبه‌گر و پنل مدیریت قفل می‌شوند، **تنظیمات پاک نمی‌شود**، صفحه
   فعال‌سازی باز می‌شود و شناسه دستگاه با یک کلیک کپی می‌شود.
+- هنگام راه‌اندازی، مجوز ذخیره‌شده خودکار در Rust دوباره بررسی می‌شود؛ تا پایان
+  این بررسی صفحه «در حال بررسی…» است و محاسبه‌گر نمایش داده نمی‌شود.
 
 ### شناسه دستگاه
 
@@ -242,8 +255,14 @@ src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-rele
   **installation UUID پایدار** به‌عنوان fallback استفاده می‌شود. این محدودیت
   صادقانه اینجا مستند است: اگر داده برنامه اندروید حذف شود، شناسه عوض می‌شود و
   به مجوز جدید نیاز است.
-- شناسه خام سخت‌افزاری هرگز نمایش داده نمی‌شود؛ فقط هش SHA-256 آن با namespace
-  `hiradbox-offline-v1` و در قالب `XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX`.
+- شناسه **دقیقاً یک بار** هش می‌شود (قرارداد نهایی):
+  - مسیر بومی: Rust شناسه خام را می‌خواند، با SHA-256 و namespace
+    `hiradbox-offline-v1` هش می‌کند و `final_device_id` را برمی‌گرداند.
+    JavaScript آن را **دوباره هش نمی‌کند** و همان مقدار را هم نمایش می‌دهد و هم
+    برای تطبیق مجوز به Rust می‌فرستد.
+  - مسیر fallback: installation UUID یک بار در TypeScript هش می‌شود.
+  - شناسه خام سخت‌افزاری هرگز به JavaScript نمی‌رسد.
+  - قالب نمایش: `XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX` (۳۲ نویسه hex).
 
 ### صدور مجوز
 
@@ -255,16 +274,39 @@ npm run license:keygen
 
 - کلید خصوصی در `offline-calculator/.license-keys/private-key.pem` ذخیره می‌شود
   و **gitignored** است. هرگز آن را commit، ایمیل یا در چت نفرستید.
-- کلید عمومی چاپ می‌شود؛ آن را در build قرار دهید:
+- کلید عمومی چاپ می‌شود. آن را قبل از build تنظیم کنید — **بدون آن، build
+  release متوقف می‌شود** (کنترل در `src-tauri/build.rs`):
 
-```bash
-# ویندوز (PowerShell)
+```powershell
+# Windows PowerShell
 $env:HIRADBOX_LICENSE_PUBLIC_KEY = "<کلید عمومی base64>"
 npm run build:windows
 ```
 
-اگر این متغیر تنظیم نشود، بیلد با کلید تست ساخته می‌شود و در `cargo check`
-هشدار می‌گیرید. **بیلد نهایی باید با کلید عمومی واقعی ساخته شود.**
+```bat
+:: Windows CMD
+set HIRADBOX_LICENSE_PUBLIC_KEY=<کلید عمومی base64>
+npm run build:windows
+```
+
+```bash
+# bash / zsh
+export HIRADBOX_LICENSE_PUBLIC_KEY="<کلید عمومی base64>"
+npm run build:windows
+```
+
+قاعده‌های کلید (هم در `build.rs` و هم در ابزار):
+
+- base64 استاندارد و **دقیقاً ۳۲ بایت** باشد؛
+- رشته خالی، placeholder تست و طول نادرست رد می‌شوند؛
+- در profile `release` نبود/نامعتبر بودن کلید ساخت را با پیام فارسی متوقف
+  می‌کند؛ در dev/test فقط هشدار می‌دهد و build برای توسعه کار می‌کند؛
+- بررسی کلید از بیرون:
+
+```bash
+npm run license:keygen                      # ساخت جفت‌کلید (یک‌بار)
+node scripts/license-tool.mjs checkkey "<کلید عمومی base64>"
+```
 
 صدور مجوز برای مشتری:
 
@@ -322,6 +364,15 @@ npm run license:issue -- --device <شناسه-دستگاه> --customer "نام �
 نمونه پذیرش `W=200, L=300, Hbase=50, Hlid=30`:
 `315×415`، `280×380`، `331×431`، `296×396` میلی‌متر.
 
+- **حساب روکش نمونه روی شیت ۵۰۰×۷۰۰** (عدد‌های درست):
+
+```text
+عرض ترکیبی  = ۳۳۱ + ۲۹۶ = ۶۲۷   ≤ ۷۰۰   ✔
+ارتفاع لازم = max(۴۳۱، ۳۹۶) = ۴۳۱  ≤ ۵۰۰  ✔
+(مجموع طول‌ها = ۴۳۱ + ۳۹۶ = ۸۲۷ که در یک ستون ۷۰۰ جا نمی‌شود)
+نتیجه: یک دست کامل روی یک شیت، بدون overflow
+```
+
 - **چیدمان مقوا:** برای هر ورق الگوی ردیفی با چرخش ۹۰ درجه محاسبه می‌شود؛
   چیدمان ترکیبی (کفی + درب روی یک ورق) با چیدمان دو ورق جدا مقایسه و
   کم‌مصرف‌ترین گزینه انتخاب می‌شود. مبنای محاسبه «دست کامل» است و هیچ placement
@@ -375,7 +426,7 @@ offline-calculator/
 ├─ src/
 │  ├─ engine/                 money، geometry، layout، pricing، quote-engine
 │  ├─ app/
-│  │  ├─ lib/                 types، storage، license، device، native،
+│  │  ├─ lib/                 types، storage، license، session، device، native،
 │  │  │                       calculate، documents، document-types، labels، numbers
 │  │  ├─ components/          fields، SheetMap، Documents
 │  │  ├─ pages/               CalculatorPage، AdminPage، LicensePage
@@ -388,11 +439,12 @@ offline-calculator/
 │  ├─ capabilities/default.json
 │  ├─ icons/
 │  └─ src/
-│     ├─ lib.rs               ثبت چهار فرمان بومی
+│     ├─ build.rs             کنترل کلید عمومی در release (fail build)
+│     ├─ lib.rs               ثبت پنج فرمان بومی
 │     ├─ license.rs           Ed25519 + payload متعارف + تست‌ها
 │     ├─ device_id.rs         شناسه ویندوز/اندروید + هش
 │     └─ trial.rs             منطق ۷۲ ساعت + تشخیص عقب‌بردن ساعت
-├─ tests/                     engine، offline، license، offline-guard
+├─ tests/                     engine، offline، license، session، offline-guard
 └─ DEFAULTS.md
 ```
 
@@ -410,3 +462,7 @@ offline-calculator/
    اشتراک‌گذاری فایل سند با اپ‌های دیگر (در نسخه بعدی).
 4. **شناسه پایدار اندروید:** بدون permission حساس در دسترس نیست؛ از
    installation UUID استفاده می‌شود (بخش ۸).
+5. **کلید عمومی در sandbox:** ساخت release بدون `HIRADBOX_LICENSE_PUBLIC_KEY`
+   عمداً متوقف می‌شود؛ پس تا کلید واقعی تنظیم نشود، بسته release ساخته نمی‌شود.
+   در این محفظه فقط اعتبارسنجی کلید (پورت منطق `build.rs` به Node برای آزمون
+   رفتار) اجرا شده و خودِ `cargo build` اجرا نشده است.
