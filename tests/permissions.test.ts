@@ -945,7 +945,7 @@ describe('۲۳ — مجوزهای پیش‌فرض مدیر تازه‌ساخته
     expect(promoted.data.data.permissions).toEqual(DEFAULT_ADMIN_PERMISSIONS);
   });
 
-  it('حساب اصلیِ جابه‌جاشده به فهرست پیش‌فرض برمی‌گردد و مجوزهای حساس را از دست می‌دهد', async () => {
+  it('انتقال حساب اصلی، مجوزهای ذخیره‌شده هیچ‌کدام از دو حساب را تغییر نمی‌دهد', async () => {
     const { primary } = await seedQuote();
     const created = await client.request('/api/users', {
       method: 'POST',
@@ -953,19 +953,91 @@ describe('۲۳ — مجوزهای پیش‌فرض مدیر تازه‌ساخته
       csrf: primary.csrfToken,
       body: { fullName: 'مدیر دوم', username: 'defadmin4', password: 'Default1234', role: 'admin' },
     });
+    const targetId = created.data.data.id as string;
+    // برای دیدن تفاوت، مجوزهای هدف را دستی محدود می‌کنیم
+    await client.request(`/api/access/managers/${targetId}/permissions`, {
+      method: 'PUT',
+      cookie: primary.cookie,
+      csrf: primary.csrfToken,
+      body: { permissions: ['view_customers', 'view_quotes'] },
+    });
+    const stored = async (id: string) =>
+      (
+        await client.db
+          .prepare('SELECT permissions, is_primary FROM users WHERE id = ?')
+          .bind(id)
+          .first<{ permissions: string; is_primary: number }>()
+      )!;
+    const beforeOld = (await stored(primary.userId)).permissions;
+    const beforeTarget = (await stored(targetId)).permissions;
+
     // تأیید با رمز خودِ حساب اصلی جاری انجام می‌شود (رمز seed: Admin1234)
     const transfer = await client.request('/api/access/primary', {
       method: 'POST',
       cookie: primary.cookie,
       csrf: primary.csrfToken,
-      body: { userId: created.data.data.id, password: 'Admin1234', acknowledged: true },
+      body: { userId: targetId, password: 'Admin1234', acknowledged: true },
     });
     expect(transfer.status).toBe(200);
 
-    const oldAccount = await client.request('/api/auth/me', { cookie: primary.cookie });
-    expect(oldAccount.data.data.user.isPrimary).toBe(false);
-    expect(oldAccount.data.data.user.permissions).toEqual(DEFAULT_ADMIN_PERMISSIONS);
-    expect(oldAccount.data.data.user.permissions).not.toContain('manage_users');
+    // ستون permissions هر دو حساب بیت‌به‌بیت همان قبلی است
+    const afterOld = await stored(primary.userId);
+    const afterTarget = await stored(targetId);
+    expect(afterOld.permissions).toBe(beforeOld);
+    expect(afterTarget.permissions).toBe(beforeTarget);
+    expect(afterOld.is_primary).toBe(0);
+    expect(afterTarget.is_primary).toBe(1);
+
+    // حساب قبلی همان مجوزهای قبلی خودش را دارد
+    const oldMe = await client.request('/api/auth/me', { cookie: primary.cookie });
+    expect(oldMe.data.data.user.isPrimary).toBe(false);
+    expect(oldMe.data.data.user.permissions).toEqual(JSON.parse(beforeOld));
+
+    // حساب اصلی جدید با وجود ستون محدود، همه مجوزها را دارد (مجوزها از is_primary می‌آید)
+    const newMe = await client.login('defadmin4', 'Default1234');
+    expect(newMe.data.data.user.isPrimary).toBe(true);
+    expect(newMe.data.data.user.permissions).toEqual(ALL_PERMISSIONS);
+  });
+
+  it('Claim حساب اصلی هم ستون permissions را تغییر نمی‌دهد', async () => {
+    const { primary } = await seedQuote();
+    const created = await client.request('/api/users', {
+      method: 'POST',
+      cookie: primary.cookie,
+      csrf: primary.csrfToken,
+      body: { fullName: 'مدیر قدیمی', username: 'claimkeep', password: 'Default1234', role: 'admin' },
+    });
+    const claimerId = created.data.data.id as string;
+    // وضعیت «دیتابیس بدون حساب اصلی» شبیه‌سازی می‌شود
+    await client.db.prepare('UPDATE users SET is_primary = 0').run();
+
+    const readRow = async (id: string) =>
+      (await client.db
+        .prepare('SELECT permissions, is_primary FROM users WHERE id = ?')
+        .bind(id)
+        .first<{ permissions: string; is_primary: number }>())!;
+    const before = await readRow(primary.userId);
+    expect(before.is_primary).toBe(0);
+    expect(await readRow(claimerId)).toBeTruthy();
+
+    // قدیمی‌ترین مدیر (seed) مجاز به claim است
+    const claim = await client.request('/api/access/claim', {
+      method: 'POST',
+      cookie: primary.cookie,
+      csrf: primary.csrfToken,
+      body: { password: 'Admin1234' },
+    });
+    expect(claim.status).toBe(200);
+
+    const after = await readRow(primary.userId);
+    expect(after.is_primary).toBe(1);
+    // ستون permissions بیت‌به‌بیت همان مقدار قبلی است (claim آن را بازنویسی نمی‌کند)
+    expect(after.permissions).toBe(before.permissions);
+
+    // مجوزهای مؤثر هم همان همه مجوزهاست، چون حساب اصلی است
+    const me = await client.request('/api/auth/me', { cookie: primary.cookie });
+    expect(me.data.data.user.isPrimary).toBe(true);
+    expect(me.data.data.user.permissions).toEqual(ALL_PERMISSIONS);
   });
 });
 

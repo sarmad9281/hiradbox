@@ -13,7 +13,6 @@ import {
 } from '../lib/access';
 import {
   ALL_PERMISSIONS,
-  DEFAULT_ADMIN_PERMISSIONS,
   isPermissionKey,
   normalizePermissions,
   type PermissionKey,
@@ -146,16 +145,17 @@ access.post('/primary', async (c) => {
     throw conflict('حساب اصلی باید نقش مدیر داشته باشد. ابتدا نقش کاربر را به مدیر تغییر دهید.');
   }
   const timestamp = nowIso();
-  // جابه‌جایی اتمی: اول حساب فعلی برداشته می‌شود، سپس حساب جدید نشانه‌گذاری می‌شود
+  // جابه‌جایی اتمی: اول حساب فعلی برداشته می‌شود، سپس حساب جدید نشانه‌گذاری می‌شود.
+  // ستون permissions هیچ‌کدام از دو حساب تغییر نمی‌کند؛ مجوزهای ذخیره‌شده دست‌نخورده می‌مانند.
+  // (حساب اصلی همیشه همه مجوزها را از روی is_primary می‌گیرد، مستقل از محتوای این ستون.)
   await c.env.DB.batch([
-    // حساب قبلی به مجوزهای معمول مدیر برمی‌گردد تا کنترل دسترسی همراهش جابه‌جا شود
     c.env.DB.prepare(
-      `UPDATE users SET is_primary = 0, primary_set_at = NULL, permissions = ?, updated_at = ?
+      `UPDATE users SET is_primary = 0, primary_set_at = NULL, updated_at = ?
         WHERE id = ? AND is_primary = 1`,
-    ).bind(serializePermissions(DEFAULT_ADMIN_PERMISSIONS), timestamp, current.id),
+    ).bind(timestamp, current.id),
     c.env.DB.prepare(
-      `UPDATE users SET is_primary = 1, permissions = ?, primary_set_at = ?, updated_at = ? WHERE id = ?`,
-    ).bind(serializePermissions(ALL_PERMISSIONS), timestamp, timestamp, target.id),
+      `UPDATE users SET is_primary = 1, primary_set_at = ?, updated_at = ? WHERE id = ?`,
+    ).bind(timestamp, timestamp, target.id),
   ]);
 
   await writeAudit(c.env.DB, {
@@ -261,13 +261,14 @@ access.post('/claim', async (c) => {
   }
 
   const timestamp = nowIso();
-  // شرط is_primary = 0 از تعیین دو حساب اصلی هم‌زمان جلوگیری می‌کند
+  // شرط is_primary = 0 از تعیین دو حساب اصلی هم‌زمان جلوگیری می‌کند.
+  // ستون permissions دست‌نخورده می‌ماند؛ مجوزهای ذخیره‌شده این حساب حفظ می‌شوند.
   const result = await c.env.DB.prepare(
-    `UPDATE users SET is_primary = 1, permissions = ?, primary_set_at = ?, updated_at = ?
+    `UPDATE users SET is_primary = 1, primary_set_at = ?, updated_at = ?
       WHERE id = ? AND is_primary = 0
         AND NOT EXISTS (SELECT 1 FROM users WHERE is_primary = 1)`,
   )
-    .bind(serializePermissions(ALL_PERMISSIONS), timestamp, timestamp, auth.user.id)
+    .bind(timestamp, timestamp, auth.user.id)
     .run();
   if ((result.meta.changes ?? 0) !== 1) {
     throw conflict('حساب اصلی از قبل تعیین شده است.');
