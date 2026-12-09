@@ -4,6 +4,7 @@
 
 - فرانت‌اند: React + Vite + TypeScript (فارسی، RTL، واکنش‌گرا، PWA قابل نصب)
 - بک‌اند: Cloudflare Worker (Hono) + D1 (`hiradboxsarmad-db`)
+- Worker تولید: `hiradboxsarmad` (انتشار خودکار از شاخه فعال Cloudflare Builds)
 - یک دامنه واحد: SPA از `ASSETS` و API روی `/api/*`؛ فرانت‌اند همیشه از مسیر نسبی `/api` استفاده می‌کند.
 
 > فقط مدل «جعبه دوتکه معمولی» پشتیبانی می‌شود. هیچ مدل دیگری در رابط کاربری وجود ندارد و عمداً پیاده نشده است.
