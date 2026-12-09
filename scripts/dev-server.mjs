@@ -36,7 +36,7 @@ function run(cmd, args, opts = {}) {
 
 console.info('[dev] applying local D1 migrations…');
 try {
-  await run('npx', ['wrangler', 'd1', 'migrations', 'apply', 'hiradboxsarmad-db', '--local']);
+  await run('npx', ['wrangler', 'd1', 'migrations', 'apply', 'DB', '--local']);
 } catch (error) {
   console.error('[dev] failed to apply migrations:', error instanceof Error ? error.message : error);
 }
