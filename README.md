@@ -47,7 +47,7 @@ src/
     components/        Layout, ui, SheetMap, QuoteSummaryPanel, ErrorBoundary
     lib/               api, useApi, auth-*, toast-*, format, quote-defaults, useOnline
 migrations/          مهاجرت‌های شماره‌دار D1
-public/              manifest.webmanifest، sw.js، آیکون‌ها، robots.txt
+public/              manifest.webmanifest، sw.js، _headers، فونت‌ها، آیکون‌ها، robots.txt
 scripts/             dev-server.mjs (پروکسی توسعه)، generate-icons.mjs
 tests/               Vitest: فرمول، شیت‌بندی، قیمت‌گذاری، قالب‌بندی، API
 ```
@@ -357,7 +357,7 @@ npm run db:export:remote    # فایل SQL کامل
 
 ## ۱۳) PWA
 
-`public/manifest.webmanifest` + `public/sw.js` (پیش‌کش پوسته اپ و کش assets، استراتژی network-first برای `/api`). آیکون‌ها با `node scripts/generate-icons.mjs` ساخته می‌شوند. اپ روی موبایل قابل نصب است و نبود شبکه با نشانگر «آفلاین» نمایش داده می‌شود؛ **ساخت استعلام در حالت آفلاین ممکن نیست** (خارج از دامنه).
+`public/manifest.webmanifest` اپ را برای نصب روی موبایل معرفی می‌کند. Service Worker فعلی فقط نسخه‌های قدیمی پوسته را از کش پاک می‌کند تا پاسخ خطا یا نسخه کهنه جای صفحه اصلی ننشیند؛ خود برنامه برای ورود، نمایش و ثبت اطلاعات به اینترنت نیاز دارد و قابلیت آفلاین ندارد. فایل `public/_headers` صفحه ورودی و Service Worker را تازه نگه می‌دارد و فایل‌های hash‌شده‌ی build را با cache طولانی ارائه می‌کند. آیکون‌ها با `node scripts/generate-icons.mjs` ساخته می‌شوند.
 
 ---
 
@@ -365,7 +365,7 @@ npm run db:export:remote    # فایل SQL کامل
 
 - **یک اپ Hono روی یک دامنه** به‌جای دو سرویس جدا → بدون CORS، بدون تنظیم دوگانه، ساده‌تر برای استقرار.
 - **Tailwind/کتابخانه UI استفاده نشد**؛ CSS دست‌نویس با توکن‌های متغیر در `styles.css` → بدون build اضافه، کنترل کامل RTL و چاپ.
-- **فونت Vazirmatn از CDN**؛ اگر CDN در دسترس نباشد فونت سیستمی جایگزین می‌شود (سامانه کار می‌کند، فقط ظاهر تغییر می‌کند).
+- **فونت Vazirmatn همراه خود برنامه ارائه می‌شود**؛ برای نمایش صفحه به CDN جداگانه وابسته نیست و با `font-display: swap` تا بارگذاری فونت، فونت جایگزین مرورگر نمایش داده می‌شود.
 - **تاریخ شمسی با `jalaali-js`** و آفست ثابت +03:30 برای نمایش (ایران از ۱۴۰۱ ساعت تابستانی ندارد، بنابراین آفست ثابت درست است).
 - **دیتابیس UTC، نمایش شمسی** → مرتب‌سازی و مقایسه تاریخ‌ها بدون ابهام.
 - **تست‌ها با `node:sqlite`** به‌جای `@cloudflare/vitest-pool-workers` (ناسازگار با نسخه فعلی Vitest) → تست سریع و بدون شبیه‌ساز، با مهاجرت‌های واقعی.

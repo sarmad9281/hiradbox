@@ -16,6 +16,7 @@ describe('سلامت و راه‌اندازی اولیه', () => {
     const response = await client.request('/api/health');
     expect(response.status).toBe(200);
     expect(response.data.data.database).toBe('ok');
+    expect(response.raw.headers.get('cache-control')).toContain('no-store');
   });
 
   it('در ابتدا راه‌اندازی لازم است', async () => {

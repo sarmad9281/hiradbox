@@ -59,6 +59,12 @@ app.use('*', async (c, next) => {
   for (const [key, value] of Object.entries(SECURITY_HEADERS)) {
     c.header(key, value);
   }
+  if (requestUrl.pathname === '/api' || requestUrl.pathname.startsWith('/api/')) {
+    // Session-bound business data must never be stored by a browser or intermediary cache.
+    c.header('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    c.header('Pragma', 'no-cache');
+    c.header('Expires', '0');
+  }
 });
 
 /** پاک‌سازی هدرهای حساس از لاگ‌های خطا */
