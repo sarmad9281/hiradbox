@@ -176,7 +176,8 @@ describe('احراز هویت و دسترسی', () => {
     expect(row!.password_hash).not.toContain('Admin1234');
     expect(row!.password_hash.length).toBe(64);
     expect(row!.password_salt.length).toBe(32);
-    expect(row!.password_iterations).toBeGreaterThanOrEqual(100_000);
+    // Production Workers reject PBKDF2 above 100,000 iterations.
+    expect(row!.password_iterations).toBe(100_000);
   });
 });
 
