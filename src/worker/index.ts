@@ -13,6 +13,7 @@ import quoteRoutes from './routes/quotes';
 import dashboardRoutes from './routes/dashboard';
 import auditRoutes from './routes/audit';
 import accessRoutes from './routes/access';
+import projectProgressRoutes from './routes/project-progress';
 import healthRoutes from './routes/health';
 
 type AppEnv = { Bindings: Env; Variables: { auth: AuthContext } };
@@ -95,6 +96,7 @@ const PROTECTED_PREFIXES = [
   '/api/settings',
   '/api/quotes',
   '/api/dashboard',
+  '/api/project-progress',
   '/api/audit',
   '/api/auth/me',
   '/api/auth/logout',
@@ -141,6 +143,7 @@ api.route('/rates', rateRoutes);
 api.route('/settings', settingsRoutes);
 api.route('/quotes', quoteRoutes);
 api.route('/dashboard', dashboardRoutes);
+api.route('/project-progress', projectProgressRoutes);
 api.route('/audit', auditRoutes);
 api.route('/access', accessRoutes);
 

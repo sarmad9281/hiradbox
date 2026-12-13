@@ -21,6 +21,7 @@ const SettingsPage = lazy(() => import('./pages/SettingsPage'));
 const UsersPage = lazy(() => import('./pages/UsersPage'));
 const AuditPage = lazy(() => import('./pages/AuditPage'));
 const AccessPage = lazy(() => import('./pages/AccessPage'));
+const ProjectProgressPage = lazy(() => import('./pages/ProjectProgressPage'));
 const PrintQuotePage = lazy(() => import('./pages/PrintQuotePage'));
 const PrintAnalysisPage = lazy(() => import('./pages/PrintAnalysisPage'));
 
@@ -72,6 +73,18 @@ function AppRoutes() {
         element={
           <RequireAuth>
             <DashboardPage />
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/project-progress"
+        element={
+          <RequireAuth>
+            <RequirePrimary>
+              <Suspense fallback={<Loading />}>
+                <ProjectProgressPage />
+              </Suspense>
+            </RequirePrimary>
           </RequireAuth>
         }
       />

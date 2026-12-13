@@ -91,7 +91,7 @@ export default function DashboardPage() {
       ) : null}
 
       {/* میان‌برهای سریع فقط برای کارهایی که کاربر مجوزشان را دارد */}
-      {canCreateQuotes || canViewRates ? (
+      {canCreateQuotes || canViewRates || user?.isPrimary ? (
         <div className="grid grid--2" style={{ marginBottom: '1rem' }}>
           {canCreateQuotes ? (
             <Link to="/quotes/new" className="card" style={{ textDecoration: 'none', color: 'inherit' }}>
@@ -103,6 +103,15 @@ export default function DashboardPage() {
             <Link to="/rates" className="card" style={{ textDecoration: 'none', color: 'inherit' }}>
               <strong>نرخ‌ها</strong>
               <p className="tiny muted mb-0">ثبت و به‌روزرسانی نرخ مقوا و روکش</p>
+            </Link>
+          ) : null}
+          {user?.isPrimary ? (
+            <Link to="/project-progress" className="card project-progress__dashboard-link">
+              <div className="project-progress__dashboard-link-title">
+                <strong>پیشرفت پروژه · موقت</strong>
+                <span className="badge badge--primary">حساب اصلی</span>
+              </div>
+              <p className="tiny muted mb-0">درصد مستقل فازها و مدل‌ها، کارهای باز و تاریخچهٔ تغییرات</p>
             </Link>
           ) : null}
         </div>
