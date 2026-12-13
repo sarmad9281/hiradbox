@@ -12,6 +12,11 @@ export interface QuoteFormState {
   coverRateId: string;
   wastePercent: number | '';
   extraCoverSheets: number | '';
+  fourColorPrintEnabled: boolean;
+  uvEnabled: boolean;
+  uvAreaWidthCm: number | '';
+  uvAreaHeightCm: number | '';
+  uvFilmCostToman: number | '';
   servicesCostToman: number | '';
   printCostToman: number | '';
   accessoriesCostToman: number | '';
@@ -37,6 +42,11 @@ export function emptyQuoteForm(settings: AppSettings | null): QuoteFormState {
     coverRateId: '',
     wastePercent: 0,
     extraCoverSheets: 0,
+    fourColorPrintEnabled: false,
+    uvEnabled: false,
+    uvAreaWidthCm: 0,
+    uvAreaHeightCm: 0,
+    uvFilmCostToman: 0,
     servicesCostToman: 0,
     printCostToman: 0,
     accessoriesCostToman: 0,
@@ -63,6 +73,11 @@ export function formFromQuoteInput(input: QuoteInput): QuoteFormState {
     coverRateId: input.coverRateId,
     wastePercent: input.wastePercent,
     extraCoverSheets: input.extraCoverSheets,
+    fourColorPrintEnabled: input.fourColorPrintEnabled,
+    uvEnabled: input.uvEnabled,
+    uvAreaWidthCm: input.uvAreaWidthCm,
+    uvAreaHeightCm: input.uvAreaHeightCm,
+    uvFilmCostToman: input.uvFilmCostToman,
     servicesCostToman: input.servicesCostToman,
     printCostToman: input.printCostToman,
     accessoriesCostToman: input.accessoriesCostToman,
@@ -91,8 +106,13 @@ export function toApiQuoteInput(form: QuoteFormState): QuoteInput {
     quantity: num(form.quantity),
     boardRateId: form.boardRateId,
     coverRateId: form.coverRateId,
-    wastePercent: num(form.wastePercent),
+    wastePercent: 0, // مقدار نهایی را Worker از پلکان تنظیمات و تیراژ تعیین می‌کند.
     extraCoverSheets: num(form.extraCoverSheets),
+    fourColorPrintEnabled: form.fourColorPrintEnabled,
+    uvEnabled: form.uvEnabled,
+    uvAreaWidthCm: num(form.uvAreaWidthCm),
+    uvAreaHeightCm: num(form.uvAreaHeightCm),
+    uvFilmCostToman: num(form.uvFilmCostToman),
     servicesCostToman: num(form.servicesCostToman),
     printCostToman: num(form.printCostToman),
     accessoriesCostToman: num(form.accessoriesCostToman),

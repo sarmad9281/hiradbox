@@ -118,7 +118,7 @@ export const PERMISSIONS: PermissionDefinition[] = [
     key: 'manage_settings',
     label: 'مدیریت تنظیمات',
     group: 'تنظیمات',
-    description: 'تغییر ثابت‌های فرمول، سود/مالیات پیش‌فرض و سربرگ شرکت.',
+    description: 'تغییر نرخ کاغذ و سلفون، پلکان خرابی و چاپ، UV، ثابت‌های فرمول و سربرگ شرکت.',
   },
 ];
 

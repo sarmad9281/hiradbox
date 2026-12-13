@@ -5,6 +5,7 @@ import { useApi } from '../lib/useApi';
 import { useToast } from '../lib/toast-hooks';
 import { useAuth } from '../lib/auth-hooks';
 import { hasPermission } from '../../shared/permissions';
+import { tierForQuantity } from '../../shared/pricing';
 import type { AppSettings, BoardRate, CoverRate, Customer, Paginated } from '../../shared/types';
 import type {
   QuoteMutationResponse,
@@ -55,6 +56,11 @@ export default function QuoteFormPage() {
   const boardApi = useApi<BoardRate[]>('/rates/board');
   const coverApi = useApi<CoverRate[]>('/rates/cover');
   const settingsApi = useApi<AppSettings>('/settings');
+  const selectedWasteTier = tierForQuantity(
+    form.quantity === '' ? 1 : form.quantity,
+    settingsApi.data?.coverWasteTiers ?? [],
+  );
+  const selectedWastePercent = selectedWasteTier?.percent ?? 0;
   // ویرایش پیش‌نویس به ورودی کامل نیاز دارد، پس از مسیر محافظت‌شده تحلیل کارگاه می‌خوانیم
   const canAnalyze = user ? hasPermission(user, 'view_workshop_analysis') : false;
   const quoteApi = useApi<QuoteWorkshopResponse>(
@@ -137,7 +143,9 @@ export default function QuoteFormPage() {
         value: rate.id,
         label: `${rate.title} (${COVER_KIND_LABELS[rate.kind] ?? rate.kind}) — ${formatNumber(
           rate.sheetWidthMm,
-        )}×${formatNumber(rate.sheetLengthMm)} mm — ${formatToman(rate.pricePerSheetToman)}/شیت`,
+        )}×${formatNumber(rate.sheetLengthMm)} mm — ${
+          rate.kind === 'glossy' ? 'نرخ کاغذ و سلفون از تنظیمات' : `نرخ ${formatToman(rate.pricePerSheetToman)}/شیت`
+        }`,
       })),
     [coverRates],
   );
@@ -199,7 +207,16 @@ export default function QuoteFormPage() {
     if (form.lengthMm === '' || form.lengthMm <= 0) errors.lengthMm = 'طول داخلی باید مثبت باشد.';
     if (form.baseHeightMm === '' || form.baseHeightMm <= 0) errors.baseHeightMm = 'ارتفاع کفی باید مثبت باشد.';
     if (form.lidHeightMm === '' || form.lidHeightMm <= 0) errors.lidHeightMm = 'ارتفاع درب باید مثبت باشد.';
-    if (form.quantity === '' || form.quantity <= 0) errors.quantity = 'تیراژ باید عدد صحیح مثبت باشد.';
+    if (form.quantity === '' || !Number.isInteger(form.quantity) || form.quantity <= 0) {
+      errors.quantity = 'تیراژ باید عدد صحیح مثبت باشد.';
+    }
+    if (form.uvEnabled) {
+      if (form.uvAreaWidthCm === '' || form.uvAreaWidthCm <= 0) errors.uvAreaWidthCm = 'عرض سطح UV باید مثبت باشد.';
+      if (form.uvAreaHeightCm === '' || form.uvAreaHeightCm <= 0) errors.uvAreaHeightCm = 'طول سطح UV باید مثبت باشد.';
+      if (form.uvFilmCostToman === '' || form.uvFilmCostToman <= 0) {
+        errors.uvFilmCostToman = 'مبلغ واقعی فیلم UV را وارد کنید.';
+      }
+    }
     setFieldErrors(errors);
     if (Object.keys(errors).length > 0) {
       setFormError('موارد مشخص‌شده را اصلاح کنید.');
@@ -239,7 +256,7 @@ export default function QuoteFormPage() {
   const saveAndFinalize = async () => {
     if (!validateBeforeSave()) return;
     if (!form.manualCostsConfirmed) {
-      setFormError('برای نهایی‌سازی باید تأیید کنید که هزینه‌های دستی و خدمات بررسی شده است.');
+      setFormError('برای نهایی‌سازی باید تأیید کنید که هزینه‌های دستی، خدمات و مبلغ فیلم UV بررسی شده است.');
       return;
     }
     if (preview && (!preview.totals.ok || preview.totals.errors.length > 0)) {
@@ -393,14 +410,11 @@ export default function QuoteFormPage() {
                 required
                 error={fieldErrors.quantity}
               />
-              <NumberField
-                label="درصد ضایعات مقوا"
-                value={form.wastePercent}
-                onChange={(value) => update('wastePercent', value)}
-                suffix="٪"
-                hint="پیش‌فرض صفر"
-                error={fieldErrors.wastePercent}
-              />
+              <div className="field">
+                <span className="field__label">درصد خرابی/پرت سفارش</span>
+                <strong className="mono">{formatNumber(selectedWastePercent)}٪</strong>
+                <span className="field__hint">بر اساس تیراژ و پلکان قابل‌تنظیم مدیر</span>
+              </div>
             </div>
           </div>
 
@@ -433,6 +447,64 @@ export default function QuoteFormPage() {
               hint="برای دورریز/آزمون؛ پیش‌فرض صفر"
               error={fieldErrors.extraCoverSheets}
             />
+            <Alert kind="info">
+              برای روکش گلاسه، کاغذ و سلفون از ابعاد شیت و نرخ‌های بخش تنظیمات محاسبه می‌شوند؛ برای نوع‌های دیگر قیمت شیت نرخ انتخابی
+              استفاده می‌شود.
+            </Alert>
+          </div>
+
+          <div className="card">
+            <h2 className="card__title">چاپ چهاررنگ و UV</h2>
+            <CheckboxField
+              label="چاپ چهاررنگ انجام شود"
+              checked={form.fourColorPrintEnabled}
+              onChange={(checked) => update('fourColorPrintEnabled', checked)}
+              hint="هزینه چاپ براساس پلکان تیراژ به‌علاوه چهار زینک از تنظیمات مدیر محاسبه می‌شود."
+            />
+            <CheckboxField
+              label="UV موضعی انجام شود"
+              checked={form.uvEnabled}
+              onChange={(checked) => update('uvEnabled', checked)}
+              hint={`نرخ هر جعبه و حداقل تیراژ از تنظیمات مدیر می‌آید؛ حداقل فعلی ${formatNumber(
+                settingsApi.data?.uvMinimumQuantity ?? 1000,
+              )} عدد است.`}
+            />
+            {form.uvEnabled ? (
+              <>
+                <div className="grid grid--3">
+                  <NumberField
+                    label="عرض سطح UV"
+                    value={form.uvAreaWidthCm}
+                    onChange={(value) => update('uvAreaWidthCm', value)}
+                    suffix="cm"
+                    required
+                    error={fieldErrors.uvAreaWidthCm}
+                  />
+                  <NumberField
+                    label="طول سطح UV"
+                    value={form.uvAreaHeightCm}
+                    onChange={(value) => update('uvAreaHeightCm', value)}
+                    suffix="cm"
+                    required
+                    error={fieldErrors.uvAreaHeightCm}
+                  />
+                  <NumberField
+                    label="مبلغ واقعی فیلم UV"
+                    value={form.uvFilmCostToman}
+                    onChange={(value) => update('uvFilmCostToman', value)}
+                    suffix="تومان"
+                    integer
+                    required
+                    error={fieldErrors.uvFilmCostToman}
+                    hint="برای هر سفارش جداگانه وارد شود."
+                  />
+                </div>
+                <Alert kind="info">
+                  هزینه شابلون یک‌بار برای سفارش و نرخ UV برای هر جعبه محاسبه می‌شود. اندازه سطح UV ثبت می‌شود و قیمت فیلم از روی آن حدس
+                  زده نمی‌شود؛ مبلغ واقعی را دستی وارد کنید.
+                </Alert>
+              </>
+            ) : null}
           </div>
 
           <fieldset>
@@ -447,7 +519,7 @@ export default function QuoteFormPage() {
                 error={fieldErrors.servicesCostToman}
               />
               <NumberField
-                label="چاپ و سلفون دستی"
+                label="چاپ/سلفون دستی اضافی"
                 value={form.printCostToman}
                 onChange={(value) => update('printCostToman', value)}
                 suffix="تومان"
@@ -472,7 +544,8 @@ export default function QuoteFormPage() {
               />
             </div>
             <p className="tiny muted">
-              محاسبه خودکار قالب، کلیشه، چاپ، سلفون، طلاکوب و اجرت در فاز اول وجود ندارد؛ این موارد را دستی وارد کنید.
+              مبلغ بالا فقط هزینه‌های چاپ یا سلفون اضافیِ خارج از نرخ‌های خودکار است. خدمات، متعلقات و سایر هزینه‌های هر سفارش هم در همین
+              بخش وارد می‌شوند و در قیمت واحد سرشکن خواهند شد.
             </p>
           </fieldset>
 
@@ -534,7 +607,7 @@ export default function QuoteFormPage() {
 
           <div className="card">
             <CheckboxField
-              label="هزینه‌های دستی و خدمات بررسی شد."
+              label="هزینه‌های دستی، خدمات و مبلغ فیلم UV بررسی شد."
               checked={form.manualCostsConfirmed}
               onChange={(checked) => update('manualCostsConfirmed', checked)}
               hint="بدون این تأیید، استعلام فقط به‌صورت پیش‌نویس ذخیره می‌شود و قابل نهایی‌سازی نیست."
