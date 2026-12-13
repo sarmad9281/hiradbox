@@ -1,0 +1,21 @@
+# Keep the application entry point and service-worker script fresh so fixes are picked up quickly.
+/
+  Cache-Control: no-cache
+/index.html
+  Cache-Control: no-cache
+/sw.js
+  Cache-Control: no-cache, must-revalidate
+
+# Vite production bundles contain content hashes and are safe to cache for a long time.
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+
+# Public files use stable URLs; keep browser caches short enough to receive future updates.
+/fonts/*
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+/icons/*
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+/manifest.webmanifest
+  Cache-Control: public, max-age=3600, stale-while-revalidate=86400
+/hiradbox-guide.pdf
+  Cache-Control: public, max-age=3600

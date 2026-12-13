@@ -1,19 +1,112 @@
 import { Hono } from 'hono';
 import type { Env, AuthContext } from '../types';
 import { forbidden } from '../../shared/errors';
+import { hasPermission } from '../../shared/permissions';
 import { nowIso } from '../lib/util';
 import { Validator, parseBody } from '../lib/validation';
-import { SETTING_KEYS, SETTING_LABELS, loadSettings, settingsToRowValues, type SettingKey } from '../lib/settings';
+import {
+  DEFAULT_COVER_WASTE_TIERS,
+  DEFAULT_FOUR_COLOR_PRINT_TIERS,
+  SETTING_KEYS,
+  SETTING_LABELS,
+  loadSettings,
+  settingsToRowValues,
+  type SettingKey,
+} from '../lib/settings';
 import { writeAudit } from '../lib/db';
-import type { AppSettings } from '../../shared/types';
+import type { AppSettings, QuantityPercentTier, QuantityRateTier } from '../../shared/types';
 
 type AppEnv = { Bindings: Env; Variables: { auth: AuthContext } };
 
 const settings = new Hono<AppEnv>();
 
+function parseWasteTiers(v: Validator, raw: unknown): QuantityPercentTier[] {
+  if (!Array.isArray(raw) || raw.length === 0 || raw.length > 20) {
+    v.fail('coverWasteTiers', 'پلکان خرابی باید فهرستی با ۱ تا ۲۰ بازه باشد.');
+    return DEFAULT_COVER_WASTE_TIERS;
+  }
+  const tiers: QuantityPercentTier[] = [];
+  raw.forEach((item, index) => {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+      v.fail('coverWasteTiers', `ردیف ${index + 1} پلکان خرابی معتبر نیست.`);
+      return;
+    }
+    const row = item as Record<string, unknown>;
+    const minQuantity = typeof row.minQuantity === 'number' ? row.minQuantity : Number.NaN;
+    const percent = typeof row.percent === 'number' ? row.percent : Number.NaN;
+    if (!Number.isInteger(minQuantity) || minQuantity < 1 || minQuantity > 1_000_000) {
+      v.fail('coverWasteTiers', `حداقل تیراژ ردیف ${index + 1} باید عدد صحیح بین ۱ تا ۱٬۰۰۰٬۰۰۰ باشد.`);
+    }
+    if (!Number.isFinite(percent) || percent < 0 || percent > 100) {
+      v.fail('coverWasteTiers', `درصد خرابی ردیف ${index + 1} باید بین صفر تا ۱۰۰ باشد.`);
+    }
+    if (Number.isInteger(minQuantity) && Number.isFinite(percent)) tiers.push({ minQuantity, percent });
+  });
+  tiers.sort((a, b) => a.minQuantity - b.minQuantity);
+  if (tiers[0]?.minQuantity !== 1) {
+    v.fail('coverWasteTiers', 'اولین بازه خرابی باید از تیراژ ۱ شروع شود.');
+  }
+  if (new Set(tiers.map((tier) => tier.minQuantity)).size !== tiers.length) {
+    v.fail('coverWasteTiers', 'حداقل تیراژ در پلکان خرابی نباید تکراری باشد.');
+  }
+  return tiers;
+}
+
+function parseFourColorTiers(v: Validator, raw: unknown): QuantityRateTier[] {
+  if (!Array.isArray(raw) || raw.length === 0 || raw.length > 20) {
+    v.fail('fourColorPrintTiers', 'پلکان چاپ چهاررنگ باید فهرستی با ۱ تا ۲۰ بازه باشد.');
+    return DEFAULT_FOUR_COLOR_PRINT_TIERS;
+  }
+  const tiers: QuantityRateTier[] = [];
+  raw.forEach((item, index) => {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+      v.fail('fourColorPrintTiers', `ردیف ${index + 1} پلکان چاپ معتبر نیست.`);
+      return;
+    }
+    const row = item as Record<string, unknown>;
+    const minQuantity = typeof row.minQuantity === 'number' ? row.minQuantity : Number.NaN;
+    const ratePerBoxToman = typeof row.ratePerBoxToman === 'number' ? row.ratePerBoxToman : Number.NaN;
+    if (!Number.isInteger(minQuantity) || minQuantity < 1 || minQuantity > 1_000_000) {
+      v.fail('fourColorPrintTiers', `حداقل تیراژ ردیف ${index + 1} باید عدد صحیح بین ۱ تا ۱٬۰۰۰٬۰۰۰ باشد.`);
+    }
+    if (!Number.isInteger(ratePerBoxToman) || ratePerBoxToman < 0 || ratePerBoxToman > 1_000_000_000) {
+      v.fail('fourColorPrintTiers', `نرخ هر جعبه در ردیف ${index + 1} باید عدد صحیح نامنفی باشد.`);
+    }
+    if (Number.isInteger(minQuantity) && Number.isInteger(ratePerBoxToman)) {
+      tiers.push({ minQuantity, ratePerBoxToman });
+    }
+  });
+  tiers.sort((a, b) => a.minQuantity - b.minQuantity);
+  if (tiers[0]?.minQuantity !== 1) {
+    v.fail('fourColorPrintTiers', 'اولین بازه چاپ چهاررنگ باید از تیراژ ۱ شروع شود.');
+  }
+  if (new Set(tiers.map((tier) => tier.minQuantity)).size !== tiers.length) {
+    v.fail('fourColorPrintTiers', 'حداقل تیراژ در پلکان چاپ چهاررنگ نباید تکراری باشد.');
+  }
+  return tiers;
+}
+
 settings.get('/', async (c) => {
   const data = await loadSettings(c.env.DB);
-  return c.json({ ok: true, data });
+  const user = c.get('auth').user;
+  const canViewPricingSettings =
+    hasPermission(user, 'view_workshop_analysis') || hasPermission(user, 'manage_settings');
+  if (canViewPricingSettings) return c.json({ ok: true, data });
+
+  // The quote form needs defaults and operational thresholds, but not manager-only unit costs.
+  return c.json({
+    ok: true,
+    data: {
+      ...data,
+      coverPaperGsm: 0,
+      coverPaperPricePerGramToman: 0,
+      cellophanePricePerCm2Toman: 0,
+      fourColorZincPricePerPlateToman: 0,
+      fourColorPrintTiers: data.fourColorPrintTiers.map((tier) => ({ ...tier, ratePerBoxToman: 0 })),
+      uvPricePerBoxToman: 0,
+      uvStencilCostToman: 0,
+    },
+  });
 });
 
 settings.put('/', async (c) => {
@@ -25,6 +118,43 @@ settings.put('/', async (c) => {
   const boardTrim = v.number('boardTrimMm', 'حاشیه برش مقوا', { required: true, min: 0, max: 200 });
   const lidClearance = v.number('lidClearanceMm', 'لقی درب', { required: true, min: 0, max: 200 });
   const coverTurnIn = v.number('coverTurnInMm', 'تا خوردگی روکش', { required: true, min: 0, max: 500 });
+  const coverPaperGsm = v.number('coverPaperGsm', 'گرماژ کاغذ گلاسه', { required: true, min: 1, max: 1000 });
+  const coverPaperPricePerGram = v.number('coverPaperPricePerGramToman', 'نرخ هر گرم کاغذ گلاسه', {
+    required: true,
+    min: 0,
+    max: 1_000_000_000,
+  });
+  const cellophanePricePerCm2 = v.number('cellophanePricePerCm2Toman', 'نرخ سلفون هر سانتی‌متر مربع', {
+    required: true,
+    min: 0,
+    max: 1_000_000,
+  });
+  const coverWasteTiers = parseWasteTiers(v, body.coverWasteTiers);
+  const fourColorZincPrice = v.number('fourColorZincPricePerPlateToman', 'قیمت هر زینک چهاررنگ', {
+    required: true,
+    min: 0,
+    max: 1_000_000_000,
+    integer: true,
+  });
+  const fourColorPrintTiers = parseFourColorTiers(v, body.fourColorPrintTiers);
+  const uvPricePerBox = v.number('uvPricePerBoxToman', 'نرخ UV به‌ازای هر جعبه', {
+    required: true,
+    min: 0,
+    max: 1_000_000_000,
+    integer: true,
+  });
+  const uvMinimumQuantity = v.number('uvMinimumQuantity', 'حداقل تیراژ UV', {
+    required: true,
+    min: 1,
+    max: 1_000_000,
+    integer: true,
+  });
+  const uvStencilCost = v.number('uvStencilCostToman', 'هزینه شابلون UV', {
+    required: true,
+    min: 0,
+    max: 1_000_000_000,
+    integer: true,
+  });
   const profit = v.number('defaultProfitPercent', 'درصد سود پیش‌فرض', { required: true, min: 0, max: 1000 });
   const tax = v.number('defaultTaxPercent', 'درصد مالیات پیش‌فرض', { required: true, min: 0, max: 100 });
   const validity = v.number('quoteValidityDays', 'مدت اعتبار پیش‌فاکتور', { required: true, min: 1, max: 365, integer: true });
@@ -39,6 +169,15 @@ settings.put('/', async (c) => {
     boardTrimMm: boardTrim!,
     lidClearanceMm: lidClearance!,
     coverTurnInMm: coverTurnIn!,
+    coverPaperGsm: coverPaperGsm!,
+    coverPaperPricePerGramToman: coverPaperPricePerGram!,
+    cellophanePricePerCm2Toman: cellophanePricePerCm2!,
+    coverWasteTiers,
+    fourColorZincPricePerPlateToman: fourColorZincPrice!,
+    fourColorPrintTiers,
+    uvPricePerBoxToman: uvPricePerBox!,
+    uvMinimumQuantity: uvMinimumQuantity!,
+    uvStencilCostToman: uvStencilCost!,
     defaultProfitPercent: profit!,
     defaultTaxPercent: tax!,
     quoteValidityDays: Math.round(validity!),

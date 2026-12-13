@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <!--
+      سیاست امنیتی سخت‌گیرانه: هیچ منبع بیرونی مجاز نیست.
+      تمام اسکریپت‌ها، استایل‌ها و فونت‌ها از خود بسته بارگذاری می‌شوند
+      (در نسخه Tauri هم همین سیاست در tauri.conf.json اعمال می‌شود).
+    -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <meta name="color-scheme" content="light" />
+    <meta name="theme-color" content="#0f172a" />
+    <title>محاسبه‌گر هیراد باکس</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <noscript>برای استفاده از این برنامه باید JavaScript فعال باشد.</noscript>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

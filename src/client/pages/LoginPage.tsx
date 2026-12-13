@@ -5,7 +5,7 @@ import { ApiError } from '../lib/api';
 import { Alert, Spinner, TextField } from '../components/ui';
 
 export default function LoginPage() {
-  const { login, setupRequired } = useAuth();
+  const { login, setupRequired, connectionError, refresh } = useAuth();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -32,6 +32,15 @@ export default function LoginPage() {
         </div>
         <h1 className="auth-card__title">هیراد باکس</h1>
         <p className="auth-card__subtitle">سامانه داخلی ثبت استعلام و صدور پیش‌فاکتور</p>
+
+        {connectionError ? (
+          <Alert kind="error" title="ارتباط با سامانه برقرار نشد">
+            اینترنت خود را بررسی کنید و دوباره تلاش کنید. اگر مشکل ادامه داشت، چند دقیقه بعد یا با اینترنت دیگری امتحان کنید.
+            <button type="button" className="btn btn--ghost btn--sm mt-1" onClick={() => void refresh()}>
+              تلاش دوباره
+            </button>
+          </Alert>
+        ) : null}
 
         {setupRequired ? (
           <Alert kind="info" title="راه‌اندازی اولیه">

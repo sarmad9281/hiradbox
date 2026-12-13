@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { computePricing, toRial } from '../src/shared/pricing';
-import { computeQuote } from '../src/shared/quote-engine';
+import { calculateGlossyCoverSheetCosts, computeQuote, wastePercentForQuantity } from '../src/shared/quote-engine';
 import { DEFAULT_FORMULA_CONSTANTS, computeExpandedDimensions } from '../src/shared/pricing';
 
 const base = {
@@ -103,10 +103,21 @@ describe('موتور محاسبه استعلام', () => {
   const cover = {
     id: 'cover-1',
     title: 'گلاسه',
-    kind: 'glossy',
+    kind: 'custom',
     sheetWidthMm: 500,
     sheetLengthMm: 700,
     pricePerSheetToman: 12000,
+  };
+  const quoteSettings = {
+    coverPaperGsm: 130,
+    coverPaperPricePerGramToman: 550,
+    cellophanePricePerCm2Toman: 4,
+    coverWasteTiers: [{ minQuantity: 1, percent: 0 }],
+    fourColorZincPricePerPlateToman: 1_700_000,
+    fourColorPrintTiers: [{ minQuantity: 1, ratePerBoxToman: 0 }],
+    uvPricePerBoxToman: 4_500,
+    uvMinimumQuantity: 1_000,
+    uvStencilCostToman: 1_000_000,
   };
   const input = {
     widthMm: 200,
@@ -114,8 +125,12 @@ describe('موتور محاسبه استعلام', () => {
     baseHeightMm: 50,
     lidHeightMm: 30,
     quantity: 1000,
-    wastePercent: 0,
     extraCoverSheets: 0,
+    fourColorPrintEnabled: false,
+    uvEnabled: false,
+    uvAreaWidthCm: 0,
+    uvAreaHeightCm: 0,
+    uvFilmCostToman: 0,
     servicesCostToman: 0,
     printCostToman: 0,
     accessoriesCostToman: 0,
@@ -127,7 +142,7 @@ describe('موتور محاسبه استعلام', () => {
   };
 
   it('مثال مرجع را کامل محاسبه می‌کند', () => {
-    const result = computeQuote(input, constants, { board, cover });
+    const result = computeQuote(input, constants, { board, cover }, quoteSettings);
     const dims = computeExpandedDimensions(input, constants);
     expect(result.ok).toBe(true);
     expect(result.dimensions).toEqual(dims);
@@ -143,7 +158,7 @@ describe('موتور محاسبه استعلام', () => {
   });
 
   it('شیت اضافه روکش به تعداد شیت اضافه می‌کند', () => {
-    const result = computeQuote({ ...input, extraCoverSheets: 5 }, constants, { board, cover });
+    const result = computeQuote({ ...input, extraCoverSheets: 5 }, constants, { board, cover }, quoteSettings);
     expect(result.quantities.coverSheets).toBe(1005);
   });
 
@@ -152,6 +167,7 @@ describe('موتور محاسبه استعلام', () => {
       { ...input, widthMm: 269, lengthMm: 269, baseHeightMm: 50, lidHeightMm: 47.5, quantity: 10 },
       constants,
       { board, cover },
+      quoteSettings,
     );
     expect(result.ok).toBe(true);
     expect(result.coverPlan.pattern).toBe('separate-sheets');
@@ -159,12 +175,10 @@ describe('موتور محاسبه استعلام', () => {
     expect(result.pricing.coverCostToman).toBe(20 * cover.pricePerSheetToman);
   });
 
-  it('ضایعات و تیراژ غیرمضرب در تعداد ورق لحاظ می‌شوند', () => {
-    const result = computeQuote(
-      { ...input, quantity: 1001, wastePercent: 5 },
-      constants,
-      { board, cover },
-    );
+  it('درصد خرابی پلکانی و تیراژ غیرمضرب را روی مقدار تولید اعمال می‌کند', () => {
+    const settings = { ...quoteSettings, coverWasteTiers: [{ minQuantity: 1, percent: 5 }] };
+    const result = computeQuote({ ...input, quantity: 1001 }, constants, { board, cover }, settings);
+    expect(result.quantities.wastePercent).toBe(5);
     expect(result.quantities.piecesWithWaste).toBe(Math.ceil(1001 * 1.05));
     expect(result.quantities.boardSheets).toBe(Math.ceil(Math.ceil(1001 * 1.05) / 4));
   });
@@ -173,7 +187,7 @@ describe('موتور محاسبه استعلام', () => {
     const result = computeQuote(input, constants, {
       board: { ...board, sheetWidthMm: 250, sheetLengthMm: 250 },
       cover,
-    });
+    }, quoteSettings);
     expect(result.ok).toBe(false);
     expect(result.errors.length).toBeGreaterThan(0);
     expect(result.totals.finalTotalToman).toBe(0);
@@ -191,6 +205,7 @@ describe('موتور محاسبه استعلام', () => {
       },
       constants,
       { board, cover },
+      quoteSettings,
     );
     const materials = 160000 * 250 + 12000 * 1000;
     const baseCost = materials + 1000000;
@@ -198,5 +213,80 @@ describe('موتور محاسبه استعلام', () => {
     const afterDiscount = baseCost + profit - 500000;
     expect(result.pricing.baseCostToman).toBe(baseCost);
     expect(result.pricing.finalTotalToman).toBe(afterDiscount + Math.round(afterDiscount * 0.09));
+  });
+
+  it('هزینه پایه کاغذ گلاسه و سلفون را برای شیت‌های ۵۰×۷۰ و ۴۵×۶۰ درست محاسبه می‌کند', () => {
+    const settings = {
+      coverPaperGsm: 130,
+      coverPaperPricePerGramToman: 550,
+      cellophanePricePerCm2Toman: 4,
+    };
+    const sheet50x70 = calculateGlossyCoverSheetCosts(500, 700, settings);
+    const sheet45x60 = calculateGlossyCoverSheetCosts(450, 600, settings);
+
+    expect(sheet50x70).toEqual({ paperCostToman: 25_025, cellophaneCostToman: 14_000 });
+    expect(sheet45x60).toEqual({ paperCostToman: 19_305, cellophaneCostToman: 10_800 });
+    expect(Math.round((sheet50x70.paperCostToman + sheet50x70.cellophaneCostToman) * 1.15)).toBe(44_879);
+    expect(Math.round((sheet45x60.paperCostToman + sheet45x60.cellophaneCostToman) * 1.15)).toBe(34_621);
+  });
+
+  it('پلکان خرابی بر اساس تیراژ مرزهای ۱۰۰۰، ۲۰۰۰، ۳۰۰۰ و ۴۰۰۰ را رعایت می‌کند', () => {
+    const tiers = [
+      { minQuantity: 1, percent: 15 },
+      { minQuantity: 2000, percent: 8 },
+      { minQuantity: 3000, percent: 7 },
+      { minQuantity: 4000, percent: 6 },
+    ];
+    expect(wastePercentForQuantity(1000, tiers)).toBe(15);
+    expect(wastePercentForQuantity(1999, tiers)).toBe(15);
+    expect(wastePercentForQuantity(2000, tiers)).toBe(8);
+    expect(wastePercentForQuantity(3000, tiers)).toBe(7);
+    expect(wastePercentForQuantity(4000, tiers)).toBe(6);
+    expect(wastePercentForQuantity(12000, tiers)).toBe(6);
+  });
+
+  it('چاپ چهاررنگ را با چهار زینک و نرخ جعبه‌ای تیراژمحور محاسبه می‌کند', () => {
+    const settings = {
+      ...quoteSettings,
+      fourColorZincPricePerPlateToman: 1_700_000,
+      fourColorPrintTiers: [
+        { minQuantity: 1, ratePerBoxToman: 100 },
+        { minQuantity: 1000, ratePerBoxToman: 50 },
+      ],
+    };
+    const result = computeQuote(
+      { ...input, fourColorPrintEnabled: true },
+      constants,
+      { board, cover },
+      settings,
+    );
+    expect(result.ok).toBe(true);
+    expect(result.pricing.fourColorPrintCostToman).toBe(50_000);
+    expect(result.pricing.fourColorZincCostToman).toBe(6_800_000);
+    expect(result.pricing.printCostToman).toBe(6_850_000);
+  });
+
+  it('UV را با نرخ هر جعبه، شابلون و فیلم دستی جداگانه محاسبه و حداقل تیراژ را کنترل می‌کند', () => {
+    const uvInput = {
+      ...input,
+      uvEnabled: true,
+      uvAreaWidthCm: 10,
+      uvAreaHeightCm: 20,
+      uvFilmCostToman: 350_000,
+    };
+    const result = computeQuote(uvInput, constants, { board, cover }, quoteSettings);
+    expect(result.ok).toBe(true);
+    expect(result.pricing.uvProductionCostToman).toBe(4_500_000);
+    expect(result.pricing.uvStencilCostToman).toBe(1_000_000);
+    expect(result.pricing.uvFilmCostToman).toBe(350_000);
+
+    const belowMinimum = computeQuote(
+      { ...uvInput, quantity: 999 },
+      constants,
+      { board, cover },
+      quoteSettings,
+    );
+    expect(belowMinimum.ok).toBe(false);
+    expect(belowMinimum.errors.join(' ')).toContain('حداقل تیراژ چاپ UV');
   });
 });

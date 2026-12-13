@@ -20,6 +20,7 @@ import {
   formatToman,
 } from '../lib/format';
 import { hasPermission } from '../../shared/permissions';
+import { pricingLineItems } from '../lib/pricing-display';
 import {
   Alert,
   CheckboxField,
@@ -227,10 +228,24 @@ export default function QuoteDetailPage() {
                     {coverRate?.title ?? '—'}{' '}
                     {coverRate ? `(${COVER_KIND_LABELS[coverRate.kind] ?? coverRate.kind})` : ''}
                   </dd>
-                  <dt>ضایعات مقوا</dt>
+                  <dt>درصد خرابی پلکانی</dt>
                   <dd className="mono">{formatPercent(analysis.quote.input.wastePercent)}</dd>
                   <dt>شیت اضافه روکش</dt>
                   <dd className="mono">{formatNumber(analysis.quote.input.extraCoverSheets)}</dd>
+                  <dt>چاپ چهاررنگ</dt>
+                  <dd>{analysis.quote.input.fourColorPrintEnabled ? 'دارد' : 'ندارد'}</dd>
+                  <dt>UV موضعی</dt>
+                  <dd>{analysis.quote.input.uvEnabled ? 'دارد' : 'ندارد'}</dd>
+                  {analysis.quote.input.uvEnabled ? (
+                    <>
+                      <dt>ابعاد سطح UV</dt>
+                      <dd className="mono">
+                        {formatNumber(analysis.quote.input.uvAreaWidthCm)} × {formatNumber(analysis.quote.input.uvAreaHeightCm)} cm
+                      </dd>
+                      <dt>فیلم UV (دستی)</dt>
+                      <dd className="mono">{formatToman(analysis.quote.input.uvFilmCostToman)}</dd>
+                    </>
+                  ) : null}
                 </>
               ) : null}
             </dl>
@@ -345,7 +360,7 @@ export default function QuoteDetailPage() {
             <div className="card">
               <h2 className="card__title">نهایی‌سازی</h2>
               <CheckboxField
-                label="هزینه‌های دستی و خدمات بررسی شد."
+                label="هزینه‌های دستی، خدمات و مبلغ فیلم UV بررسی شد."
                 checked={confirmManual}
                 onChange={setConfirmManual}
                 hint="بدون این تأیید، نهایی‌سازی انجام نمی‌شود."
@@ -401,30 +416,12 @@ export default function QuoteDetailPage() {
             <h2 className="card__title">ریز هزینه‌ها (تومان)</h2>
             {result ? (
               <>
-                <div className="summary-line">
-                  <span>مقوا ({formatNumber(result.quantities.boardSheets)} ورق)</span>
-                  <span className="summary-line__value">{formatToman(result.pricing.boardCostToman)}</span>
-                </div>
-                <div className="summary-line">
-                  <span>روکش ({formatNumber(result.quantities.coverSheets)} شیت)</span>
-                  <span className="summary-line__value">{formatToman(result.pricing.coverCostToman)}</span>
-                </div>
-                <div className="summary-line">
-                  <span>خدمات و اجرت دستی</span>
-                  <span className="summary-line__value">{formatToman(result.pricing.servicesCostToman)}</span>
-                </div>
-                <div className="summary-line">
-                  <span>چاپ و سلفون</span>
-                  <span className="summary-line__value">{formatToman(result.pricing.printCostToman)}</span>
-                </div>
-                <div className="summary-line">
-                  <span>متعلقات</span>
-                  <span className="summary-line__value">{formatToman(result.pricing.accessoriesCostToman)}</span>
-                </div>
-                <div className="summary-line">
-                  <span>سایر</span>
-                  <span className="summary-line__value">{formatToman(result.pricing.otherCostToman)}</span>
-                </div>
+                {pricingLineItems(result.pricing).map(({ label, amountToman }) => (
+                  <div className="summary-line" key={label}>
+                    <span>{label}</span>
+                    <span className="summary-line__value">{formatToman(amountToman)}</span>
+                  </div>
+                ))}
                 <div className="summary-line" style={{ fontWeight: 700 }}>
                   <span>جمع پایه</span>
                   <span className="summary-line__value">{formatToman(result.pricing.baseCostToman)}</span>

@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default-offline",
+  "description": "فقط core:default — هیچ دسترسی شبکه‌ای یا فایل‌سیستم اضافه‌ای به فرانت‌اند داده نمی‌شود.",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}

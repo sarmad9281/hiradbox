@@ -1,0 +1,50 @@
+[package]
+name = "hiradbox-offline-calculator"
+version = "1.0.0"
+description = "محاسبه‌گر آفلاین هیراد باکس"
+authors = ["Hirad Box"]
+edition = "2021"
+rust-version = "1.77.2"
+
+[lib]
+name = "hiradbox_offline_calculator_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# امضای Ed25519 مجوز آفلاین
+ed25519-dalek = { version = "2", features = ["rand_core"] }
+base64 = "0.22"
+# شناسه پایدار دستگاه: پروفایل رجیستری ویندوز / تنظیمات اندروید
+sha2 = "0.10"
+hex = "0.4"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+winreg = "0.52"
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.21"
+
+[dev-dependencies]
+rand = "0.8"
+tempfile = "3"
+
+# APK آزمایشی با debug-signing ساخته می‌شود تا مستقیم روی گوشی نصب شود، اما
+# نمادهای حجیم Rust لازم نیستند. این تنظیم حجم نسخه تست را به‌طور محسوسی کم می‌کند.
+[profile.dev]
+opt-level = "s"
+debug = 0
+strip = "symbols"
+incremental = false
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true

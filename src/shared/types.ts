@@ -89,10 +89,38 @@ export interface QuoteListItem {
   finalizedAt: string | null;
 }
 
+export interface QuantityPercentTier {
+  minQuantity: number;
+  percent: number;
+}
+
+export interface QuantityRateTier {
+  minQuantity: number;
+  /** هزینه چاپ به‌ازای هر جعبه در این بازه تیراژ */
+  ratePerBoxToman: number;
+}
+
 export interface AppSettings {
   boardTrimMm: number;
   lidClearanceMm: number;
   coverTurnInMm: number;
+  /** گرماژ کاغذ گلاسه بر حسب گرم بر مترمربع */
+  coverPaperGsm: number;
+  /** نرخ کاغذ گلاسه به‌ازای هر گرم */
+  coverPaperPricePerGramToman: number;
+  /** نرخ سلفون به‌ازای هر سانتی‌مترمربع */
+  cellophanePricePerCm2Toman: number;
+  /** درصد خرابی/پرت روکش بر اساس تیراژ */
+  coverWasteTiers: QuantityPercentTier[];
+  /** هزینه یک زینک چاپ چهاررنگ */
+  fourColorZincPricePerPlateToman: number;
+  /** نرخ چاپ چهاررنگ به‌ازای هر جعبه، بر اساس تیراژ */
+  fourColorPrintTiers: QuantityRateTier[];
+  /** نرخ UV به‌ازای هر جعبه */
+  uvPricePerBoxToman: number;
+  uvMinimumQuantity: number;
+  /** هزینه شابلون UV برای هر سفارش */
+  uvStencilCostToman: number;
   defaultProfitPercent: number;
   defaultTaxPercent: number;
   quoteValidityDays: number;

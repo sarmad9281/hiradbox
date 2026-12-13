@@ -16,6 +16,7 @@ describe('سلامت و راه‌اندازی اولیه', () => {
     const response = await client.request('/api/health');
     expect(response.status).toBe(200);
     expect(response.data.data.database).toBe('ok');
+    expect(response.raw.headers.get('cache-control')).toContain('no-store');
   });
 
   it('در ابتدا راه‌اندازی لازم است', async () => {
@@ -114,6 +115,10 @@ describe('احراز هویت و دسترسی', () => {
     const users = await client.request('/api/users', { cookie: staffLogin.cookie! });
     expect(users.status).toBe(403);
 
+    const publicSettings = await client.request('/api/settings', { cookie: staffLogin.cookie! });
+    expect(publicSettings.data.data.coverPaperPricePerGramToman).toBe(0);
+    expect(publicSettings.data.data.fourColorZincPricePerPlateToman).toBe(0);
+
     const settings = await client.request('/api/settings', {
       method: 'PUT',
       cookie: staffLogin.cookie!,
@@ -176,7 +181,8 @@ describe('احراز هویت و دسترسی', () => {
     expect(row!.password_hash).not.toContain('Admin1234');
     expect(row!.password_hash.length).toBe(64);
     expect(row!.password_salt.length).toBe(32);
-    expect(row!.password_iterations).toBeGreaterThanOrEqual(100_000);
+    // Production Workers reject PBKDF2 above 100,000 iterations.
+    expect(row!.password_iterations).toBe(100_000);
   });
 });
 
@@ -300,6 +306,29 @@ describe('مشتریان و نرخ‌ها', () => {
     const entry = audit.data.data.items.find((item: { action: string }) => item.action === 'settings.update');
     expect(JSON.stringify(entry.details)).toContain('18');
   });
+
+  it('پلکان خرابی و چاپ باید از تیراژ یک شروع شوند و آستانه تکراری نداشته باشند', async () => {
+    const admin = await client.setupAdmin();
+    const current = await client.request('/api/settings', { cookie: admin.cookie });
+    expect(current.data.data.coverPaperGsm).toBe(130);
+    expect(current.data.data.coverWasteTiers[0]).toEqual({ minQuantity: 1, percent: 15 });
+
+    const invalid = await client.request('/api/settings', {
+      method: 'PUT',
+      cookie: admin.cookie,
+      csrf: admin.csrfToken,
+      body: {
+        ...current.data.data,
+        coverWasteTiers: [
+          { minQuantity: 1, percent: 15 },
+          { minQuantity: 2000, percent: 8 },
+          { minQuantity: 2000, percent: 7 },
+        ],
+      },
+    });
+    expect(invalid.status).toBe(422);
+    expect(invalid.data.error.fields.coverWasteTiers).toContain('تکراری');
+  });
 });
 
 describe('چرخه استعلام', () => {
@@ -315,11 +344,11 @@ describe('چرخه استعلام', () => {
       body,
     });
     expect(preview.status).toBe(200);
-    expect(preview.data.data.totals.finalTotalToman).toBe(52000000);
+    expect(preview.data.data.totals.finalTotalToman).toBe(90958750);
     // حساب اصلی مجوز تحلیل کارگاه دارد، پس جزئیات هم می‌آید
     expect(preview.data.data.analysis.result.dimensions.board.baseWidthMm).toBe(315);
     expect(preview.data.data.analysis.result.dimensions.board.lidLengthMm).toBe(380);
-    expect(preview.data.data.analysis.result.quantities.boardSheets).toBe(250);
+    expect(preview.data.data.analysis.result.quantities.boardSheets).toBe(288);
 
     const created = await client.request('/api/quotes', {
       method: 'POST',
@@ -368,7 +397,7 @@ describe('چرخه استعلام', () => {
     const afterRateChange = await client.request(`/api/quotes/${quoteId}/workshop-analysis`, {
       cookie: admin.cookie,
     });
-    expect(afterRateChange.data.data.result.totals.finalTotalToman).toBe(52000000);
+    expect(afterRateChange.data.data.result.totals.finalTotalToman).toBe(90958750);
     expect(afterRateChange.data.data.boardRate.pricePerKgToman).toBe(50000);
 
     // تغییر تنظیمات فرمول هم اثری روی snapshot ندارد
@@ -384,7 +413,111 @@ describe('چرخه استعلام', () => {
     });
     expect(afterSettings.data.data.constants.boardTrimMm).toBe(15);
     expect(afterSettings.data.data.result.dimensions.board.baseWidthMm).toBe(315);
-    expect(afterSettings.data.data.result.totals.finalTotalToman).toBe(52000000);
+    expect(afterSettings.data.data.result.totals.finalTotalToman).toBe(90958750);
+  });
+
+  it('نرخ‌های کاغذ، خرابی، چاپ و UV را در snapshot نهایی ثابت نگه می‌دارد', async () => {
+    const admin = await client.setupAdmin();
+    const rates = await seedRates(client, admin.cookie, admin.csrfToken);
+    const currentSettings = await client.request('/api/settings', { cookie: admin.cookie });
+    const configuredSettings = await client.request('/api/settings', {
+      method: 'PUT',
+      cookie: admin.cookie,
+      csrf: admin.csrfToken,
+      body: {
+        ...currentSettings.data.data,
+        coverPaperGsm: 130,
+        coverPaperPricePerGramToman: 550,
+        cellophanePricePerCm2Toman: 4,
+        coverWasteTiers: [
+          { minQuantity: 1, percent: 15 },
+          { minQuantity: 2000, percent: 8 },
+          { minQuantity: 3000, percent: 7 },
+          { minQuantity: 4000, percent: 6 },
+        ],
+        fourColorZincPricePerPlateToman: 1_700_000,
+        fourColorPrintTiers: [
+          { minQuantity: 1, ratePerBoxToman: 100 },
+          { minQuantity: 1000, ratePerBoxToman: 50 },
+        ],
+        uvPricePerBoxToman: 4_500,
+        uvMinimumQuantity: 1_000,
+        uvStencilCostToman: 1_000_000,
+      },
+    });
+    expect(configuredSettings.status).toBe(200);
+
+    const body = {
+      ...referenceQuoteBody(rates.customerId, rates.boardRateId, rates.coverRateId),
+      fourColorPrintEnabled: true,
+      uvEnabled: true,
+      uvAreaWidthCm: 10,
+      uvAreaHeightCm: 20,
+      uvFilmCostToman: 350_000,
+    };
+    const preview = await client.request('/api/quotes/preview', {
+      method: 'POST',
+      cookie: admin.cookie,
+      csrf: admin.csrfToken,
+      body,
+    });
+    expect(preview.status).toBe(200);
+    const previewResult = preview.data.data.analysis.result;
+    expect(previewResult.quantities.wastePercent).toBe(15);
+    expect(previewResult.pricing.coverPaperCostToman).toBe(25_025_000);
+    expect(previewResult.pricing.cellophaneCostToman).toBe(14_000_000);
+    expect(previewResult.pricing.coverWasteCostToman).toBe(5_853_750);
+    expect(previewResult.pricing.fourColorPrintCostToman).toBe(50_000);
+    expect(previewResult.pricing.fourColorZincCostToman).toBe(6_800_000);
+    expect(previewResult.pricing.uvProductionCostToman).toBe(4_500_000);
+    expect(previewResult.pricing.uvStencilCostToman).toBe(1_000_000);
+    expect(previewResult.pricing.uvFilmCostToman).toBe(350_000);
+    expect(previewResult.totals.finalTotalToman).toBe(103_658_750);
+
+    const created = await client.request('/api/quotes', {
+      method: 'POST',
+      cookie: admin.cookie,
+      csrf: admin.csrfToken,
+      body,
+    });
+    expect(created.status).toBe(201);
+    const quoteId = created.data.data.quote.id as string;
+    const finalized = await client.request(`/api/quotes/${quoteId}/finalize`, {
+      method: 'POST',
+      cookie: admin.cookie,
+      csrf: admin.csrfToken,
+    });
+    expect(finalized.status).toBe(200);
+
+    const liveSettings = configuredSettings.data.data;
+    const changedSettings = await client.request('/api/settings', {
+      method: 'PUT',
+      cookie: admin.cookie,
+      csrf: admin.csrfToken,
+      body: {
+        ...liveSettings,
+        coverPaperGsm: 200,
+        coverPaperPricePerGramToman: 900,
+        cellophanePricePerCm2Toman: 9,
+        coverWasteTiers: [{ minQuantity: 1, percent: 2 }],
+        fourColorZincPricePerPlateToman: 99_000,
+        fourColorPrintTiers: [{ minQuantity: 1, ratePerBoxToman: 999 }],
+        uvPricePerBoxToman: 7_000,
+        uvStencilCostToman: 500_000,
+      },
+    });
+    expect(changedSettings.status).toBe(200);
+
+    const snapshot = await client.request(`/api/quotes/${quoteId}/workshop-analysis`, {
+      cookie: admin.cookie,
+    });
+    expect(snapshot.data.data.isSnapshot).toBe(true);
+    expect(snapshot.data.data.settings.coverPaperPricePerGramToman).toBe(550);
+    expect(snapshot.data.data.settings.fourColorPrintTiers[1].ratePerBoxToman).toBe(50);
+    expect(snapshot.data.data.quote.input.fourColorPrintEnabled).toBe(true);
+    expect(snapshot.data.data.quote.input.uvEnabled).toBe(true);
+    expect(snapshot.data.data.quote.input.uvFilmCostToman).toBe(350_000);
+    expect(snapshot.data.data.result.totals.finalTotalToman).toBe(103_658_750);
   });
 
   it('سفارش نهایی قابل ویرایش مستقیم نیست', async () => {

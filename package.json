@@ -8,14 +8,14 @@
     "dev": "node scripts/dev-server.mjs",
     "build": "npm run typecheck && vite build",
     "preview": "vite preview",
-    "deploy": "npm run build && wrangler deploy",
+    "deploy": "npm run build && wrangler d1 migrations apply DB --remote && wrangler deploy",
     "test": "vitest run",
     "test:watch": "vitest",
     "lint": "eslint .",
     "typecheck": "tsc -p tsconfig.app.json --noEmit && tsc -p tsconfig.worker.json --noEmit && tsc -p tsconfig.node.json --noEmit",
-    "db:migrate:local": "wrangler d1 migrations apply hiradbox-db --local",
-    "db:migrate:remote": "wrangler d1 migrations apply hiradbox-db --remote",
-    "db:export:remote": "wrangler d1 export hiradbox-db --remote --output=backup-hiradbox-db.sql",
+    "db:migrate:local": "wrangler d1 migrations apply DB --local",
+    "db:migrate:remote": "wrangler d1 migrations apply DB --remote",
+    "db:export:remote": "wrangler d1 export DB --remote --output=backup-hiradboxsarmad-db.sql",
     "cf-typegen": "wrangler types"
   },
   "dependencies": {

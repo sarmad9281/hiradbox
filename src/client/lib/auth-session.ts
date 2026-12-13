@@ -5,6 +5,7 @@ import type { SessionUser } from '../../shared/types';
 export interface AuthContextValue {
   user: SessionUser | null;
   loading: boolean;
+  connectionError: boolean;
   setupRequired: boolean;
   login: (username: string, password: string) => Promise<void>;
   setup: (fullName: string, username: string, password: string) => Promise<void>;

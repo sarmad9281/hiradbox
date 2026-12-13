@@ -118,6 +118,15 @@ export function round2(value: number): number {
   return Math.round(value * 100) / 100;
 }
 
+/** انتخاب آخرین بازه‌ای که حداقل تیراژ آن از تیراژ سفارش بیشتر نیست. */
+export function tierForQuantity<T extends { minQuantity: number }>(quantity: number, tiers: readonly T[]): T | null {
+  let selected: T | null = null;
+  for (const tier of tiers) {
+    if (tier.minQuantity <= quantity && (!selected || tier.minQuantity > selected.minQuantity)) selected = tier;
+  }
+  return selected;
+}
+
 /** گردکردن به بالا با تلورانس ممیز شناور (مثلاً 2.0000000001 → 2) */
 export function ceilSafe(value: number): number {
   return Math.ceil(value - 1e-9);
@@ -637,9 +646,19 @@ export function layoutSinglePiece(
 export interface PricingInput {
   boardPricePerSheetToman: number;
   boardSheets: number;
+  /** legacy/simple cover rate; detailed cover costs override it when supplied */
   coverPricePerSheetToman: number;
   coverSheets: number;
+  coverPaperCostToman?: number;
+  cellophaneCostToman?: number;
+  coverWasteCostToman?: number;
+  fourColorPrintCostToman?: number;
+  fourColorZincCostToman?: number;
+  uvProductionCostToman?: number;
+  uvStencilCostToman?: number;
+  uvFilmCostToman?: number;
   servicesCostToman: number;
+  /** هزینه دستی چاپ/سلفون، جدا از هزینه‌های خودکار */
   printCostToman: number;
   accessoriesCostToman: number;
   otherCostToman: number;
@@ -651,9 +670,19 @@ export interface PricingInput {
 
 export interface PricingBreakdown {
   boardCostToman: number;
+  coverPaperCostToman: number;
+  cellophaneCostToman: number;
+  coverWasteCostToman: number;
   coverCostToman: number;
   materialsCostToman: number;
   servicesCostToman: number;
+  manualPrintCostToman: number;
+  fourColorPrintCostToman: number;
+  fourColorZincCostToman: number;
+  uvProductionCostToman: number;
+  uvStencilCostToman: number;
+  uvFilmCostToman: number;
+  /** جمع هزینه‌های چاپ دستی و خودکار */
   printCostToman: number;
   accessoriesCostToman: number;
   otherCostToman: number;
@@ -677,13 +706,37 @@ export interface PricingBreakdown {
  */
 export function computePricing(input: PricingInput): PricingBreakdown {
   const boardCostToman = Math.round(input.boardPricePerSheetToman * input.boardSheets);
-  const coverCostToman = Math.round(input.coverPricePerSheetToman * input.coverSheets);
+  const hasDetailedCoverCosts =
+    input.coverPaperCostToman !== undefined ||
+    input.cellophaneCostToman !== undefined ||
+    input.coverWasteCostToman !== undefined;
+  const legacyCoverCostToman = Math.round(input.coverPricePerSheetToman * input.coverSheets);
+  const coverPaperCostToman = Math.round(input.coverPaperCostToman ?? (hasDetailedCoverCosts ? 0 : legacyCoverCostToman));
+  const cellophaneCostToman = Math.round(input.cellophaneCostToman ?? 0);
+  const coverWasteCostToman = Math.round(input.coverWasteCostToman ?? 0);
+  const coverCostToman = hasDetailedCoverCosts
+    ? coverPaperCostToman + cellophaneCostToman + coverWasteCostToman
+    : legacyCoverCostToman;
   const materialsCostToman = boardCostToman + coverCostToman;
+
+  const manualPrintCostToman = Math.round(input.printCostToman);
+  const fourColorPrintCostToman = Math.round(input.fourColorPrintCostToman ?? 0);
+  const fourColorZincCostToman = Math.round(input.fourColorZincCostToman ?? 0);
+  const uvProductionCostToman = Math.round(input.uvProductionCostToman ?? 0);
+  const uvStencilCostToman = Math.round(input.uvStencilCostToman ?? 0);
+  const uvFilmCostToman = Math.round(input.uvFilmCostToman ?? 0);
+  const printCostToman =
+    manualPrintCostToman +
+    fourColorPrintCostToman +
+    fourColorZincCostToman +
+    uvProductionCostToman +
+    uvStencilCostToman +
+    uvFilmCostToman;
 
   const baseCostToman =
     materialsCostToman +
     input.servicesCostToman +
-    input.printCostToman +
+    printCostToman +
     input.accessoriesCostToman +
     input.otherCostToman;
 
@@ -695,10 +748,19 @@ export function computePricing(input: PricingInput): PricingBreakdown {
 
   return {
     boardCostToman,
+    coverPaperCostToman,
+    cellophaneCostToman,
+    coverWasteCostToman,
     coverCostToman,
     materialsCostToman,
     servicesCostToman: input.servicesCostToman,
-    printCostToman: input.printCostToman,
+    manualPrintCostToman,
+    fourColorPrintCostToman,
+    fourColorZincCostToman,
+    uvProductionCostToman,
+    uvStencilCostToman,
+    uvFilmCostToman,
+    printCostToman,
     accessoriesCostToman: input.accessoriesCostToman,
     otherCostToman: input.otherCostToman,
     baseCostToman,

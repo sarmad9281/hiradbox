@@ -1,10 +1,19 @@
-import type { AppSettings } from '../../shared/types';
+import type { AppSettings, QuantityPercentTier, QuantityRateTier } from '../../shared/types';
 import { DEFAULT_FORMULA_CONSTANTS } from '../../shared/pricing';
 
 export const SETTING_KEYS = [
   'board_trim_mm',
   'lid_clearance_mm',
   'cover_turn_in_mm',
+  'cover_paper_gsm',
+  'cover_paper_price_per_gram_toman',
+  'cellophane_price_per_cm2_toman',
+  'cover_waste_tiers',
+  'four_color_zinc_price_per_plate_toman',
+  'four_color_print_tiers',
+  'uv_price_per_box_toman',
+  'uv_minimum_quantity',
+  'uv_stencil_cost_toman',
   'default_profit_percent',
   'default_tax_percent',
   'quote_validity_days',
@@ -21,6 +30,15 @@ export const SETTING_LABELS: Record<SettingKey, string> = {
   board_trim_mm: 'حاشیه برش مقوا (BOARD_TRIM)',
   lid_clearance_mm: 'لقی درب (LID_CLEARANCE)',
   cover_turn_in_mm: 'تا خوردگی روکش (COVER_TURN_IN)',
+  cover_paper_gsm: 'گرماژ کاغذ گلاسه',
+  cover_paper_price_per_gram_toman: 'نرخ هر گرم کاغذ گلاسه',
+  cellophane_price_per_cm2_toman: 'نرخ سلفون هر سانتی‌متر مربع',
+  cover_waste_tiers: 'پلکان درصد خرابی/پرت',
+  four_color_zinc_price_per_plate_toman: 'قیمت هر زینک چهاررنگ',
+  four_color_print_tiers: 'پلکان نرخ چاپ چهاررنگ',
+  uv_price_per_box_toman: 'نرخ UV به‌ازای هر جعبه',
+  uv_minimum_quantity: 'حداقل تیراژ UV',
+  uv_stencil_cost_toman: 'هزینه شابلون UV',
   default_profit_percent: 'درصد سود پیش‌فرض',
   default_tax_percent: 'درصد مالیات پیش‌فرض',
   quote_validity_days: 'مدت اعتبار پیش‌فاکتور (روز)',
@@ -31,10 +49,28 @@ export const SETTING_LABELS: Record<SettingKey, string> = {
   company_note: 'توضیح سربرگ',
 };
 
+export const DEFAULT_COVER_WASTE_TIERS: QuantityPercentTier[] = [
+  { minQuantity: 1, percent: 15 },
+  { minQuantity: 2000, percent: 8 },
+  { minQuantity: 3000, percent: 7 },
+  { minQuantity: 4000, percent: 6 },
+];
+
+export const DEFAULT_FOUR_COLOR_PRINT_TIERS: QuantityRateTier[] = [{ minQuantity: 1, ratePerBoxToman: 0 }];
+
 export const DEFAULT_SETTINGS: AppSettings = {
   boardTrimMm: DEFAULT_FORMULA_CONSTANTS.boardTrimMm,
   lidClearanceMm: DEFAULT_FORMULA_CONSTANTS.lidClearanceMm,
   coverTurnInMm: DEFAULT_FORMULA_CONSTANTS.coverTurnInMm,
+  coverPaperGsm: 130,
+  coverPaperPricePerGramToman: 550,
+  cellophanePricePerCm2Toman: 4,
+  coverWasteTiers: DEFAULT_COVER_WASTE_TIERS,
+  fourColorZincPricePerPlateToman: 1_700_000,
+  fourColorPrintTiers: DEFAULT_FOUR_COLOR_PRINT_TIERS,
+  uvPricePerBoxToman: 4_500,
+  uvMinimumQuantity: 1_000,
+  uvStencilCostToman: 1_000_000,
   defaultProfitPercent: 0,
   defaultTaxPercent: 0,
   quoteValidityDays: 7,
@@ -52,6 +88,67 @@ function num(raw: string | undefined, fallback: number): number {
   return Number.isFinite(value) ? value : fallback;
 }
 
+function parseJsonArray(raw: string | undefined): unknown[] | null {
+  if (raw === undefined) return null;
+  try {
+    const value: unknown = JSON.parse(raw);
+    return Array.isArray(value) ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+function parseWasteTiers(raw: string | undefined): QuantityPercentTier[] {
+  const parsed = parseJsonArray(raw);
+  if (!parsed) return DEFAULT_COVER_WASTE_TIERS.map((tier) => ({ ...tier }));
+  const tiers = parsed
+    .filter(
+      (item): item is QuantityPercentTier =>
+        typeof item === 'object' &&
+        item !== null &&
+        Number.isInteger((item as QuantityPercentTier).minQuantity) &&
+        (item as QuantityPercentTier).minQuantity >= 1 &&
+        Number.isFinite((item as QuantityPercentTier).percent) &&
+        (item as QuantityPercentTier).percent >= 0 &&
+        (item as QuantityPercentTier).percent <= 100,
+    )
+    .map((tier) => ({ minQuantity: tier.minQuantity, percent: tier.percent }))
+    .sort((a, b) => a.minQuantity - b.minQuantity);
+  if (
+    tiers.length === 0 ||
+    tiers[0]?.minQuantity !== 1 ||
+    new Set(tiers.map((tier) => tier.minQuantity)).size !== tiers.length
+  ) {
+    return DEFAULT_COVER_WASTE_TIERS.map((tier) => ({ ...tier }));
+  }
+  return tiers;
+}
+
+function parsePrintTiers(raw: string | undefined): QuantityRateTier[] {
+  const parsed = parseJsonArray(raw);
+  if (!parsed) return DEFAULT_FOUR_COLOR_PRINT_TIERS.map((tier) => ({ ...tier }));
+  const tiers = parsed
+    .filter(
+      (item): item is QuantityRateTier =>
+        typeof item === 'object' &&
+        item !== null &&
+        Number.isInteger((item as QuantityRateTier).minQuantity) &&
+        (item as QuantityRateTier).minQuantity >= 1 &&
+        Number.isInteger((item as QuantityRateTier).ratePerBoxToman) &&
+        (item as QuantityRateTier).ratePerBoxToman >= 0,
+    )
+    .map((tier) => ({ minQuantity: tier.minQuantity, ratePerBoxToman: tier.ratePerBoxToman }))
+    .sort((a, b) => a.minQuantity - b.minQuantity);
+  if (
+    tiers.length === 0 ||
+    tiers[0]?.minQuantity !== 1 ||
+    new Set(tiers.map((tier) => tier.minQuantity)).size !== tiers.length
+  ) {
+    return DEFAULT_FOUR_COLOR_PRINT_TIERS.map((tier) => ({ ...tier }));
+  }
+  return tiers;
+}
+
 export function settingsFromRows(rows: { key: string; value: string; updated_at: string }[]): AppSettings {
   const map = new Map(rows.map((row) => [row.key, row]));
   const get = (key: SettingKey) => map.get(key)?.value;
@@ -60,6 +157,24 @@ export function settingsFromRows(rows: { key: string; value: string; updated_at:
     boardTrimMm: num(get('board_trim_mm'), DEFAULT_SETTINGS.boardTrimMm),
     lidClearanceMm: num(get('lid_clearance_mm'), DEFAULT_SETTINGS.lidClearanceMm),
     coverTurnInMm: num(get('cover_turn_in_mm'), DEFAULT_SETTINGS.coverTurnInMm),
+    coverPaperGsm: num(get('cover_paper_gsm'), DEFAULT_SETTINGS.coverPaperGsm),
+    coverPaperPricePerGramToman: num(
+      get('cover_paper_price_per_gram_toman'),
+      DEFAULT_SETTINGS.coverPaperPricePerGramToman,
+    ),
+    cellophanePricePerCm2Toman: num(
+      get('cellophane_price_per_cm2_toman'),
+      DEFAULT_SETTINGS.cellophanePricePerCm2Toman,
+    ),
+    coverWasteTiers: parseWasteTiers(get('cover_waste_tiers')),
+    fourColorZincPricePerPlateToman: num(
+      get('four_color_zinc_price_per_plate_toman'),
+      DEFAULT_SETTINGS.fourColorZincPricePerPlateToman,
+    ),
+    fourColorPrintTiers: parsePrintTiers(get('four_color_print_tiers')),
+    uvPricePerBoxToman: num(get('uv_price_per_box_toman'), DEFAULT_SETTINGS.uvPricePerBoxToman),
+    uvMinimumQuantity: num(get('uv_minimum_quantity'), DEFAULT_SETTINGS.uvMinimumQuantity),
+    uvStencilCostToman: num(get('uv_stencil_cost_toman'), DEFAULT_SETTINGS.uvStencilCostToman),
     defaultProfitPercent: num(get('default_profit_percent'), DEFAULT_SETTINGS.defaultProfitPercent),
     defaultTaxPercent: num(get('default_tax_percent'), DEFAULT_SETTINGS.defaultTaxPercent),
     quoteValidityDays: num(get('quote_validity_days'), DEFAULT_SETTINGS.quoteValidityDays),
@@ -84,6 +199,15 @@ export function settingsToRowValues(settings: AppSettings): Record<SettingKey, s
     board_trim_mm: String(settings.boardTrimMm),
     lid_clearance_mm: String(settings.lidClearanceMm),
     cover_turn_in_mm: String(settings.coverTurnInMm),
+    cover_paper_gsm: String(settings.coverPaperGsm),
+    cover_paper_price_per_gram_toman: String(settings.coverPaperPricePerGramToman),
+    cellophane_price_per_cm2_toman: String(settings.cellophanePricePerCm2Toman),
+    cover_waste_tiers: JSON.stringify(settings.coverWasteTiers),
+    four_color_zinc_price_per_plate_toman: String(settings.fourColorZincPricePerPlateToman),
+    four_color_print_tiers: JSON.stringify(settings.fourColorPrintTiers),
+    uv_price_per_box_toman: String(settings.uvPricePerBoxToman),
+    uv_minimum_quantity: String(settings.uvMinimumQuantity),
+    uv_stencil_cost_toman: String(settings.uvStencilCostToman),
     default_profit_percent: String(settings.defaultProfitPercent),
     default_tax_percent: String(settings.defaultTaxPercent),
     quote_validity_days: String(settings.quoteValidityDays),

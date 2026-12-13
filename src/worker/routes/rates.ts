@@ -289,8 +289,8 @@ function coverFields(body: Record<string, unknown>) {
   const sheetWidthMm = v.number('sheetWidthMm', 'عرض شیت', { required: true, min: 1, max: 5000 });
   const sheetLengthMm = v.number('sheetLengthMm', 'طول شیت', { required: true, min: 1, max: 5000 });
   const pricePerSheetToman = v.number('pricePerSheetToman', 'قیمت هر شیت', {
-    required: true,
-    min: 0,
+    required: kind !== 'glossy',
+    min: kind === 'glossy' ? 0 : 1,
     max: 1_000_000_000,
     integer: true,
   });
@@ -303,7 +303,7 @@ function coverFields(body: Record<string, unknown>) {
     kind: kind!,
     sheetWidthMm: Math.round(sheetWidthMm!),
     sheetLengthMm: Math.round(sheetLengthMm!),
-    pricePerSheetToman: Math.round(pricePerSheetToman!),
+    pricePerSheetToman: Math.round(pricePerSheetToman ?? 0),
     effectiveFrom: effectiveFrom!,
     active: active ?? true,
     note: note ?? null,

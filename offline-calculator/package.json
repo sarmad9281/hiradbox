@@ -1,0 +1,42 @@
+{
+  "name": "hiradbox-offline-calculator",
+  "private": true,
+  "version": "1.0.0",
+  "description": "محاسبه‌گر آفلاین هیراد باکس — ویندوز و اندروید (Tauri 2 + React + TypeScript)",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b tsconfig.json && vite build",
+    "preview": "vite preview --host 0.0.0.0 --port 4180",
+    "test": "vitest run",
+    "typecheck": "tsc -b tsconfig.json",
+    "tauri": "tauri",
+    "android:offline": "node scripts/android-offline.mjs",
+    "lint": "node scripts/lint-check.mjs",
+    "cargo:fmt": "cd src-tauri && cargo fmt --check",
+    "cargo:check": "cd src-tauri && cargo check",
+    "cargo:test": "cd src-tauri && cargo test",
+    "build:windows": "tauri build",
+    "android:init": "tauri android init",
+    "android:apk": "tauri android build -- --apk",
+    "license:keygen": "node scripts/license-tool.mjs keygen",
+    "license:issue": "node scripts/license-tool.mjs issue",
+    "engine:check": "node scripts/sync-engine.mjs"
+  },
+  "dependencies": {
+    "jalaali-js": "^2.0.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "vazirmatn": "^33.0.3"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.9.1",
+    "@types/node": "^24.19.4",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "typescript": "^5.9.3",
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
+  }
+}

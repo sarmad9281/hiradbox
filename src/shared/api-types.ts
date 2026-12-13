@@ -93,8 +93,14 @@ export interface QuoteInput {
   quantity: number;
   boardRateId: string;
   coverRateId: string;
+  /** درصد خرابیِ برگزیده‌شده از پلکان تنظیمات؛ مقدار ورودی کلاینت نادیده گرفته می‌شود. */
   wastePercent: number;
   extraCoverSheets: number;
+  fourColorPrintEnabled: boolean;
+  uvEnabled: boolean;
+  uvAreaWidthCm: number;
+  uvAreaHeightCm: number;
+  uvFilmCostToman: number;
   servicesCostToman: number;
   printCostToman: number;
   accessoriesCostToman: number;

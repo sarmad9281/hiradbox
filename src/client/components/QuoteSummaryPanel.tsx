@@ -1,5 +1,6 @@
 import type { QuotePreviewResponse } from '../../shared/api-types';
 import { formatMm, formatNumber, formatPercent, formatToman } from '../lib/format';
+import { pricingLineItems } from '../lib/pricing-display';
 import { Alert, Loading } from './ui';
 import { SheetLegend, SheetMap } from './SheetMap';
 
@@ -111,8 +112,10 @@ export function QuoteSummaryPanel({
             <dd className="mono">{formatNumber(boardPlan.setsPerSheet)}</dd>
             <dt>ورق موردنیاز</dt>
             <dd className="mono">{formatNumber(result.quantities.boardSheets)}</dd>
-            <dt>پرت</dt>
+            <dt>پرت هندسی چیدمان</dt>
             <dd className="mono">{formatPercent(boardPlan.wastePercent)}</dd>
+            <dt>درصد خرابی تیراژ</dt>
+            <dd className="mono">{formatPercent(result.quantities.wastePercent)}</dd>
             <dt>ورق</dt>
             <dd className="mono">
               {formatNumber(boardRate.sheetWidthMm)} × {formatNumber(boardRate.sheetLengthMm)} mm
@@ -177,28 +180,10 @@ export function QuoteSummaryPanel({
 
       <div className="card" style={{ marginBottom: 0 }}>
         <h3 className="card__title">جمع هزینه‌ها</h3>
-        <div className="summary-line">
-          <span>
-            مقوا ({formatNumber(result.quantities.boardSheets)} ورق ×{' '}
-            {formatToman(Math.round(boardRate.pricePerKgToman * boardRate.sheetWeightKg))})
-          </span>
-          <span className="summary-line__value">{formatToman(result.pricing.boardCostToman)}</span>
-        </div>
-        <div className="summary-line">
-          <span>
-            روکش ({formatNumber(result.quantities.coverSheets)} شیت × {formatToman(coverRate.pricePerSheetToman)})
-          </span>
-          <span className="summary-line__value">{formatToman(result.pricing.coverCostToman)}</span>
-        </div>
-        {[
-          ['خدمات و اجرت دستی', result.pricing.servicesCostToman],
-          ['چاپ و سلفون دستی', result.pricing.printCostToman],
-          ['متعلقات دستی', result.pricing.accessoriesCostToman],
-          ['سایر هزینه‌ها', result.pricing.otherCostToman],
-        ].map(([label, value]) => (
-          <div className="summary-line" key={String(label)}>
+        {pricingLineItems(result.pricing).map(({ label, amountToman }) => (
+          <div className="summary-line" key={label}>
             <span>{label}</span>
-            <span className="summary-line__value">{formatToman(Number(value))}</span>
+            <span className="summary-line__value">{formatToman(amountToman)}</span>
           </div>
         ))}
         <div className="summary-line" style={{ fontWeight: 700 }}>
