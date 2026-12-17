@@ -2,11 +2,11 @@
 /**
  * تطبیق شناسه نسخه منتشرشده با build محلی (TASK-001 §6).
  *
- * روش: نام فایل‌های هش‌دارشدهٔ `/assets/*` که صفحهٔ زنده از آن‌ها استفاده می‌کند
- * با همان فایل‌ها در `dist/client` محلی مقایسه می‌شود. چون Vite برای هر commit
- * همان ورودی‌ها را به همان هش تبدیل می‌کند، برابری این مجموعه یعنی «سایت زنده
- * همین build را دارد». `/sw.js` (بدون هش) هم به‌صورت افزایشی با `public/sw.js`
- * مقایسه می‌شود.
+ * روش (دو لایه): (۱) نام فایل‌های هش‌دارشدهٔ `/assets/*` صفحهٔ زنده در برابر
+ * `dist/client` محلی؛ (۲) هش SHA-256 خودِ `index.html` (پوستهٔ HTML) چون تغییرهایی
+ * مثل اسکریپت بوت خارج از نمودار ماژول‌ها فقط در همین فایل عوض می‌شوند و هش
+ * assetها را جابه‌جا نمی‌کنند. تطبیق کامل = هر دو لایه برابرند. `/sw.js` (بدون
+ * هش) هم به‌صورت افزایشی با `public/sw.js` مقایسه می‌شود.
  *
  * استفاده:
  *   node scripts/check-live-version.mjs <site-url> [--wait-minutes N]
@@ -54,6 +54,13 @@ function sha256(buffer) {
   return createHash('sha256').update(buffer).digest('hex');
 }
 
+/** نتیجه را به‌صورت annotation در GitHub Actions ثبت می‌کند تا بدون دسترسی به لاگ قابل خواندن باشد. */
+function emitNotice(message) {
+  if (process.env.GITHUB_ACTIONS !== 'true') return;
+  const escaped = message.replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A');
+  console.log(`::notice title=Live version check::${escaped}`);
+}
+
 async function fetchText(path) {
   const url = new URL(path, baseUrl);
   if (url.origin !== baseUrl.origin) throw new Error(`refusing cross-origin URL: ${url.origin}`);
@@ -68,10 +75,12 @@ async function fetchText(path) {
 
 let localIndex;
 let localAssets;
+let localIndexHash;
 let localSwHash;
 try {
   localIndex = await readFile(join(LOCAL_DIST, 'index.html'), 'utf8');
   localAssets = extractAssets(localIndex);
+  localIndexHash = sha256(Buffer.from(localIndex, 'utf8'));
   localSwHash = sha256(await readFile(LOCAL_SW));
 } catch (error) {
   console.error(`Cannot read local build in ${LOCAL_DIST} (run \`npm run build\` first): ${error.message}`);
@@ -94,6 +103,8 @@ for (;;) {
     const assetsMatch =
       liveAssets.length > 0 && liveAssets.length === localAssets.length &&
       liveAssets.every((asset, index) => asset === localAssets[index]);
+    const liveIndexHash = sha256(Buffer.from(live.text, 'utf8'));
+    const shellMatch = liveIndexHash === localIndexHash;
 
     let swNote = '';
     let swMatch = null;
@@ -106,15 +117,26 @@ for (;;) {
       swNote = `sw.js not compared: ${error.message}`;
     }
 
-    console.log(`Attempt ${attempt}: live assets = ${liveAssets.length}, local assets = ${localAssets.length}`);
-    if (assetsMatch) {
-      console.log(`✓ Version match confirmed: live site serves this build (${localAssets.length} asset files).`);
+    console.log(
+      `Attempt ${attempt}: assets ${assetsMatch ? 'match' : 'DIFFER'} (${liveAssets.length} live / ${localAssets.length} local), ` +
+        `index.html shell ${shellMatch ? 'match' : 'DIFFER'} (live=${liveIndexHash.slice(0, 12)}… local=${localIndexHash.slice(0, 12)}…)`,
+    );
+    emitNotice(
+      `assets=${assetsMatch ? 'match' : 'differ'}; shell=${shellMatch ? 'match' : 'differ'}; ` +
+        `liveAssets=${liveAssets.length}; localAssets=${localAssets.length}`,
+    );
+
+    if (assetsMatch && shellMatch) {
+      console.log(`✓ Version match confirmed: live site serves this commit's build (${localAssets.length} asset files + identical HTML shell).`);
       console.log(`  ${swNote}`);
       process.exit(0);
     }
     const onlyLive = liveAssets.filter((asset) => !localAssets.includes(asset));
     const onlyLocal = localAssets.filter((asset) => !liveAssets.includes(asset));
-    lastError = `live and local builds differ (only-live: ${onlyLive.join(', ') || '-'}; only-local: ${onlyLocal.join(', ') || '-'})`;
+    const parts = [];
+    if (!assetsMatch) parts.push(`assets differ (only-live: ${onlyLive.join(', ') || '-'}; only-local: ${onlyLocal.join(', ') || '-'})`);
+    if (!shellMatch) parts.push('HTML shell differs (index-only changes such as the boot script are not in asset names)');
+    lastError = parts.join(' | ');
     console.log(`✗ ${lastError}`);
     if (swMatch === false) console.log(`  ${swNote}`);
   } catch (error) {
