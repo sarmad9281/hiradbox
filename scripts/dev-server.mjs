@@ -68,7 +68,7 @@ const vite = await createViteServer({
 let wranglerReady = false;
 for (let i = 0; i < 120; i += 1) {
   try {
-    const res = await fetch(`http://127.0.0.1:${WRANGLER_PORT}/api/health`);
+    const res = await fetch(`http://127.0.0.1:${WRANGLER_PORT}/api/health/live`);
     if (res.ok) {
       wranglerReady = true;
       break;
@@ -82,7 +82,18 @@ for (let i = 0; i < 120; i += 1) {
 if (!wranglerReady) {
   console.error('[dev] wrangler dev did not become ready in time. Continuing anyway…');
 } else {
-  console.info('[dev] wrangler dev is ready.');
+  console.info('[dev] wrangler dev is live.');
+  try {
+    const readiness = await fetch(`http://127.0.0.1:${WRANGLER_PORT}/api/health`);
+    if (!readiness.ok) {
+      const payload = await readiness.json().catch(() => null);
+      console.warn('[dev] Worker is live but application readiness is degraded:', payload?.data ?? readiness.status);
+    } else {
+      console.info('[dev] application readiness checks passed.');
+    }
+  } catch (error) {
+    console.warn('[dev] unable to check application readiness:', error instanceof Error ? error.message : error);
+  }
 }
 
 const server = createServer((req, res) => {

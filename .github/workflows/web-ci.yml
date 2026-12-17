@@ -1,0 +1,93 @@
+name: Web build and production smoke test
+
+on:
+  push:
+    paths:
+      - '.github/workflows/web-ci.yml'
+      - '.nvmrc'
+      - 'migrations/**'
+      - 'public/**'
+      - 'scripts/**'
+      - 'src/**'
+      - 'tests/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'tsconfig*.json'
+      - 'vite.config.ts'
+      - 'vitest.config.ts'
+      - 'wrangler.jsonc'
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/web-ci.yml'
+      - '.nvmrc'
+      - 'migrations/**'
+      - 'public/**'
+      - 'scripts/**'
+      - 'src/**'
+      - 'tests/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'tsconfig*.json'
+      - 'vite.config.ts'
+      - 'vitest.config.ts'
+      - 'wrangler.jsonc'
+  workflow_dispatch:
+    inputs:
+      base_url:
+        description: Deployed HiradBox URL (defaults to the current workers.dev production URL)
+        required: false
+        type: string
+        default: https://hiradboxsarmad.pajooheshyar.workers.dev
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    name: Lint, test, build and validate Worker assets
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Test
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
+      - name: Validate Wrangler deployment bundle
+        run: npx wrangler deploy --dry-run
+
+  production-smoke:
+    name: Check the deployed production site
+    if: ${{ github.event_name == 'push' || github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      HIRADBOX_URL: ${{ inputs.base_url || 'https://hiradboxsarmad.pajooheshyar.workers.dev' }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+
+      - name: Check production website, assets and APIs
+        run: npm run smoke:site

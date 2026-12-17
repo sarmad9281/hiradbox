@@ -56,7 +56,7 @@ tests/               Vitest: فرمول، شیت‌بندی، قیمت‌گذا�
 
 ## ۲) پیش‌نیازها
 
-- Node.js 22 یا بالاتر (تست‌ها از `node:sqlite` استفاده می‌کنند)
+- Node.js نسخهٔ 22.12 یا بالاتر؛ `.nvmrc` شاخهٔ Node 22 را برای توسعه و CI مشخص می‌کند و Wrangler به 22.12+ نیاز دارد.
 - حساب Cloudflare (برای استقرار)
 - Wrangler به‌صورت وابستگی توسعه نصب می‌شود؛ نیازی به نصب سراسری نیست.
 
@@ -82,7 +82,7 @@ npm run dev                        # http://localhost:5173
 
 | نام | نوع | توضیح |
 | --- | --- | --- |
-| `SESSION_SECRET` | راز (Secret) | کلید امضای توکن نشست (حداقل ۳۲ کاراکتر). محلی در `.dev.vars`، در پروداکشن با `wrangler secret put`. |
+| `SESSION_SECRET` | راز (Secret) | کلید امضای توکن نشست (حداقل ۱۶ کاراکتر؛ ۳۲ یا بیشتر ترجیح دارد). محلی در `.dev.vars`، در پروداکشن با `wrangler secret put`. |
 | `DB` | اتصال D1 | در `wrangler.jsonc` تعریف شده (`database_name = hiradboxsarmad-db`). |
 | `ASSETS` | اتصال Assets | فایل‌های ساخته‌شده SPA. |
 
@@ -303,8 +303,9 @@ npm run db:export:remote      # پشتیبان‌گیری: خروجی SQL در b
 | `npm run test` | اجرای تست‌های Vitest |
 | `npm run lint` | ESLint روی کل پروژه |
 | `npm run typecheck` | `tsc --noEmit` برای کلاینت، Worker و ابزارها |
-| `npm run build` | typecheck + ساخت SPA در `dist/client` |
-| `npm run deploy` | build + `wrangler deploy` |
+| `npm run build` | بررسی حداقل Node، typecheck و ساخت SPA در `dist/client` |
+| `npm run deploy` | build + مهاجرت D1 راه دور + انتشار Worker |
+| `npm run smoke:site -- https://<آدرس-سایت>` | بررسی صفحه، فایل‌های JS/CSS، مسیرهای SPA، API، D1 و تنظیم ورود روی نسخهٔ منتشرشده |
 
 `npm run build` باید پیش از `deploy` موفق باشد چون Worker فایل‌های `dist/client` را سرو می‌کند.
 
@@ -332,18 +333,21 @@ tests/permissions.test.ts   دامنه manage_users (فقط کارمند)، مح
 ```bash
 npx wrangler login
 npx wrangler d1 create hiradboxsarmad-db          # اگر از قبل ساخته نشده (شناسه را در wrangler.jsonc بگذارید)
-npx wrangler secret put SESSION_SECRET      # مقدار بلند تصادفی
-npm run db:migrate:remote
-npm run deploy
+npx wrangler secret put SESSION_SECRET      # مقدار تصادفی حداقل ۱۶ کاراکتری؛ ۳۲+ بهتر است
+npm run deploy                            # build + اجرای مهاجرت‌های اعمال‌نشده + deploy
 ```
 
 سپس اولین بازدید → `/setup` برای ساخت مدیر.
 
 ### استقرار از GitHub (Workers Builds)
 
-- مخزن را به Cloudflare Workers وصل کنید، دستور build: `npm run build`، دستور deploy: `npx wrangler deploy`
-- `SESSION_SECRET` را در بخش Secrets پروژه تنظیم کنید (نه در مخزن)
-- مهاجرت‌های D1 را یک‌بار با `npm run db:migrate:remote` اجرا کنید
+- Worker هدف این مخزن در `wrangler.jsonc` با نام **`hiradboxsarmad`** تنظیم شده است؛ `hiradbox` نام سرویس قدیمی است و نباید به‌عنوان آدرس جاری به مدیران داده شود، مگر آنکه عمداً به نسخهٔ جدید هدایت شده باشد.
+- دستور build: `npm run build`؛ دستور deploy: `npm run deploy:worker`. این فرمان ابتدا مهاجرت‌های اعمال‌نشدهٔ D1 را اجرا می‌کند و بعد Worker را منتشر می‌کند؛ اجرای دوبارهٔ مهاجرت‌ها بی‌خطر است. محیط Build را روی Node.js نسخهٔ **22.12 یا بالاتر** تنظیم کنید؛ `.nvmrc` نسخهٔ درخواستی را مشخص می‌کند و guard ابتدای build در صورت نسخهٔ ناسازگار، ساخت را با پیام روشن متوقف می‌کند.
+- `SESSION_SECRET` را جداگانه در Secrets همان Worker فعال (`hiradboxsarmad`) تنظیم کنید؛ Secret سرویس قدیمی به Worker تازه منتقل نمی‌شود. مقدار تصادفی باید حداقل ۱۶ کاراکتر باشد (۳۲ یا بیشتر ترجیح دارد) و نباید در مخزن commit شود.
+- در استقرار خودکار، `npm run deploy:worker` مهاجرت‌های اعمال‌نشده را پیش از انتشار اجرا می‌کند؛ برای اجرای دستی همچنان `npm run db:migrate:remote` در دسترس است.
+- پیش از اعلام تحویل، `GET /api/health/live` باید `200` بدهد و `GET /api/health` باید `200` با وضعیت `ok` برگرداند. در پاسخ `503`، فیلدهای `database` و `authentication` علت آماده‌نبودن را مشخص می‌کنند؛ هیچ secretای در پاسخ نمایش داده نمی‌شود.
+- آزمون نسخهٔ واقعی: `npm run smoke:site -- https://<آدرس-واقعی>`. در GitHub Actions نیز workflow دستی **Web build and production smoke test** همین بررسی را روی URL واردشده اجرا می‌کند.
+- آدرس `workers.dev` در بعضی شبکه‌ها/کشورها ممکن است قابل‌دسترسی نباشد. اگر Worker و health check سالم‌اند ولی فقط مدیر از شبکهٔ خاصی سایت را باز نمی‌کند، دامنهٔ سفارشیِ در دسترس همان شبکه و آزمون از همان اینترنت لازم است؛ نام دامنه را حدس نزنید.
 
 ### پشتیبان‌گیری
 

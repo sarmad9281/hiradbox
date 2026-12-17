@@ -41,9 +41,12 @@ export interface TestClient {
   close: () => void;
 }
 
-export function createClient(): TestClient {
+export function createClient(sessionSecret: string | null = SESSION_SECRET): TestClient {
   const db = createTestDatabase();
-  const env = { DB: db, SESSION_SECRET } as never;
+  const env = {
+    DB: db,
+    ...(sessionSecret === null ? {} : { SESSION_SECRET: sessionSecret }),
+  } as never;
 
   const request: TestClient['request'] = async (path, options = {}) => {
     const headers: Record<string, string> = { Origin: options.origin ?? 'http://localhost' };

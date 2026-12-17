@@ -12,11 +12,60 @@ afterEach(() => {
 });
 
 describe('سلامت و راه‌اندازی اولیه', () => {
-  it('health بدون ورود در دسترس است', async () => {
+  it('health بدون ورود در دسترس است و آمادگی پایگاه داده و secret را بررسی می‌کند', async () => {
     const response = await client.request('/api/health');
     expect(response.status).toBe(200);
     expect(response.data.data.database).toBe('ok');
+    expect(response.data.data.authentication).toBe('configured');
+    expect(response.data.data.status).toBe('ok');
     expect(response.raw.headers.get('cache-control')).toContain('no-store');
+  });
+
+  it('آستانهٔ سازگار secret شانزده کاراکتر است', async () => {
+    const minimumSecretClient = createClient('x'.repeat(16));
+    const tooShortSecretClient = createClient('x'.repeat(15));
+    try {
+      const minimumSecret = await minimumSecretClient.request('/api/health');
+      expect(minimumSecret.status).toBe(200);
+      expect(minimumSecret.data.data.authentication).toBe('configured');
+
+      const tooShortSecret = await tooShortSecretClient.request('/api/health');
+      expect(tooShortSecret.status).toBe(503);
+      expect(tooShortSecret.data.data.authentication).toBe('misconfigured');
+    } finally {
+      minimumSecretClient.close();
+      tooShortSecretClient.close();
+    }
+  });
+
+  it('liveness حتی هنگام پیکربندی ناقص پاسخ می‌دهد و readiness را 503 می‌کند', async () => {
+    const unconfiguredClient = createClient(null);
+    try {
+      const live = await unconfiguredClient.request('/api/health/live');
+      expect(live.status).toBe(200);
+      expect(live.data.data.status).toBe('alive');
+
+      const readiness = await unconfiguredClient.request('/api/health/ready');
+      expect(readiness.status).toBe(503);
+      expect(readiness.data.data.database).toBe('ok');
+      expect(readiness.data.data.authentication).toBe('misconfigured');
+      expect(readiness.data.data.status).toBe('degraded');
+    } finally {
+      unconfiguredClient.close();
+    }
+  });
+
+  it('readiness خرابی اتصال D1 را از سالم بودن Worker جدا می‌کند', async () => {
+    const unavailableClient = createClient();
+    unavailableClient.close();
+
+    const live = await unavailableClient.request('/api/health/live');
+    expect(live.status).toBe(200);
+
+    const readiness = await unavailableClient.request('/api/health');
+    expect(readiness.status).toBe(503);
+    expect(readiness.data.data.database).toBe('error');
+    expect(readiness.data.data.authentication).toBe('configured');
   });
 
   it('در ابتدا راه‌اندازی لازم است', async () => {
