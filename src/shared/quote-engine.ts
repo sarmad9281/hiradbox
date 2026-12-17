@@ -8,6 +8,7 @@ import {
   computePricing,
   planBoardCutting,
   planCoverCutting,
+  tierForQuantity,
   toRial,
   type BoardPlan,
   type BoardPlanResult,
@@ -18,6 +19,20 @@ import {
   type PartDimensions,
   type PricingBreakdown,
 } from './pricing';
+import type { AppSettings, QuantityPercentTier, QuantityRateTier } from './types';
+
+export type QuoteEnginePricingSettings = Pick<
+  AppSettings,
+  | 'coverPaperGsm'
+  | 'coverPaperPricePerGramToman'
+  | 'cellophanePricePerCm2Toman'
+  | 'coverWasteTiers'
+  | 'fourColorZincPricePerPlateToman'
+  | 'fourColorPrintTiers'
+  | 'uvPricePerBoxToman'
+  | 'uvMinimumQuantity'
+  | 'uvStencilCostToman'
+>;
 
 export interface QuoteEngineBoardRate {
   id: string;
@@ -44,9 +59,14 @@ export interface QuoteEngineInput {
   baseHeightMm: number;
   lidHeightMm: number;
   quantity: number;
-  wastePercent: number;
   extraCoverSheets: number;
+  fourColorPrintEnabled: boolean;
+  uvEnabled: boolean;
+  uvAreaWidthCm: number;
+  uvAreaHeightCm: number;
+  uvFilmCostToman: number;
   servicesCostToman: number;
+  /** هزینه چاپ/سلفون اضافی که خارج از نرخ‌های خودکار وارد می‌شود */
   printCostToman: number;
   accessoriesCostToman: number;
   otherCostToman: number;
@@ -87,13 +107,45 @@ export interface QuoteEngineResult {
   warnings: string[];
 }
 
+export interface GlossyCoverSheetCosts {
+  paperCostToman: number;
+  cellophaneCostToman: number;
+}
+
+/** قیمت پایه کاغذ گلاسه و سلفون برای یک شیت؛ خروجی عمداً اعشاری می‌ماند تا گردکردن در جمع سفارش انجام شود. */
+export function calculateGlossyCoverSheetCosts(
+  sheetWidthMm: number,
+  sheetLengthMm: number,
+  settings: Pick<
+    QuoteEnginePricingSettings,
+    'coverPaperGsm' | 'coverPaperPricePerGramToman' | 'cellophanePricePerCm2Toman'
+  >,
+): GlossyCoverSheetCosts {
+  const areaM2 = (sheetWidthMm / 1000) * (sheetLengthMm / 1000);
+  const areaCm2 = (sheetWidthMm / 10) * (sheetLengthMm / 10);
+  return {
+    paperCostToman: areaM2 * settings.coverPaperGsm * settings.coverPaperPricePerGramToman,
+    cellophaneCostToman: areaCm2 * settings.cellophanePricePerCm2Toman,
+  };
+}
+
+export function wastePercentForQuantity(quantity: number, tiers: readonly QuantityPercentTier[]): number {
+  return tierForQuantity(quantity, tiers)?.percent ?? 0;
+}
+
+function printRateForQuantity(quantity: number, tiers: readonly QuantityRateTier[]): QuantityRateTier | null {
+  return tierForQuantity(quantity, tiers);
+}
+
 export function computeQuote(
   input: QuoteEngineInput,
   constants: FormulaConstants,
   materials: QuoteEngineMaterials,
+  settings: QuoteEnginePricingSettings,
 ): QuoteEngineResult {
   const errors: string[] = [];
   const warnings: string[] = [];
+  const wastePercent = wastePercentForQuantity(input.quantity, settings.coverWasteTiers);
 
   const dimensions = computeExpandedDimensions(
     {
@@ -110,7 +162,7 @@ export function computeQuote(
     sheetWidthMm: materials.board.sheetWidthMm,
     sheetLengthMm: materials.board.sheetLengthMm,
     quantity: input.quantity,
-    wastePercent: input.wastePercent,
+    wastePercent,
   });
 
   const coverPlan = planCoverCutting({
@@ -129,15 +181,69 @@ export function computeQuote(
     : coverPlan.sheetsNeeded + Math.max(0, Math.trunc(input.extraCoverSheets));
 
   const boardPricePerSheetToman = boardSheetPrice(materials.board.pricePerKgToman, materials.board.sheetWeightKg);
-  const coverPricePerSheetToman = materials.cover.pricePerSheetToman;
+  const coverSheetBaseCosts =
+    materials.cover.kind === 'glossy'
+      ? calculateGlossyCoverSheetCosts(
+          materials.cover.sheetWidthMm,
+          materials.cover.sheetLengthMm,
+          settings,
+        )
+      : { paperCostToman: materials.cover.pricePerSheetToman, cellophaneCostToman: 0 };
+  const coverPaperCostToman = Math.round(coverSheetBaseCosts.paperCostToman * coverSheets);
+  const cellophaneCostToman = Math.round(coverSheetBaseCosts.cellophaneCostToman * coverSheets);
+  const coverWasteCostToman = Math.round(
+    (coverSheetBaseCosts.paperCostToman + coverSheetBaseCosts.cellophaneCostToman) *
+      coverSheets *
+      (wastePercent / 100),
+  );
+
+  let fourColorPrintCostToman = 0;
+  let fourColorZincCostToman = 0;
+  if (input.fourColorPrintEnabled) {
+    const tier = printRateForQuantity(input.quantity, settings.fourColorPrintTiers);
+    if (!tier || tier.ratePerBoxToman <= 0) {
+      errors.push('نرخ چاپ چهاررنگ برای این تیراژ در تنظیمات ثبت نشده است.');
+    } else {
+      fourColorPrintCostToman = Math.round(tier.ratePerBoxToman * input.quantity);
+    }
+    if (settings.fourColorZincPricePerPlateToman <= 0) {
+      errors.push('نرخ هر زینک چاپ چهاررنگ باید در تنظیمات بیشتر از صفر باشد.');
+    } else {
+      fourColorZincCostToman = Math.round(settings.fourColorZincPricePerPlateToman * 4);
+    }
+  }
+
+  let uvProductionCostToman = 0;
+  let uvStencilCostToman = 0;
+  let uvFilmCostToman = 0;
+  if (input.uvEnabled) {
+    if (input.quantity < settings.uvMinimumQuantity) {
+      errors.push(`حداقل تیراژ چاپ UV برابر ${settings.uvMinimumQuantity} عدد است.`);
+    }
+    if (settings.uvPricePerBoxToman <= 0) {
+      errors.push('نرخ چاپ UV به‌ازای هر جعبه باید در تنظیمات بیشتر از صفر باشد.');
+    } else {
+      uvProductionCostToman = Math.round(settings.uvPricePerBoxToman * input.quantity);
+    }
+    uvStencilCostToman = Math.round(settings.uvStencilCostToman);
+    uvFilmCostToman = Math.round(input.uvFilmCostToman);
+  }
 
   const pricing = computePricing({
     boardPricePerSheetToman,
     boardSheets,
-    coverPricePerSheetToman,
+    coverPricePerSheetToman: materials.cover.pricePerSheetToman,
     coverSheets,
+    coverPaperCostToman,
+    cellophaneCostToman,
+    coverWasteCostToman,
     servicesCostToman: input.servicesCostToman,
     printCostToman: input.printCostToman,
+    fourColorPrintCostToman,
+    fourColorZincCostToman,
+    uvProductionCostToman,
+    uvStencilCostToman,
+    uvFilmCostToman,
     accessoriesCostToman: input.accessoriesCostToman,
     otherCostToman: input.otherCostToman,
     discountToman: input.discountToman,
@@ -168,7 +274,7 @@ export function computeQuote(
     coverPlan,
     quantities: {
       quantity: input.quantity,
-      wastePercent: input.wastePercent,
+      wastePercent,
       piecesWithWaste: boardPlan.setsWithWaste,
       boardSheets,
       coverSheets,

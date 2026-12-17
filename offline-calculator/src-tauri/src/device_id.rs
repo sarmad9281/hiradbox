@@ -58,8 +58,8 @@ pub fn raw_hardware_id() -> Option<String> {
     None
 }
 
-/// شناسه هش‌شده دستگاه؛ اگر شناسه سخت‌افزاری نبود `None`.
-pub fn device_id() -> Option<String> {
+/// شناسه هش‌شده سخت‌افزار؛ اگر شناسه سخت‌افزاری نبود `None`.
+pub fn hardware_device_id() -> Option<String> {
     raw_hardware_id().map(|raw| hash_device_id(&raw))
 }
 

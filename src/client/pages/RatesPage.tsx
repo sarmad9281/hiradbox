@@ -85,7 +85,7 @@ export default function RatesPage() {
     <>
       <PageHeader
         title="نرخ‌ها"
-        subtitle="نرخ مقوا بر اساس قیمت هر کیلو و وزن ورق، و نرخ روکش بر اساس قیمت هر شیت"
+        subtitle="مقوا بر اساس قیمت هر کیلو و وزن؛ گلاسه از نرخ کاغذ و سلفون تنظیمات، انواع دیگر از نرخ شیت ثبت‌شده"
       />
 
       <div className="card" style={{ paddingBottom: '0.3rem' }}>
@@ -667,15 +667,25 @@ function CoverRatesSection({ isAdmin, includeInactive }: { isAdmin: boolean; inc
                     required
                     error={fieldErrors.sheetLengthMm}
                   />
-                  <NumberField
-                    label="قیمت هر شیت"
-                    value={form.pricePerSheetToman}
-                    onChange={(value) => setForm((prev) => ({ ...prev, pricePerSheetToman: value }))}
-                    suffix="تومان"
-                    integer
-                    required
-                    error={fieldErrors.pricePerSheetToman}
-                  />
+                  {form.kind === 'glossy' ? (
+                    <div className="field">
+                      <span className="field__label">قیمت شیت گلاسه</span>
+                      <strong>محاسبه خودکار از تنظیمات</strong>
+                      <span className="field__hint">گرماژ، نرخ کاغذ و سلفون در تنظیمات مدیر ثبت می‌شود.</span>
+                    </div>
+                  ) : (
+                    <NumberField
+                      label="قیمت هر شیت"
+                      value={form.pricePerSheetToman}
+                      onChange={(value) => setForm((prev) => ({ ...prev, pricePerSheetToman: value }))}
+                      suffix="تومان"
+                      integer
+                      min={1}
+                      required
+                      error={fieldErrors.pricePerSheetToman}
+                      hint="برای روکش‌های غیرگلاسه، این قیمت در محاسبه استفاده می‌شود."
+                    />
+                  )}
                 </div>
                 <div className="grid grid--2">
                   <TextField
@@ -711,7 +721,8 @@ function CoverRatesSection({ isAdmin, includeInactive }: { isAdmin: boolean; inc
             </>
           ) : (
             <p className="tiny muted mb-0">
-              چرم و گالینگور در فاز اول محاسبه نمی‌شوند؛ فقط روکش کاغذی (گلاسه، فانتزی، چاپی یا عنوان سفارشی).
+              چرم و گالینگور در فاز اول محاسبه نمی‌شوند. گلاسه با گرماژ و نرخ‌های کاغذ/سلفون در تنظیمات محاسبه می‌شود؛ برای فانتزی، چاپی و
+              سفارشی نرخ شیت همین فهرست استفاده خواهد شد.
             </p>
           )}
         </div>
@@ -738,7 +749,7 @@ function CoverRatesSection({ isAdmin, includeInactive }: { isAdmin: boolean; inc
                   <th>عنوان</th>
                   <th>نوع</th>
                   <th>شیت</th>
-                  <th>قیمت شیت</th>
+                  <th>قیمت ثبت‌شده شیت</th>
                   <th>مؤثر از</th>
                   <th>وضعیت</th>
                   {isAdmin ? <th /> : null}
@@ -752,7 +763,9 @@ function CoverRatesSection({ isAdmin, includeInactive }: { isAdmin: boolean; inc
                     <td className="num">
                       {formatNumber(rate.sheetWidthMm)}×{formatNumber(rate.sheetLengthMm)}
                     </td>
-                    <td className="num">{formatToman(rate.pricePerSheetToman)}</td>
+                    <td className="num">
+                      {rate.kind === 'glossy' ? 'محاسبه از تنظیمات' : formatToman(rate.pricePerSheetToman)}
+                    </td>
                     <td className="tiny">{formatJalaliDate(rate.effectiveFrom)}</td>
                     <td>
                       <span className={`badge badge--${rate.active ? 'active' : 'inactive'}`}>
@@ -764,9 +777,11 @@ function CoverRatesSection({ isAdmin, includeInactive }: { isAdmin: boolean; inc
                         <button type="button" className="btn btn--sm" onClick={() => startEdit(rate)}>
                           ویرایش
                         </button>{' '}
-                        <button type="button" className="btn btn--sm" onClick={() => void newVersion(rate)}>
-                          نسخه جدید
-                        </button>{' '}
+                        {rate.kind !== 'glossy' ? (
+                          <button type="button" className="btn btn--sm" onClick={() => void newVersion(rate)}>
+                            نسخه جدید
+                          </button>
+                        ) : null}{' '}
                         <button type="button" className="btn btn--sm" onClick={() => void toggleActive(rate)}>
                           {rate.active ? 'غیرفعال' : 'فعال'}
                         </button>{' '}

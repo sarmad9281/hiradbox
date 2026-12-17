@@ -27,26 +27,55 @@ fn now_unix() -> i64 {
         .unwrap_or(0)
 }
 
-fn state_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+fn app_data_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     let dir = app.path().app_data_dir().map_err(|error| error.to_string())?;
     fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
-    Ok(dir.join("trial-state.json"))
+    Ok(dir)
+}
+
+fn state_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    Ok(app_data_dir(app)?.join("trial-state.json"))
+}
+
+/// شناسه نهایی دستگاه همیشه در Rust تعیین می‌شود. در ویندوز از شناسه
+/// سخت‌افزاری هش‌شده استفاده می‌کنیم؛ در پلتفرم‌هایی که آن شناسه در دسترس
+/// نیست، Rust یک شناسه نصب پایدار می‌سازد و در app-data نگه می‌دارد.
+/// بنابراین verifier هیچ شناسه‌ای را از WebView قابل اعتماد فرض نمی‌کند.
+fn authoritative_device_id(app: &tauri::AppHandle) -> Result<(String, &'static str), String> {
+    if let Some(id) = device_id::hardware_device_id() {
+        return Ok((id, "hardware"));
+    }
+
+    let path = app_data_dir(app)?.join("installation-device-id");
+    match fs::read_to_string(&path) {
+        Ok(value) if !value.trim().is_empty() => return Ok((value.trim().to_string(), "installation")),
+        Ok(_) => return Err("installation-device-id-empty".to_string()),
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error.to_string()),
+        Err(_) => {}
+    }
+
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_nanos())
+        .unwrap_or(0);
+    let seed = format!("{}:{}:{}", nanos, std::process::id(), path.display());
+    let id = device_id::hash_device_id(&seed);
+    fs::write(&path, &id).map_err(|error| error.to_string())?;
+    Ok((id, "installation"))
 }
 
 #[derive(Serialize)]
 struct DeviceIdResponse {
     /// شناسه **نهایی**: Rust آن را یک بار هش کرده است. لایه JavaScript نباید
     /// دوباره هش کند (سند بازبینی §۵). شناسه خام هرگز به UI نمی‌رسد.
-    final_device_id: Option<String>,
+    final_device_id: String,
     source: &'static str,
 }
 
 #[tauri::command]
-fn device_id() -> DeviceIdResponse {
-    match device_id::device_id() {
-        Some(hashed) => DeviceIdResponse { final_device_id: Some(hashed), source: "hardware" },
-        None => DeviceIdResponse { final_device_id: None, source: "installation" },
-    }
+fn device_id(app: tauri::AppHandle) -> Result<DeviceIdResponse, String> {
+    let (final_device_id, source) = authoritative_device_id(&app)?;
+    Ok(DeviceIdResponse { final_device_id, source })
 }
 
 #[derive(Serialize)]
@@ -63,11 +92,14 @@ fn license_key_status() -> LicenseKeyStatus {
 }
 
 #[tauri::command]
-fn verify_license(license_json: String, device_id: String) -> Result<license::LicenseCheck, String> {
+fn verify_license(app: tauri::AppHandle, license_json: String) -> Result<license::LicenseCheck, String> {
     let parsed: license::License = serde_json::from_str(&license_json).map_err(|error| error.to_string())?;
+    // کنترل امنیتی مهم: شناسه مورد تطبیق را خود Rust به دست می‌آورد. WebView
+    // نمی‌تواند با فرستادن شناسه دلخواه، مجوز دستگاه دیگری را معتبر کند.
+    let (native_device_id, _) = authoritative_device_id(&app)?;
     Ok(license::verify_license(
         &parsed,
-        &device_id,
+        &native_device_id,
         &license::license_public_key(),
         now_unix(),
     ))

@@ -3,11 +3,6 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
-    <link
-      rel="stylesheet"
-      href="https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/Vazirmatn-font-face.css"
-    />
     <meta name="description" content="سامانه داخلی هیراد باکس - ثبت استعلام و صدور پیش‌فاکتور جعبه دوتکه" />
     <meta name="theme-color" content="#0f172a" />
     <meta name="color-scheme" content="light" />
@@ -21,6 +16,26 @@
   <body>
     <div id="root"></div>
     <noscript>برای استفاده از این سامانه باید JavaScript در مرورگر فعال باشد.</noscript>
+    <div
+      id="boot-status"
+      role="status"
+      aria-live="polite"
+      hidden
+      style="max-width:34rem;margin:18vh auto;padding:1.5rem;border:1px solid #dfe4ec;border-radius:12px;background:#fff;color:#1b2431;font:16px/1.9 system-ui,Tahoma,sans-serif;text-align:center"
+    >
+      <strong>سامانه هنوز بارگذاری نشده است.</strong>
+      <p>اتصال اینترنت را بررسی کنید. اگر چند لحظه دیگر صفحه باز نشد، دوباره تلاش کنید.</p>
+      <button id="boot-retry" type="button" style="padding:.65rem 1rem;border:0;border-radius:8px;background:#1d4ed8;color:#fff;font:inherit;cursor:pointer">
+        تلاش دوباره
+      </button>
+    </div>
+    <script>
+      document.getElementById('boot-retry')?.addEventListener('click', () => window.location.reload());
+      window.setTimeout(() => {
+        const status = document.getElementById('boot-status');
+        if (status && document.documentElement.dataset.appReady !== 'true') status.hidden = false;
+      }, 12000);
+    </script>
     <script type="module" src="/main.tsx"></script>
   </body>
 </html>

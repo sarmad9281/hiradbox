@@ -34,6 +34,14 @@ jni = "0.21"
 rand = "0.8"
 tempfile = "3"
 
+# APK آزمایشی با debug-signing ساخته می‌شود تا مستقیم روی گوشی نصب شود، اما
+# نمادهای حجیم Rust لازم نیستند. این تنظیم حجم نسخه تست را به‌طور محسوسی کم می‌کند.
+[profile.dev]
+opt-level = "s"
+debug = 0
+strip = "symbols"
+incremental = false
+
 [profile.release]
 codegen-units = 1
 lto = true

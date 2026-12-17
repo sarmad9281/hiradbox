@@ -2,6 +2,20 @@
    هیراد باکس — شیوه‌نامه رابط کاربری (فارسی، RTL، واکنش‌گرا)
    =========================================================================== */
 
+@font-face {
+  font-family: 'Vazirmatn';
+  src: url('/fonts/Vazirmatn-Regular.woff2') format('woff2');
+  font-weight: 400;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Vazirmatn';
+  src: url('/fonts/Vazirmatn-Bold.woff2') format('woff2');
+  font-weight: 700;
+  font-display: swap;
+}
+
 :root {
   --bg: #f4f6f9;
   --surface: #ffffff;
@@ -1217,4 +1231,202 @@ table.data td.actions {
     position: sticky;
     top: 4.4rem;
   }
+}
+
+/* --------------------------- Project progress ---------------------------- */
+.project-progress__summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+  border-inline-start: 4px solid var(--primary);
+}
+
+.project-progress__summary h2 {
+  margin: 0.2rem 0 0;
+  font-size: 1.15rem;
+}
+
+.project-progress__eyebrow,
+.project-progress__id {
+  color: var(--text-muted);
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.project-progress__section-heading,
+.project-progress__card-header,
+.project-progress__change-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.project-progress__section-heading {
+  margin: 1.4rem 0 0.75rem;
+}
+
+.project-progress__section-heading h2,
+.project-progress__change-header h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.project-progress__card {
+  margin-bottom: 0;
+}
+
+.project-progress__card-header {
+  align-items: flex-start;
+  margin-bottom: 0.7rem;
+}
+
+.project-progress__card-header h3 {
+  margin: 0.2rem 0 0;
+  font-size: 0.96rem;
+}
+
+.project-progress__percent {
+  white-space: nowrap;
+  color: var(--primary);
+  font-size: 1.2rem;
+}
+
+.project-progress__meter-row {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  margin-bottom: 0.7rem;
+}
+
+.project-progress__meter {
+  min-width: 5rem;
+  flex: 1;
+  height: 0.62rem;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--surface-2);
+}
+
+.project-progress__meter-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--primary);
+  transition: width 180ms ease;
+}
+
+.project-progress__meter-value {
+  min-width: 2.8rem;
+  color: var(--text);
+  font-size: 0.82rem;
+  font-weight: 700;
+  text-align: end;
+}
+
+.project-progress__meter-note {
+  margin-bottom: 0.7rem;
+  padding: 0.45rem 0.6rem;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--text-muted);
+  font-size: 0.8rem;
+}
+
+.project-progress__status {
+  color: var(--primary);
+  font-size: 0.84rem;
+  font-weight: 700;
+}
+
+.project-progress__next-step {
+  padding: 0.65rem 0.75rem;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  font-size: 0.83rem;
+}
+
+.project-progress__table-wrap {
+  margin-bottom: 1rem;
+}
+
+.project-progress__table {
+  min-width: 840px;
+}
+
+.project-progress__change-header {
+  margin-bottom: 0.65rem;
+}
+
+.project-progress__change-header > div {
+  display: flex;
+  align-items: baseline;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+}
+
+.project-progress__snapshot,
+.project-progress__open-items {
+  margin: 0;
+  padding-inline-start: 1.35rem;
+}
+
+.project-progress__snapshot {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 0.25rem 1rem;
+  padding: 0.7rem 2rem 0.7rem 0.7rem;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  font-size: 0.82rem;
+}
+
+.project-progress__open-items li + li {
+  margin-top: 0.35rem;
+}
+
+@media (max-width: 520px) {
+  .project-progress__meter-row {
+    flex-wrap: wrap;
+  }
+
+  .project-progress__meter {
+    flex-basis: 100%;
+    order: 1;
+  }
+
+  .project-progress__meter-value {
+    order: 2;
+  }
+}
+
+@media print {
+  .project-progress__card,
+  .project-progress__change,
+  .project-progress__summary {
+    break-inside: avoid;
+    box-shadow: none;
+  }
+}
+
+.project-progress__dashboard-link {
+  color: inherit;
+  text-decoration: none;
+}
+
+.project-progress__dashboard-link:hover {
+  border-color: var(--primary);
+  text-decoration: none;
+}
+
+.project-progress__dashboard-link-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.35rem;
 }

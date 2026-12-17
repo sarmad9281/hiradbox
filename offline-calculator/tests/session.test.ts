@@ -58,7 +58,7 @@ const fixedProvider: DeviceIdProvider = {
 
 interface BridgeOptions {
   trial?: NativeTrialStatus | null;
-  verify?: (license: LicenseState, deviceId: string) => { ok: boolean; reason: string };
+  verify?: (license: LicenseState) => { ok: boolean; reason: string };
   trialThrows?: boolean;
 }
 
@@ -71,8 +71,12 @@ function mockBridge(options: BridgeOptions = {}): NativeBridge & { touches: numb
     available: true,
     touches: 0,
     deviceIdentity: async () => ({ finalDeviceId: DEVICE_FINAL, source: 'hardware' as const }),
-    verifyLicense: async (value: LicenseState, deviceId: string) => {
-      const verdict = options.verify ? options.verify(value, deviceId) : { ok: true, reason: 'valid' };
+    verifyLicense: async (value: LicenseState) => {
+      const verdict = options.verify
+        ? options.verify(value)
+        : value.deviceId === DEVICE_FINAL
+          ? { ok: true, reason: 'valid' }
+          : { ok: false, reason: 'device-mismatch' };
       return {
         ok: verdict.ok,
         reason: verdict.reason as never,
@@ -155,8 +159,8 @@ describe('اصلاح ۱ — بررسی خودکار مجوز ذخیره‌شده
     seedLocal(storage, { license: license({ deviceId: 'OTHER-DEVICE-0000-0000-0000-0000-0000' }) });
     const bridge = mockBridge({
       trial: { state: 'expired', remaining_seconds: 0, started_at: 1_000_000, last_seen_at: 1_300_000 },
-      verify: (_license, deviceId) =>
-        deviceId === DEVICE_FINAL ? { ok: false, reason: 'device-mismatch' } : { ok: true, reason: 'valid' },
+      verify: (value) =>
+        value.deviceId === DEVICE_FINAL ? { ok: true, reason: 'valid' } : { ok: false, reason: 'device-mismatch' },
     });
 
     const session = createAccessSession({
@@ -321,6 +325,26 @@ describe('اصلاح ۲ — مرجع بومی trial', () => {
 
     expect(snapshot.access?.canUseApp).toBe(false);
     expect(snapshot.error).toBe(TRIAL_CORRUPT_MESSAGE);
+    session.dispose();
+  });
+
+  it('خرابی trial مجوز امضاشده معتبر را از کار نمی‌اندازد', async () => {
+    const storage = memoryStorage();
+    seedLocal(storage, { license: license() });
+    const bridge = mockBridge({
+      trial: { state: 'corrupt', remaining_seconds: 0, started_at: 0, last_seen_at: 0, error: true },
+    });
+    const session = createAccessSession({
+      bridge,
+      storage,
+      clock: mutableClock('2026-03-01T08:00:00Z'),
+      deviceProvider: fixedProvider,
+    });
+
+    const snapshot = await session.start();
+    expect(snapshot.phase).toBe('trial-unavailable');
+    expect(snapshot.access?.state).toBe('licensed');
+    expect(snapshot.access?.canUseApp).toBe(true);
     session.dispose();
   });
 

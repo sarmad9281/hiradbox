@@ -19,6 +19,8 @@ export class ApiError extends Error {
 
 let csrfToken: string | null = null;
 
+const REQUEST_TIMEOUT_MS = 20_000;
+
 export function setCsrfToken(token: string | null): void {
   csrfToken = token;
 }
@@ -35,7 +37,7 @@ export interface RequestOptions {
   onUnauthorized?: () => void;
 }
 
-/** همه درخواست‌ها با مسیر نسبی /api انجام می‌شوند. */
+/** همه درخواست‌ها با مسیر نسبی /api انجام می‌شوند و مهلت مشخص دارند. */
 export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const method = options.method ?? 'GET';
   const headers: Record<string, string> = { Accept: 'application/json' };
@@ -43,42 +45,65 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   if (options.body !== undefined) headers['Content-Type'] = 'application/json';
   if (method !== 'GET' && csrfToken) headers['x-csrf-token'] = csrfToken;
 
-  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-    throw new ApiError('NETWORK', 'اتصال اینترنت برقرار نیست. برای ثبت یا دریافت اطلاعات به اینترنت نیاز است.', 0);
+  const controller = new AbortController();
+  const abortFromCaller = () => controller.abort();
+  if (options.signal?.aborted) {
+    controller.abort();
+  } else {
+    options.signal?.addEventListener('abort', abortFromCaller, { once: true });
   }
 
-  let response: Response;
+  let timedOut = false;
+  const timer = globalThis.setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, REQUEST_TIMEOUT_MS);
+
   try {
-    response = await fetch(`/api${path}`, {
-      method,
-      headers,
-      credentials: 'same-origin',
-      body: options.body === undefined ? undefined : JSON.stringify(options.body),
-      signal: options.signal,
-    });
-  } catch {
-    throw new ApiError('NETWORK', 'ارتباط با سرور برقرار نشد. اتصال اینترنت را بررسی کنید.', 0);
-  }
+    let response: Response;
+    try {
+      response = await fetch(`/api${path}`, {
+        method,
+        headers,
+        body: options.body === undefined ? undefined : JSON.stringify(options.body),
+        signal: controller.signal,
+      });
+    } catch {
+      throw new ApiError(
+        'NETWORK',
+        timedOut
+          ? 'پاسخ سرور بیش از حد طول کشید. اتصال را بررسی کنید و دوباره تلاش کنید.'
+          : 'ارتباط با سرور برقرار نشد. اتصال اینترنت را بررسی کنید.',
+        0,
+      );
+    }
 
-  let payload: ApiResponse<T> | null = null;
-  try {
-    payload = (await response.json()) as ApiResponse<T>;
-  } catch {
-    payload = null;
-  }
+    let payload: ApiResponse<T> | null = null;
+    try {
+      payload = (await response.json()) as ApiResponse<T>;
+    } catch {
+      if (controller.signal.aborted) {
+        throw new ApiError('NETWORK', 'دریافت پاسخ سرور بیش از حد طول کشید. دوباره تلاش کنید.', 0);
+      }
+      payload = null;
+    }
 
-  if (!response.ok || !payload || payload.ok === false) {
-    if (response.status === 401) options.onUnauthorized?.();
-    const error = payload && payload.ok === false ? payload.error : null;
-    throw new ApiError(
-      error?.code ?? 'INTERNAL',
-      error?.message ?? 'خطا در ارتباط با سرور رخ داد.',
-      response.status,
-      error?.fields,
-    );
-  }
+    if (!response.ok || !payload || payload.ok === false) {
+      if (response.status === 401) options.onUnauthorized?.();
+      const error = payload && payload.ok === false ? payload.error : null;
+      throw new ApiError(
+        error?.code ?? 'INTERNAL',
+        error?.message ?? 'خطا در ارتباط با سرور رخ داد.',
+        response.status,
+        error?.fields,
+      );
+    }
 
-  return payload.data;
+    return payload.data;
+  } finally {
+    globalThis.clearTimeout(timer);
+    options.signal?.removeEventListener('abort', abortFromCaller);
+  }
 }
 
 export const api = {

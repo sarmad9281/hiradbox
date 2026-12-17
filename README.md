@@ -3,7 +3,8 @@
 سامانه داخلی محاسبه، ثبت استعلام و صدور پیش‌فاکتور برای **جعبه دوتکه معمولی** (کفی + درب).
 
 - فرانت‌اند: React + Vite + TypeScript (فارسی، RTL، واکنش‌گرا، PWA قابل نصب)
-- بک‌اند: Cloudflare Worker (Hono) + D1 (`hiradbox-db`)
+- بک‌اند: Cloudflare Worker (Hono) + D1 (`hiradboxsarmad-db`)
+- Worker تولید: `hiradboxsarmad` (انتشار خودکار از شاخه فعال Cloudflare Builds)
 - یک دامنه واحد: SPA از `ASSETS` و API روی `/api/*`؛ فرانت‌اند همیشه از مسیر نسبی `/api` استفاده می‌کند.
 
 > فقط مدل «جعبه دوتکه معمولی» پشتیبانی می‌شود. هیچ مدل دیگری در رابط کاربری وجود ندارد و عمداً پیاده نشده است.
@@ -16,7 +17,7 @@
 مرورگر ──► Cloudflare Worker (یک دامنه)
               ├── /api/*        → Hono (احراز هویت، اعتبارسنجی، محاسبه، ثبت)
               ├── ASSETS        → SPA ساخته‌شده در dist/client (SPA fallback)
-              └── DB (D1)       → hiradbox-db
+              └── DB (D1)       → hiradboxsarmad-db
 ```
 
 - **همه محاسبات مرجع سمت Worker است.** کلاینت فقط پیش‌نمایش می‌گیرد؛ هنگام ذخیره/نهایی‌سازی، سرور عددها را از نو محاسبه می‌کند و مقادیر کلاینت را نمی‌پذیرد.
@@ -46,7 +47,7 @@ src/
     components/        Layout, ui, SheetMap, QuoteSummaryPanel, ErrorBoundary
     lib/               api, useApi, auth-*, toast-*, format, quote-defaults, useOnline
 migrations/          مهاجرت‌های شماره‌دار D1
-public/              manifest.webmanifest، sw.js، آیکون‌ها، robots.txt
+public/              manifest.webmanifest، sw.js، _headers، فونت‌ها، آیکون‌ها، robots.txt
 scripts/             dev-server.mjs (پروکسی توسعه)، generate-icons.mjs
 tests/               Vitest: فرمول، شیت‌بندی، قیمت‌گذاری، قالب‌بندی، API
 ```
@@ -82,7 +83,7 @@ npm run dev                        # http://localhost:5173
 | نام | نوع | توضیح |
 | --- | --- | --- |
 | `SESSION_SECRET` | راز (Secret) | کلید امضای توکن نشست (حداقل ۳۲ کاراکتر). محلی در `.dev.vars`، در پروداکشن با `wrangler secret put`. |
-| `DB` | اتصال D1 | در `wrangler.jsonc` تعریف شده (`database_name = hiradbox-db`). |
+| `DB` | اتصال D1 | در `wrangler.jsonc` تعریف شده (`database_name = hiradboxsarmad-db`). |
 | `ASSETS` | اتصال Assets | فایل‌های ساخته‌شده SPA. |
 
 `.dev.vars` در `.gitignore` است؛ فقط `.dev.vars.example` (بدون مقدار واقعی) در مخزن است. هیچ راز یا رمزی در مخزن commit نمی‌شود. رمزهای عبور کاربران با PBKDF2-SHA256 (نمک اختصاصی هر کاربر، ۲۱۰٬۰۰۰ تکرار) هش می‌شوند و هرگز به‌صورت متن ساده ذخیره یا لاگ نمی‌شوند.
@@ -91,14 +92,14 @@ npm run dev                        # http://localhost:5173
 
 ## ۴) دیتابیس D1 و مهاجرت‌ها
 
-- نام دیتابیس: `hiradbox-db`، شناسه: `8b778abc-95c1-4e47-8e9b-30deca0e4888`، binding: `DB`
+- نام دیتابیس: `hiradboxsarmad-db`، شناسه: `a0702af1-abee-4741-8427-335b2d61c5cf`، binding: `DB`
 - مهاجرت‌ها شماره‌دار و فقط-افزودنی‌اند: `0001_initial_schema.sql`، `0002_seed_settings.sql`،
   `0003_primary_account_permissions.sql` (حساب اصلی و مجوزها؛ روی دیتابیس دارای کاربر هم بی‌خطر است)
 
 ```bash
 npm run db:migrate:local      # دیتابیس محلی (زیر .wrangler/)
 npm run db:migrate:remote     # دیتابیس واقعی Cloudflare
-npm run db:export:remote      # پشتیبان‌گیری: خروجی SQL در backup-hiradbox-db.sql (در git نیست)
+npm run db:export:remote      # پشتیبان‌گیری: خروجی SQL در backup-hiradboxsarmad-db.sql (در git نیست)
 ```
 
 جدول‌ها: `users`, `sessions`, `customers`, `board_rates`, `cover_rates`, `app_settings`, `quotes`, `quote_snapshots`, `audit_logs`, `login_attempts`, `counters`.
@@ -330,7 +331,7 @@ tests/permissions.test.ts   دامنه manage_users (فقط کارمند)، مح
 
 ```bash
 npx wrangler login
-npx wrangler d1 create hiradbox-db          # اگر از قبل ساخته نشده (شناسه را در wrangler.jsonc بگذارید)
+npx wrangler d1 create hiradboxsarmad-db          # اگر از قبل ساخته نشده (شناسه را در wrangler.jsonc بگذارید)
 npx wrangler secret put SESSION_SECRET      # مقدار بلند تصادفی
 npm run db:migrate:remote
 npm run deploy
@@ -356,7 +357,7 @@ npm run db:export:remote    # فایل SQL کامل
 
 ## ۱۳) PWA
 
-`public/manifest.webmanifest` + `public/sw.js` (پیش‌کش پوسته اپ و کش assets، استراتژی network-first برای `/api`). آیکون‌ها با `node scripts/generate-icons.mjs` ساخته می‌شوند. اپ روی موبایل قابل نصب است و نبود شبکه با نشانگر «آفلاین» نمایش داده می‌شود؛ **ساخت استعلام در حالت آفلاین ممکن نیست** (خارج از دامنه).
+`public/manifest.webmanifest` اپ را برای نصب روی موبایل معرفی می‌کند. Service Worker فعلی فقط نسخه‌های قدیمی پوسته را از کش پاک می‌کند تا پاسخ خطا یا نسخه کهنه جای صفحه اصلی ننشیند؛ خود برنامه برای ورود، نمایش و ثبت اطلاعات به اینترنت نیاز دارد و قابلیت آفلاین ندارد. فایل `public/_headers` صفحه ورودی و Service Worker را تازه نگه می‌دارد و فایل‌های hash‌شده‌ی build را با cache طولانی ارائه می‌کند. آیکون‌ها با `node scripts/generate-icons.mjs` ساخته می‌شوند.
 
 ---
 
@@ -364,7 +365,7 @@ npm run db:export:remote    # فایل SQL کامل
 
 - **یک اپ Hono روی یک دامنه** به‌جای دو سرویس جدا → بدون CORS، بدون تنظیم دوگانه، ساده‌تر برای استقرار.
 - **Tailwind/کتابخانه UI استفاده نشد**؛ CSS دست‌نویس با توکن‌های متغیر در `styles.css` → بدون build اضافه، کنترل کامل RTL و چاپ.
-- **فونت Vazirmatn از CDN**؛ اگر CDN در دسترس نباشد فونت سیستمی جایگزین می‌شود (سامانه کار می‌کند، فقط ظاهر تغییر می‌کند).
+- **فونت Vazirmatn همراه خود برنامه ارائه می‌شود**؛ برای نمایش صفحه به CDN جداگانه وابسته نیست و با `font-display: swap` تا بارگذاری فونت، فونت جایگزین مرورگر نمایش داده می‌شود.
 - **تاریخ شمسی با `jalaali-js`** و آفست ثابت +03:30 برای نمایش (ایران از ۱۴۰۱ ساعت تابستانی ندارد، بنابراین آفست ثابت درست است).
 - **دیتابیس UTC، نمایش شمسی** → مرتب‌سازی و مقایسه تاریخ‌ها بدون ابهام.
 - **تست‌ها با `node:sqlite`** به‌جای `@cloudflare/vitest-pool-workers` (ناسازگار با نسخه فعلی Vitest) → تست سریع و بدون شبیه‌ساز، با مهاجرت‌های واقعی.

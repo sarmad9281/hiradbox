@@ -1,0 +1,124 @@
+name: Android test APK
+
+on:
+  push:
+    branches:
+      - arena/01bd957f-hiradbox
+    paths:
+      - '.github/workflows/android-test-apk.yml'
+      - 'offline-calculator/**'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    name: Build offline debug APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: offline-calculator
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: offline-calculator/package-lock.json
+
+      - name: Set up Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install Android command-line tools, platform and NDK
+        shell: bash
+        run: |
+          SDK_ROOT="$HOME/android-sdk"
+          TOOLS_VERSION='12266719'
+          mkdir -p "$SDK_ROOT/cmdline-tools"
+          curl --fail --location --retry 3 \
+            "https://dl.google.com/android/repository/commandlinetools-linux-${TOOLS_VERSION}_latest.zip" \
+            --output /tmp/android-commandline-tools.zip
+          unzip -q /tmp/android-commandline-tools.zip -d /tmp/android-commandline-tools
+          mv /tmp/android-commandline-tools/cmdline-tools "$SDK_ROOT/cmdline-tools/latest"
+          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null || true
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" \
+            'platform-tools' 'platforms;android-35' 'build-tools;35.0.0' 'ndk;27.0.12077973'
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "NDK_HOME=$SDK_ROOT/ndk/27.0.12077973" >> "$GITHUB_ENV"
+          echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
+          echo "$SDK_ROOT/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+
+      - name: Set up Rust Android targets
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android
+
+      - name: Install JavaScript dependencies
+        run: npm ci
+
+      - name: Initialize Android project
+        run: npm run tauri -- android init --ci
+
+      - name: Remove Android internet permission
+        run: npm run android:offline
+
+      - name: Build debug APK
+        shell: bash
+        run: |
+          set +e
+          npm run tauri -- android build --debug --apk --target aarch64 2>&1 | tee /tmp/android-build.log
+          STATUS=${PIPESTATUS[0]}
+          set -e
+          if [ "$STATUS" -ne 0 ]; then
+            MESSAGE="$(tail -n 80 /tmp/android-build.log | sed 's/%/%25/g; s/\r/%0D/g' | awk '{printf "%s%%0A", $0}')"
+            echo "::error title=Android build failed::$MESSAGE"
+            exit "$STATUS"
+          fi
+
+      - name: Verify APK has no INTERNET permission
+        shell: bash
+        run: |
+          APK="$(find src-tauri/gen/android/app/build/outputs/apk -type f -name '*.apk' | head -n 1)"
+          test -n "$APK"
+          if "$ANDROID_SDK_ROOT/build-tools/35.0.0/aapt" dump permissions "$APK" | grep -q 'android.permission.INTERNET'; then
+            echo 'APK unexpectedly contains INTERNET permission' >&2
+            exit 1
+          fi
+          mkdir -p artifacts
+          cp "$APK" artifacts/HiradBox-Calculator-Android-arm64-test.apk
+          ls -lh artifacts/HiradBox-Calculator-Android-arm64-test.apk
+
+      - name: Publish direct APK download
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ASSET='artifacts/HiradBox-Calculator-Android-arm64-test.apk'
+          if gh release view android-test >/dev/null 2>&1; then
+            gh release upload android-test "$ASSET" --clobber
+          else
+            gh release create android-test "$ASSET" \
+              --target "$GITHUB_SHA" \
+              --title 'HiradBox Android test' \
+              --notes 'نسخه آزمایشی آفلاین برای گوشی‌های Android arm64؛ دارای امضای debug و دوره آزمایشی سه‌روزه.' \
+              --prerelease
+          fi
+
+      - name: Upload test APK backup
+        uses: actions/upload-artifact@v5
+        with:
+          name: HiradBox-Calculator-Android-arm64-test
+          path: offline-calculator/artifacts/HiradBox-Calculator-Android-arm64-test.apk
+          if-no-files-found: error
+          retention-days: 14

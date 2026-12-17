@@ -175,6 +175,11 @@ export interface QuoteRow {
   cover_rate_id: string;
   waste_percent: number;
   extra_cover_sheets: number;
+  four_color_print_enabled: number;
+  uv_enabled: number;
+  uv_area_width_cm: number;
+  uv_area_height_cm: number;
+  uv_film_cost_toman: number;
   services_cost_toman: number;
   print_cost_toman: number;
   accessories_cost_toman: number;

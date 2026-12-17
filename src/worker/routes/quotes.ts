@@ -19,7 +19,7 @@ import {
 import { loadSettings } from '../lib/settings';
 import { assertRateUsable, runEngine, validateQuoteInput, type LoadedMaterials } from '../lib/quote-service';
 import type { QuoteInput } from '../../shared/api-types';
-import type { QuoteEngineInput, QuoteEngineResult } from '../../shared/quote-engine';
+import { wastePercentForQuantity, type QuoteEngineInput, type QuoteEngineResult } from '../../shared/quote-engine';
 import type { AppSettings, QuoteStatus } from '../../shared/types';
 import { toJalaliParts } from '../../shared/jalali';
 import { requirePermission } from '../lib/access';
@@ -41,7 +41,31 @@ interface ParsedQuoteInput {
   engineInput: QuoteEngineInput;
 }
 
-function parseQuoteFields(body: Record<string, unknown>): ParsedQuoteInput {
+function engineInputFromQuoteInput(input: QuoteInput): QuoteEngineInput {
+  return {
+    widthMm: input.widthMm,
+    lengthMm: input.lengthMm,
+    baseHeightMm: input.baseHeightMm,
+    lidHeightMm: input.lidHeightMm,
+    quantity: input.quantity,
+    extraCoverSheets: input.extraCoverSheets,
+    fourColorPrintEnabled: input.fourColorPrintEnabled,
+    uvEnabled: input.uvEnabled,
+    uvAreaWidthCm: input.uvAreaWidthCm,
+    uvAreaHeightCm: input.uvAreaHeightCm,
+    uvFilmCostToman: input.uvFilmCostToman,
+    servicesCostToman: input.servicesCostToman,
+    printCostToman: input.printCostToman,
+    accessoriesCostToman: input.accessoriesCostToman,
+    otherCostToman: input.otherCostToman,
+    discountToman: input.discountToman,
+    profitPercent: input.profitPercent,
+    taxEnabled: input.taxEnabled,
+    taxPercent: input.taxPercent,
+  };
+}
+
+function parseQuoteFields(body: Record<string, unknown>, settings: AppSettings): ParsedQuoteInput {
   const v = new Validator(body);
   const customerId = v.string('customerId', 'مشتری', { required: true, max: 60 });
   const widthMm = v.number('widthMm', 'عرض داخلی', { required: true, min: 1, max: 5000 });
@@ -51,10 +75,20 @@ function parseQuoteFields(body: Record<string, unknown>): ParsedQuoteInput {
   const quantity = v.number('quantity', 'تیراژ', { required: true, min: 1, max: 1_000_000, integer: true });
   const boardRateId = v.string('boardRateId', 'نرخ مقوا', { required: true, max: 60 });
   const coverRateId = v.string('coverRateId', 'نرخ روکش', { required: true, max: 60 });
-  const wastePercent = v.number('wastePercent', 'درصد ضایعات مقوا', { min: 0, max: 100 });
+  // درصد خرابی از پلکان مدیریتی می‌آید؛ مقدار ارسالی کلاینت نادیده گرفته می‌شود.
+  const wastePercent = quantity === undefined ? 0 : wastePercentForQuantity(quantity, settings.coverWasteTiers);
   const extraCoverSheets = v.number('extraCoverSheets', 'شیت اضافه روکش', { min: 0, max: 100000, integer: true });
+  const fourColorPrintEnabled = v.boolean('fourColorPrintEnabled');
+  const uvEnabled = v.boolean('uvEnabled');
+  const uvAreaWidthCm = v.number('uvAreaWidthCm', 'عرض سطح UV', { min: 0, max: 5000 });
+  const uvAreaHeightCm = v.number('uvAreaHeightCm', 'طول سطح UV', { min: 0, max: 5000 });
+  const uvFilmCostToman = v.number('uvFilmCostToman', 'مبلغ فیلم UV', {
+    min: 0,
+    max: 100_000_000_000,
+    integer: true,
+  });
   const servicesCostToman = v.number('servicesCostToman', 'خدمات و اجرت دستی', { min: 0, max: 100_000_000_000 });
-  const printCostToman = v.number('printCostToman', 'چاپ و سلفون', { min: 0, max: 100_000_000_000 });
+  const printCostToman = v.number('printCostToman', 'چاپ دستی اضافی', { min: 0, max: 100_000_000_000 });
   const accessoriesCostToman = v.number('accessoriesCostToman', 'متعلقات', { min: 0, max: 100_000_000_000 });
   const otherCostToman = v.number('otherCostToman', 'سایر هزینه‌ها', { min: 0, max: 100_000_000_000 });
   const discountToman = v.number('discountToman', 'تخفیف', { min: 0, max: 100_000_000_000 });
@@ -64,6 +98,9 @@ function parseQuoteFields(body: Record<string, unknown>): ParsedQuoteInput {
   const manualCostsConfirmed = v.boolean('manualCostsConfirmed');
   const internalNote = v.string('internalNote', 'توضیحات داخلی', { max: 2000 });
   const customerNote = v.string('customerNote', 'توضیحات قابل نمایش', { max: 2000 });
+  if (uvEnabled && (uvFilmCostToman === undefined || uvFilmCostToman <= 0)) {
+    v.fail('uvFilmCostToman', 'برای چاپ UV مبلغ واقعی فیلم را وارد کنید.');
+  }
   v.throwIfInvalid();
 
   const input: QuoteInput = {
@@ -75,8 +112,13 @@ function parseQuoteFields(body: Record<string, unknown>): ParsedQuoteInput {
     quantity: quantity!,
     boardRateId: boardRateId!,
     coverRateId: coverRateId!,
-    wastePercent: wastePercent ?? 0,
+    wastePercent,
     extraCoverSheets: extraCoverSheets ?? 0,
+    fourColorPrintEnabled: fourColorPrintEnabled ?? false,
+    uvEnabled: uvEnabled ?? false,
+    uvAreaWidthCm: uvAreaWidthCm ?? 0,
+    uvAreaHeightCm: uvAreaHeightCm ?? 0,
+    uvFilmCostToman: uvFilmCostToman ?? 0,
     servicesCostToman: servicesCostToman ?? 0,
     printCostToman: printCostToman ?? 0,
     accessoriesCostToman: accessoriesCostToman ?? 0,
@@ -90,24 +132,7 @@ function parseQuoteFields(body: Record<string, unknown>): ParsedQuoteInput {
     customerNote: customerNote ?? null,
   };
 
-  const engineInput: QuoteEngineInput = {
-    widthMm: input.widthMm,
-    lengthMm: input.lengthMm,
-    baseHeightMm: input.baseHeightMm,
-    lidHeightMm: input.lidHeightMm,
-    quantity: input.quantity,
-    wastePercent: input.wastePercent,
-    extraCoverSheets: input.extraCoverSheets,
-    servicesCostToman: input.servicesCostToman,
-    printCostToman: input.printCostToman,
-    accessoriesCostToman: input.accessoriesCostToman,
-    otherCostToman: input.otherCostToman,
-    discountToman: input.discountToman,
-    profitPercent: input.profitPercent,
-    taxEnabled: input.taxEnabled,
-    taxPercent: input.taxPercent,
-  };
-
+  const engineInput = engineInputFromQuoteInput(input);
   validateQuoteInput(engineInput);
   return { input, engineInput };
 }
@@ -147,9 +172,9 @@ function guard(c: { get: (key: 'auth') => AuthContext }, permission: PermissionK
 quotes.post('/preview', async (c) => {
   guard(c, 'create_quotes');
   const body = parseBody(await c.req.json().catch(() => null));
-  const { input, engineInput } = parseQuoteFields(body);
-  await ensureCustomer(c.env.DB, input.customerId);
   const settings = await loadSettings(c.env.DB);
+  const { input, engineInput } = parseQuoteFields(body, settings);
+  await ensureCustomer(c.env.DB, input.customerId);
   const materials = await loadMaterials(c.env.DB, input.boardRateId, input.coverRateId);
   const result = runEngine(engineInput, settings, materials);
 
@@ -271,6 +296,11 @@ async function buildQuoteDetail(db: D1Database, row: QuoteFullRow) {
     coverRateId: row.cover_rate_id,
     wastePercent: row.waste_percent,
     extraCoverSheets: row.extra_cover_sheets,
+    fourColorPrintEnabled: row.four_color_print_enabled === 1,
+    uvEnabled: row.uv_enabled === 1,
+    uvAreaWidthCm: row.uv_area_width_cm,
+    uvAreaHeightCm: row.uv_area_height_cm,
+    uvFilmCostToman: row.uv_film_cost_toman,
     servicesCostToman: row.services_cost_toman,
     printCostToman: row.print_cost_toman,
     accessoriesCostToman: row.accessories_cost_toman,
@@ -284,24 +314,7 @@ async function buildQuoteDetail(db: D1Database, row: QuoteFullRow) {
     customerNote: row.customer_note,
   };
 
-  const engineInput: QuoteEngineInput = {
-    widthMm: input.widthMm,
-    lengthMm: input.lengthMm,
-    baseHeightMm: input.baseHeightMm,
-    lidHeightMm: input.lidHeightMm,
-    quantity: input.quantity,
-    wastePercent: input.wastePercent,
-    extraCoverSheets: input.extraCoverSheets,
-    servicesCostToman: input.servicesCostToman,
-    printCostToman: input.printCostToman,
-    accessoriesCostToman: input.accessoriesCostToman,
-    otherCostToman: input.otherCostToman,
-    discountToman: input.discountToman,
-    profitPercent: input.profitPercent,
-    taxEnabled: input.taxEnabled,
-    taxPercent: input.taxPercent,
-  };
-
+  const engineInput = engineInputFromQuoteInput(input);
   const customerRow = await db.prepare('SELECT * FROM customers WHERE id = ?').bind(row.customer_id).first<CustomerRow>();
 
   if (snapshotRow) {
@@ -322,6 +335,7 @@ async function buildQuoteDetail(db: D1Database, row: QuoteFullRow) {
 
   // پیش‌نویس: محاسبه زنده با نرخ‌های فعلی
   const settings = await loadSettings(db);
+  input.wastePercent = wastePercentForQuantity(input.quantity, settings.coverWasteTiers);
   const boardRow = await db.prepare('SELECT * FROM board_rates WHERE id = ?').bind(row.board_rate_id).first<BoardRateRow>();
   const coverRow = await db.prepare('SELECT * FROM cover_rates WHERE id = ?').bind(row.cover_rate_id).first<CoverRateRow>();
   const materials: LoadedMaterials = {
@@ -398,7 +412,7 @@ function buildUnavailableResult(input: QuoteEngineInput): QuoteEngineResult {
     },
     quantities: {
       quantity: input.quantity,
-      wastePercent: input.wastePercent,
+      wastePercent: 0,
       piecesWithWaste: 0,
       boardSheets: 0,
       coverSheets: 0,
@@ -407,9 +421,18 @@ function buildUnavailableResult(input: QuoteEngineInput): QuoteEngineResult {
     },
     pricing: {
       boardCostToman: 0,
+      coverPaperCostToman: 0,
+      cellophaneCostToman: 0,
+      coverWasteCostToman: 0,
       coverCostToman: 0,
       materialsCostToman: 0,
       servicesCostToman: 0,
+      manualPrintCostToman: 0,
+      fourColorPrintCostToman: 0,
+      fourColorZincCostToman: 0,
+      uvProductionCostToman: 0,
+      uvStencilCostToman: 0,
+      uvFilmCostToman: 0,
       printCostToman: 0,
       accessoriesCostToman: 0,
       otherCostToman: 0,
@@ -531,10 +554,11 @@ async function insertQuote(
          id, number, status, customer_id, created_by, finalized_by,
          width_mm, length_mm, base_height_mm, lid_height_mm, quantity,
          board_rate_id, cover_rate_id, waste_percent, extra_cover_sheets,
+         four_color_print_enabled, uv_enabled, uv_area_width_cm, uv_area_height_cm, uv_film_cost_toman,
          services_cost_toman, print_cost_toman, accessories_cost_toman, other_cost_toman,
          discount_toman, profit_percent, tax_enabled, tax_percent, manual_costs_confirmed,
          internal_note, customer_note, final_total_toman, revision_of, created_at, updated_at, finalized_at
-       ) VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
+       ) VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
     )
     .bind(
       id,
@@ -551,6 +575,11 @@ async function insertQuote(
       input.coverRateId,
       input.wastePercent,
       input.extraCoverSheets,
+      input.fourColorPrintEnabled ? 1 : 0,
+      input.uvEnabled ? 1 : 0,
+      input.uvAreaWidthCm,
+      input.uvAreaHeightCm,
+      input.uvFilmCostToman,
       input.servicesCostToman,
       input.printCostToman,
       input.accessoriesCostToman,
@@ -576,7 +605,8 @@ quotes.post('/', async (c) => {
   guard(c, 'create_quotes');
   const auth = c.get('auth');
   const body = parseBody(await c.req.json().catch(() => null));
-  const { input } = parseQuoteFields(body);
+  const settings = await loadSettings(c.env.DB);
+  const { input } = parseQuoteFields(body, settings);
   await ensureCustomer(c.env.DB, input.customerId);
 
   const id = await insertQuote(c.env.DB, { input, userId: auth.user.id, status: 'draft' });
@@ -610,12 +640,14 @@ quotes.put('/:id', async (c) => {
   }
 
   const body = parseBody(await c.req.json().catch(() => null));
-  const { input } = parseQuoteFields(body);
+  const settings = await loadSettings(c.env.DB);
+  const { input } = parseQuoteFields(body, settings);
   await ensureCustomer(c.env.DB, input.customerId);
 
   await c.env.DB.prepare(
     `UPDATE quotes SET customer_id = ?, width_mm = ?, length_mm = ?, base_height_mm = ?, lid_height_mm = ?, quantity = ?,
        board_rate_id = ?, cover_rate_id = ?, waste_percent = ?, extra_cover_sheets = ?,
+       four_color_print_enabled = ?, uv_enabled = ?, uv_area_width_cm = ?, uv_area_height_cm = ?, uv_film_cost_toman = ?,
        services_cost_toman = ?, print_cost_toman = ?, accessories_cost_toman = ?, other_cost_toman = ?,
        discount_toman = ?, profit_percent = ?, tax_enabled = ?, tax_percent = ?, manual_costs_confirmed = ?,
        internal_note = ?, customer_note = ?, updated_at = ?
@@ -632,6 +664,11 @@ quotes.put('/:id', async (c) => {
       input.coverRateId,
       input.wastePercent,
       input.extraCoverSheets,
+      input.fourColorPrintEnabled ? 1 : 0,
+      input.uvEnabled ? 1 : 0,
+      input.uvAreaWidthCm,
+      input.uvAreaHeightCm,
+      input.uvFilmCostToman,
       input.servicesCostToman,
       input.printCostToman,
       input.accessoriesCostToman,
@@ -677,14 +714,22 @@ quotes.post('/:id/finalize', async (c) => {
     });
   }
 
-  const input: QuoteEngineInput = {
+  const quoteInput: QuoteInput = {
+    customerId: existing.customer_id,
     widthMm: existing.width_mm,
     lengthMm: existing.length_mm,
     baseHeightMm: existing.base_height_mm,
     lidHeightMm: existing.lid_height_mm,
     quantity: existing.quantity,
+    boardRateId: existing.board_rate_id,
+    coverRateId: existing.cover_rate_id,
     wastePercent: existing.waste_percent,
     extraCoverSheets: existing.extra_cover_sheets,
+    fourColorPrintEnabled: existing.four_color_print_enabled === 1,
+    uvEnabled: existing.uv_enabled === 1,
+    uvAreaWidthCm: existing.uv_area_width_cm,
+    uvAreaHeightCm: existing.uv_area_height_cm,
+    uvFilmCostToman: existing.uv_film_cost_toman,
     servicesCostToman: existing.services_cost_toman,
     printCostToman: existing.print_cost_toman,
     accessoriesCostToman: existing.accessories_cost_toman,
@@ -693,7 +738,11 @@ quotes.post('/:id/finalize', async (c) => {
     profitPercent: existing.profit_percent,
     taxEnabled: existing.tax_enabled === 1,
     taxPercent: existing.tax_percent,
+    manualCostsConfirmed: existing.manual_costs_confirmed === 1,
+    internalNote: existing.internal_note,
+    customerNote: existing.customer_note,
   };
+  const input = engineInputFromQuoteInput(quoteInput);
   validateQuoteInput(input);
 
   const settings = await loadSettings(c.env.DB);
@@ -721,9 +770,9 @@ quotes.post('/:id/finalize', async (c) => {
 
   await c.env.DB.batch([
     c.env.DB.prepare(
-      `UPDATE quotes SET status = 'final', finalized_by = ?, finalized_at = ?, final_total_toman = ?, updated_at = ?
+      `UPDATE quotes SET status = 'final', finalized_by = ?, finalized_at = ?, final_total_toman = ?, waste_percent = ?, updated_at = ?
        WHERE id = ? AND status = 'draft'`,
-    ).bind(auth.user.id, timestamp, result.totals.finalTotalToman, timestamp, id),
+    ).bind(auth.user.id, timestamp, result.totals.finalTotalToman, result.quantities.wastePercent, timestamp, id),
     c.env.DB.prepare(
       `INSERT INTO quote_snapshots (id, quote_id, formulas_json, board_rate_json, cover_rate_json, settings_json, result_json, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -832,8 +881,13 @@ quotes.post('/:id/duplicate', async (c) => {
     quantity: existing.quantity,
     boardRateId: board.id,
     coverRateId: cover.id,
-    wastePercent: existing.waste_percent,
+    wastePercent: wastePercentForQuantity(existing.quantity, settings.coverWasteTiers),
     extraCoverSheets: existing.extra_cover_sheets,
+    fourColorPrintEnabled: existing.four_color_print_enabled === 1,
+    uvEnabled: existing.uv_enabled === 1,
+    uvAreaWidthCm: existing.uv_area_width_cm,
+    uvAreaHeightCm: existing.uv_area_height_cm,
+    uvFilmCostToman: existing.uv_film_cost_toman,
     servicesCostToman: existing.services_cost_toman,
     printCostToman: existing.print_cost_toman,
     accessoriesCostToman: existing.accessories_cost_toman,
@@ -864,7 +918,6 @@ quotes.post('/:id/duplicate', async (c) => {
     details: { from: existing.number, boardRateId: board.id, coverRateId: cover.id },
   });
 
-  await Promise.resolve(settings);
   const row = await c.env.DB.prepare(`${QUOTE_SELECT} WHERE q.id = ?`).bind(newId).first<QuoteFullRow>();
   return c.json({ ok: true, data: toQuoteMutationResponse(row!) }, 201);
 });

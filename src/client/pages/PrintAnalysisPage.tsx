@@ -9,6 +9,7 @@ import {
   formatToman,
 } from '../lib/format';
 import { ErrorState, Loading } from '../components/ui';
+import { pricingLineItems } from '../lib/pricing-display';
 import { SheetLegend, SheetMap } from '../components/SheetMap';
 
 export default function PrintAnalysisPage() {
@@ -21,6 +22,7 @@ export default function PrintAnalysisPage() {
 
   const { quote, customer, result, boardRate, coverRate, settings, constants, createdByName, finalizedByName } = data;
   const boardPlan = result.chosenBoardPlan;
+  const costLines = pricingLineItems(result.pricing);
 
   return (
     <>
@@ -85,11 +87,28 @@ export default function PrintAnalysisPage() {
                 <td className="num">{formatNumber(quote.input.lidHeightMm)} mm</td>
               </tr>
               <tr>
-                <th>درصد ضایعات مقوا</th>
+                <th>درصد خرابی پلکانی</th>
                 <td className="num">{formatPercent(quote.input.wastePercent)}</td>
                 <th>شیت اضافه روکش</th>
                 <td className="num">{formatNumber(quote.input.extraCoverSheets)}</td>
               </tr>
+              <tr>
+                <th>چاپ چهاررنگ</th>
+                <td>{quote.input.fourColorPrintEnabled ? 'دارد (۴ زینک)' : 'ندارد'}</td>
+                <th>UV موضعی</th>
+                <td>{quote.input.uvEnabled ? 'دارد' : 'ندارد'}</td>
+              </tr>
+              {quote.input.uvEnabled ? (
+                <tr>
+                  <th>سطح UV / فیلم دستی</th>
+                  <td className="num">
+                    {formatNumber(quote.input.uvAreaWidthCm)}×{formatNumber(quote.input.uvAreaHeightCm)} cm —{' '}
+                    {formatToman(quote.input.uvFilmCostToman)}
+                  </td>
+                  <th>حداقل تیراژ UV</th>
+                  <td className="num">{formatNumber(settings.uvMinimumQuantity)}</td>
+                </tr>
+              ) : null}
             </tbody>
           </table>
 
@@ -150,8 +169,10 @@ export default function PrintAnalysisPage() {
                   {coverRate?.title ?? '—'} ({coverRate ? COVER_KIND_LABELS[coverRate.kind] ?? coverRate.kind : '—'}) —{' '}
                   {formatNumber(coverRate?.sheetWidthMm ?? 0)}×{formatNumber(coverRate?.sheetLengthMm ?? 0)} mm
                 </td>
-                <th>قیمت شیت</th>
-                <td className="num">{formatToman(coverRate?.pricePerSheetToman ?? 0)}</td>
+                <th>قیمت شیت / گلاسه</th>
+                <td className="num">
+                  {coverRate?.kind === 'glossy' ? 'از تنظیمات کاغذ و سلفون' : formatToman(coverRate?.pricePerSheetToman ?? 0)}
+                </td>
               </tr>
               <tr>
                 <th>چیدمان مقوا</th>
@@ -222,24 +243,26 @@ export default function PrintAnalysisPage() {
           <h3 style={{ marginTop: '4mm', fontSize: '11pt' }}>۵) ریز هزینه‌ها (تومان)</h3>
           <table className="print-table">
             <tbody>
-              <tr>
-                <th>هزینه مقوا</th>
-                <td className="num">{formatToman(result.pricing.boardCostToman)}</td>
-                <th>هزینه روکش</th>
-                <td className="num">{formatToman(result.pricing.coverCostToman)}</td>
-              </tr>
-              <tr>
-                <th>خدمات و اجرت دستی</th>
-                <td className="num">{formatToman(result.pricing.servicesCostToman)}</td>
-                <th>چاپ و سلفون</th>
-                <td className="num">{formatToman(result.pricing.printCostToman)}</td>
-              </tr>
-              <tr>
-                <th>متعلقات</th>
-                <td className="num">{formatToman(result.pricing.accessoriesCostToman)}</td>
-                <th>سایر</th>
-                <td className="num">{formatToman(result.pricing.otherCostToman)}</td>
-              </tr>
+              {costLines.filter((_, index) => index % 2 === 0).map((line, rowIndex) => {
+                const next = costLines[rowIndex * 2 + 1];
+                return (
+                  <tr key={line.label}>
+                    <th>{line.label}</th>
+                    <td className="num">{formatToman(line.amountToman)}</td>
+                    {next ? (
+                      <>
+                        <th>{next.label}</th>
+                        <td className="num">{formatToman(next.amountToman)}</td>
+                      </>
+                    ) : (
+                      <>
+                        <th />
+                        <td />
+                      </>
+                    )}
+                  </tr>
+                );
+              })}
               <tr>
                 <th>جمع پایه</th>
                 <td className="num">{formatToman(result.pricing.baseCostToman)}</td>

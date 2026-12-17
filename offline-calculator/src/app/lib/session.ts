@@ -143,16 +143,19 @@ export function createAccessSession(deps: AccessSessionDeps): AccessSession {
   }
 
   function snapshot(): AccessSnapshot {
-    const access: AccessDecision | null =
-      phase === 'loading'
-        ? null
-        : phase === 'trial-unavailable'
-          ? {
-              ...decideAccessFromStatus({ ...trialStatus(), state: 'expired' }, null, clock),
-              canUseApp: false,
-              message: error ?? TRIAL_CORRUPT_MESSAGE,
-            }
-          : decideAccessFromStatus(trialStatus(), licenseCheck, clock);
+    let access: AccessDecision | null = null;
+    if (phase !== 'loading') {
+      access = decideAccessFromStatus(
+        phase === 'trial-unavailable' ? { ...trialStatus(), state: 'expired' } : trialStatus(),
+        licenseCheck,
+        clock,
+      );
+      // خرابی trial فقط دوره رایگان را می‌بندد؛ یک مجوز امضاشده و معتبر همچنان
+      // باید بتواند برنامه را باز کند.
+      if (phase === 'trial-unavailable' && !access.canUseApp) {
+        access = { ...access, message: error ?? TRIAL_CORRUPT_MESSAGE };
+      }
+    }
     return { phase, access, device, local, preview: !deps.bridge.available, trialSource, error };
   }
 
@@ -203,7 +206,7 @@ export function createAccessSession(deps: AccessSessionDeps): AccessSession {
       licenseCheck = { ok: false, reason: 'bad-signature', expiresAt: null, customerName: stored.customerName || null };
       return;
     }
-    licenseCheck = await deps.bridge.verifyLicense(stored, device.deviceId).catch(() => ({
+    licenseCheck = await deps.bridge.verifyLicense(stored).catch(() => ({
       ok: false,
       reason: 'invalid-license' as LicenseCheck['reason'],
       expiresAt: null,
@@ -221,25 +224,27 @@ export function createAccessSession(deps: AccessSessionDeps): AccessSession {
     emit();
 
     device = await resolveDeviceIdentity(local, provider).catch(() => null);
+    let trialUnavailable = false;
 
     if (deps.bridge.available) {
       try {
         const native = await deps.bridge.trialStatus();
         if (!native || isCorruptNativeTrial(native)) {
+          trialUnavailable = true;
           failClosed();
-          return snapshot();
+        } else {
+          applyNativeTrial(native);
         }
-        applyNativeTrial(native);
       } catch {
+        trialUnavailable = true;
         failClosed();
-        return snapshot();
       }
     } else {
       applyLocalTrial();
     }
 
     await verifyStoredLicense();
-    phase = 'ready';
+    if (!trialUnavailable) phase = 'ready';
     emit();
     return snapshot();
   }
@@ -253,16 +258,15 @@ export function createAccessSession(deps: AccessSessionDeps): AccessSession {
           const native = await (deps.bridge.trialTouch?.() ?? deps.bridge.trialStatus());
           if (!native || isCorruptNativeTrial(native)) {
             failClosed();
-            return snapshot();
-          }
-          applyNativeTrial(native);
-          if (phase === 'trial-unavailable') {
-            phase = 'ready';
-            error = null;
+          } else {
+            applyNativeTrial(native);
+            if (phase === 'trial-unavailable') {
+              phase = 'ready';
+              error = null;
+            }
           }
         } catch {
           failClosed();
-          return snapshot();
         }
       } else {
         applyLocalTrial();
@@ -292,7 +296,7 @@ export function createAccessSession(deps: AccessSessionDeps): AccessSession {
 
   async function activate(license: LicenseState): Promise<string | null> {
     if (!device) return 'شناسه دستگاه هنوز آماده نیست؛ چند لحظه بعد دوباره تلاش کنید.';
-    const check = await deps.bridge.verifyLicense(license, device.deviceId).catch(() => ({
+    const check = await deps.bridge.verifyLicense(license).catch(() => ({
       ok: false,
       reason: 'invalid-license' as LicenseCheck['reason'],
       expiresAt: null,

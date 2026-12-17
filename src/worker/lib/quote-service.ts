@@ -45,9 +45,9 @@ export function assertRateUsable(board: BoardRate | null, cover: CoverRate | nul
       coverRateId: 'نرخ روکش انتخابی غیرفعال است. یک نرخ فعال انتخاب کنید.',
     });
   }
-  if (!(cover.pricePerSheetToman > 0) || cover.sheetWidthMm <= 0 || cover.sheetLengthMm <= 0) {
+  if ((cover.kind !== 'glossy' && !(cover.pricePerSheetToman > 0)) || cover.sheetWidthMm <= 0 || cover.sheetLengthMm <= 0) {
     throw validationError('نرخ روکش معتبر نیست.', {
-      coverRateId: 'نرخ روکش انتخابی کامل نیست (قیمت و ابعاد شیت باید ثبت شده باشد).',
+      coverRateId: 'نرخ روکش انتخابی کامل نیست (برای غیرگلاسه قیمت و برای همه انواع ابعاد شیت لازم است).',
     });
   }
   return { board, cover };
@@ -80,7 +80,7 @@ export function runEngine(
   settings: AppSettings,
   materials: LoadedMaterials,
 ): QuoteEngineResult {
-  return computeQuote(input, formulaConstantsFromSettings(settings), materialsForEngine(materials));
+  return computeQuote(input, formulaConstantsFromSettings(settings), materialsForEngine(materials), settings);
 }
 
 export type QuoteCalculationInput = QuoteEngineInput;
@@ -94,15 +94,20 @@ export function validateQuoteInput(input: QuoteCalculationInput): void {
   if (!(input.lidHeightMm > 0)) fields.lidHeightMm = 'ارتفاع درب باید بزرگ‌تر از صفر باشد.';
   if (!Number.isInteger(input.quantity) || input.quantity <= 0) fields.quantity = 'تیراژ باید عدد صحیح مثبت باشد.';
   if (input.quantity > 1_000_000) fields.quantity = 'تیراژ بیش از حد مجاز است.';
-  if (input.wastePercent < 0 || input.wastePercent > 100) fields.wastePercent = 'درصد ضایعات باید بین ۰ تا ۱۰۰ باشد.';
   if (!Number.isInteger(input.extraCoverSheets) || input.extraCoverSheets < 0) {
     fields.extraCoverSheets = 'تعداد شیت اضافه روکش باید عدد صحیح نامنفی باشد.';
   }
   if (input.profitPercent < -100 || input.profitPercent > 1000) fields.profitPercent = 'درصد سود نامعتبر است.';
   if (input.taxPercent < 0 || input.taxPercent > 100) fields.taxPercent = 'درصد مالیات باید بین ۰ تا ۱۰۰ باشد.';
+  if (!Number.isFinite(input.uvAreaWidthCm) || input.uvAreaWidthCm < 0) fields.uvAreaWidthCm = 'عرض سطح UV معتبر نیست.';
+  if (!Number.isFinite(input.uvAreaHeightCm) || input.uvAreaHeightCm < 0) fields.uvAreaHeightCm = 'طول سطح UV معتبر نیست.';
+  if (input.uvEnabled && input.uvAreaWidthCm <= 0) fields.uvAreaWidthCm = 'عرض سطح UV باید بیشتر از صفر باشد.';
+  if (input.uvEnabled && input.uvAreaHeightCm <= 0) fields.uvAreaHeightCm = 'طول سطح UV باید بیشتر از صفر باشد.';
+  if (input.uvEnabled && input.uvFilmCostToman <= 0) fields.uvFilmCostToman = 'برای چاپ UV مبلغ واقعی فیلم را وارد کنید.';
   for (const key of [
     'servicesCostToman',
     'printCostToman',
+    'uvFilmCostToman',
     'accessoriesCostToman',
     'otherCostToman',
     'discountToman',

@@ -5,7 +5,9 @@ import { randomHex, timingSafeEqual, toHex } from './util';
  * هرگز رمز plaintext ذخیره یا log نمی‌شود.
  */
 const KEY_LENGTH_BITS = 256;
-const DEFAULT_ITERATIONS = 210_000;
+// Cloudflare Workers WebCrypto caps PBKDF2 at 100,000 iterations.
+// Stored iteration counts are still honored when verifying existing hashes.
+const DEFAULT_ITERATIONS = 100_000;
 const MIN_ITERATIONS = 100_000;
 
 const encoder = new TextEncoder();

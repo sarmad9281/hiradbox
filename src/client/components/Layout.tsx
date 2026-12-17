@@ -11,6 +11,8 @@ interface NavItem {
   icon: string;
   /** مجوز لازم برای دیدن این گزینه؛ بدون مقدار یعنی برای همه */
   permission?: PermissionKey;
+  /** فقط برای حساب اصلی */
+  primaryOnly?: boolean;
 }
 
 const NAV_ITEMS: NavItem[] = [
@@ -22,6 +24,7 @@ const NAV_ITEMS: NavItem[] = [
   { to: '/settings', label: 'تنظیمات', icon: '⚙', permission: 'manage_settings' },
   { to: '/users', label: 'مدیریت کاربران', icon: '👥', permission: 'manage_users' },
   { to: '/access', label: 'کنترل دسترسی', icon: '🔑' },
+  { to: '/project-progress', label: 'پیشرفت پروژه', icon: '▰', primaryOnly: true },
 ];
 
 /**
@@ -41,12 +44,12 @@ export function Layout({ children, bare = false }: { children: ReactNode; bare?:
   const online = useOnline();
   // «کنترل دسترسی» فقط برای حساب اصلی دیده می‌شود
   const items = NAV_ITEMS.filter((item) => {
-    if (item.to === '/access') return Boolean(user?.isPrimary);
+    if (item.primaryOnly || item.to === '/access') return Boolean(user?.isPrimary);
     return !item.permission || (user ? hasPermission(user, item.permission) : false);
   });
   // همان قاعده منوی اصلی: بدون مجوز، آیتم در منوی موبایل هم ساخته نمی‌شود
   const mobileItems = MOBILE_ITEMS.filter((item) => {
-    if (item.to === '/access') return Boolean(user?.isPrimary);
+    if (item.primaryOnly || item.to === '/access') return Boolean(user?.isPrimary);
     return !item.permission || (user ? hasPermission(user, item.permission) : false);
   });
 
