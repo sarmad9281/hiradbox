@@ -1,0 +1,145 @@
+name: Web build and production smoke test
+
+on:
+  push:
+    paths:
+      - '.github/workflows/web-ci.yml'
+      - '.nvmrc'
+      - 'migrations/**'
+      - 'public/**'
+      - 'scripts/**'
+      - 'src/**'
+      - 'tests/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'tsconfig*.json'
+      - 'vite.config.ts'
+      - 'vitest.config.ts'
+      - 'wrangler.jsonc'
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/web-ci.yml'
+      - '.nvmrc'
+      - 'migrations/**'
+      - 'public/**'
+      - 'scripts/**'
+      - 'src/**'
+      - 'tests/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'tsconfig*.json'
+      - 'vite.config.ts'
+      - 'vitest.config.ts'
+      - 'wrangler.jsonc'
+  workflow_dispatch:
+    inputs:
+      base_url:
+        description: Deployed HiradBox URL (defaults to the current workers.dev production URL)
+        required: false
+        type: string
+        default: https://hiradboxsarmad.pajooheshyar.workers.dev
+      require_version_match:
+        description: Fail unless the live site serves this commit's build (use after publishing)
+        required: false
+        type: boolean
+        default: false
+      wait_minutes:
+        description: Maximum minutes to wait for the live site to serve this build
+        required: false
+        type: string
+        default: '10'
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    name: Lint, test, build and validate Worker assets
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Test
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
+      - name: Validate Wrangler deployment bundle
+        run: npx wrangler deploy --dry-run
+
+      - name: Upload built client assets
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-client
+          path: dist/client
+          retention-days: 7
+
+  production-smoke:
+    name: Check the deployed production site
+    needs: quality
+    if: ${{ github.event_name == 'push' || github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      HIRADBOX_URL: ${{ inputs.base_url || 'https://hiradboxsarmad.pajooheshyar.workers.dev' }}
+      REQUIRE_VERSION_MATCH: ${{ inputs.require_version_match == true }}
+      WAIT_MINUTES: ${{ inputs.wait_minutes || '0' }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+
+      - name: Check production website, assets, headers and APIs
+        run: node scripts/smoke-site.mjs "$HIRADBOX_URL"
+
+      - name: Render the login screen in headless Chrome (no account)
+        run: |
+          set -euo pipefail
+          DOM_FILE="$RUNNER_TEMP/login-dom.html"
+          google-chrome --headless=new --disable-gpu --no-sandbox --hide-scrollbars \
+            --virtual-time-budget=20000 --dump-dom "$HIRADBOX_URL/login" > "$DOM_FILE"
+          if grep -q '<form' "$DOM_FILE" && grep -q 'type="password"' "$DOM_FILE"; then
+            echo "Login/setup form rendered from the live bundle."
+          else
+            echo "::error title=Live login screen did not render::The live /login page did not produce a form with a password field. The HTML shell alone is not success."
+            exit 1
+          fi
+
+      - name: Download built client assets
+        uses: actions/download-artifact@v4
+        with:
+          name: dist-client
+          path: dist/client
+
+      - name: Match live version against this commit's build
+        run: |
+          set -euo pipefail
+          if [ "$REQUIRE_VERSION_MATCH" = "true" ]; then
+            node scripts/check-live-version.mjs "$HIRADBOX_URL" --wait-minutes "$WAIT_MINUTES"
+          else
+            if node scripts/check-live-version.mjs "$HIRADBOX_URL"; then
+              echo "Live site serves this commit's build."
+            else
+              echo "::warning title=Live version does not match this branch::Expected before this branch is published; not a failure. Run the workflow manually with require_version_match=true after publishing."
+            fi
+          fi

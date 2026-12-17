@@ -30,11 +30,62 @@
       </button>
     </div>
     <script>
-      document.getElementById('boot-retry')?.addEventListener('click', () => window.location.reload());
-      window.setTimeout(() => {
-        const status = document.getElementById('boot-status');
-        if (status && document.documentElement.dataset.appReady !== 'true') status.hidden = false;
-      }, 12000);
+      // خرابی بارگذاری قابل بازیابی: حداکثر یک تلاش خودکار برای همان خرابی در همین تب،
+      // بدون حلقه؛ سپس پیام فارسی و دکمهٔ تلاش دوباره — حتی اگر بستهٔ اصلی اجرا نشده باشد.
+      (() => {
+        const FLAG = 'hiradbox-boot-retried';
+        const DEADLINE_MS = 12000;
+        let handled = false;
+        const appReady = () => document.documentElement.dataset.appReady === 'true';
+        const showStatus = () => {
+          const status = document.getElementById('boot-status');
+          if (status) status.hidden = false;
+        };
+        const wasRetried = () => {
+          try {
+            return sessionStorage.getItem(FLAG) === '1';
+          } catch {
+            return true; // اگر sessionStorage در دسترس نیست، تلاش خودکار نکن تا حلقه نسازد
+          }
+        };
+        const markRetried = () => {
+          try {
+            sessionStorage.setItem(FLAG, '1');
+          } catch {
+            // نادیده بگیر؛ فقط برای همین تب است
+          }
+        };
+        const autoRetry = () => {
+          if (handled || appReady()) return;
+          handled = true;
+          if (wasRetried()) {
+            showStatus();
+            return;
+          }
+          markRetried();
+          window.location.reload();
+        };
+        document.getElementById('boot-retry')?.addEventListener('click', () => {
+          try {
+            sessionStorage.removeItem(FLAG);
+          } catch {
+            // نادیده بگیر
+          }
+          window.location.reload();
+        });
+        const bundle = document.querySelector('script[type="module"][src]');
+        bundle?.addEventListener('error', autoRetry); // خرابی دانلود/پارس/نوع MIME بستهٔ اصلی
+        window.addEventListener(
+          'error',
+          (event) => {
+            if (event instanceof ErrorEvent) autoRetry(); // خطای اجرای جاوااسکریپت پیش از آماده شدن
+          },
+          true,
+        );
+        window.setTimeout(() => {
+          if (!appReady()) autoRetry(); // مهلت تمام شد و برنامه هنوز بالا نیامده است
+        }, DEADLINE_MS);
+      })();
     </script>
     <script type="module" src="/main.tsx"></script>
   </body>
