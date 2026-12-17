@@ -56,7 +56,7 @@ tests/               Vitest: فرمول، شیت‌بندی، قیمت‌گذا�
 
 ## ۲) پیش‌نیازها
 
-- Node.js 22 یا بالاتر (تست‌ها از `node:sqlite` استفاده می‌کنند)
+- Node.js نسخهٔ 22.12 یا بالاتر؛ `.nvmrc` نسخهٔ Node را برای توسعه و CI مشخص می‌کند و guard ابتدای build در صورت نسخهٔ ناسازگار، ساخت را با پیام روشن متوقف می‌کند. (تست‌ها از `node:sqlite` استفاده می‌کنند.)
 - حساب Cloudflare (برای استقرار)
 - Wrangler به‌صورت وابستگی توسعه نصب می‌شود؛ نیازی به نصب سراسری نیست.
 
@@ -82,7 +82,7 @@ npm run dev                        # http://localhost:5173
 
 | نام | نوع | توضیح |
 | --- | --- | --- |
-| `SESSION_SECRET` | راز (Secret) | کلید امضای توکن نشست (حداقل ۳۲ کاراکتر). محلی در `.dev.vars`، در پروداکشن با `wrangler secret put`. |
+| `SESSION_SECRET` | راز (Secret) | کلید امضای توکن نشست (حداقل ۱۶ کاراکتر؛ ۳۲ یا بیشتر ترجیح دارد). محلی در `.dev.vars`، در پروداکشن با `wrangler secret put`. |
 | `DB` | اتصال D1 | در `wrangler.jsonc` تعریف شده (`database_name = hiradboxsarmad-db`). |
 | `ASSETS` | اتصال Assets | فایل‌های ساخته‌شده SPA. |
 
@@ -303,8 +303,10 @@ npm run db:export:remote      # پشتیبان‌گیری: خروجی SQL در b
 | `npm run test` | اجرای تست‌های Vitest |
 | `npm run lint` | ESLint روی کل پروژه |
 | `npm run typecheck` | `tsc --noEmit` برای کلاینت، Worker و ابزارها |
-| `npm run build` | typecheck + ساخت SPA در `dist/client` |
-| `npm run deploy` | build + `wrangler deploy` |
+| `npm run build` | بررسی حداقل Node، typecheck و ساخت SPA در `dist/client` |
+| `npm run deploy` | build + مهاجرت D1 راه دور + انتشار Worker |
+| `npm run smoke:site -- https://<آدرس>` | بررسی صفحه، assetها، هدرهای cache، API و سلامت نسخهٔ منتشرشده |
+| `npm run check:live-version -- https://<آدرس>` | تطبیق هش assetها و پوستهٔ HTML زنده با build محلی (با `--wait-minutes` برای انتظار انتشار) |
 
 `npm run build` باید پیش از `deploy` موفق باشد چون Worker فایل‌های `dist/client` را سرو می‌کند.
 
@@ -341,9 +343,12 @@ npm run deploy
 
 ### استقرار از GitHub (Workers Builds)
 
-- مخزن را به Cloudflare Workers وصل کنید، دستور build: `npm run build`، دستور deploy: `npx wrangler deploy`
-- `SESSION_SECRET` را در بخش Secrets پروژه تنظیم کنید (نه در مخزن)
-- مهاجرت‌های D1 را یک‌بار با `npm run db:migrate:remote` اجرا کنید
+- Worker هدف این مخزن در `wrangler.jsonc` با نام **`hiradboxsarmad`** تنظیم شده است؛ `hiradbox` سرویس قدیمی است و نباید به‌عنوان آدرس جاری استفاده شود.
+- دستور build: `npm run build` (با `.nvmrc` و guard نسخهٔ Node ≥22.12)؛ دستور deploy: `npm run deploy` که مهاجرت‌های اعمال‌نشدهٔ D1 را پیش از انتشار اجرا می‌کند (اجرای دوبارهٔ آن‌ها بی‌خطر است).
+- `SESSION_SECRET` را جداگانه در Secrets همان Worker فعال (`hiradboxsarmad`) تنظیم کنید؛ مقدار باید حداقل ۱۶ کاراکتر باشد (۳۲ یا بیشتر ترجیح دارد) و نباید در مخزن commit شود.
+- سلامت نسخهٔ منتشرشده: `GET /api/health/live` فقط زنده‌بودن Worker را می‌گوید و `GET /api/health` آمادگی (schema D1 و `SESSION_SECRET`) را با فیلدهای `database` و `authentication` می‌دهد؛ در پاسخ `503` علت ناآمادگی مشخص است و هیچ secretای در پاسخ نمایش داده نمی‌شود.
+- آزمون نسخهٔ واقعی: `npm run smoke:site -- https://<آدرس-واقعی>` و تطبیق نسخه با `npm run check:live-version -- https://<آدرس-واقعی>`. در GitHub Actions نیز workflow **Web build and production smoke test** همین بررسی‌ها را اجرا می‌کند؛ برای بعد از انتشار، اجرای دستی آن با `require_version_match=true` تا `wait_minutes` صبر می‌کند و در صورت نرسیدن به نسخهٔ مورد انتظار شکست می‌خورد.
+- آدرس `workers.dev` در بعضی شبکه‌ها/کشورها ممکن است قابل‌دسترسی نباشد. اگر Worker و health check سالم‌اند ولی فقط یک شبکهٔ خاص سایت را باز نمی‌کند، موضوع به شبکه/دامنه برمی‌گردد نه به کد؛ برای اطمینان، دامنهٔ سفارشی در دسترس همان شبکه لازم است.
 
 ### پشتیبان‌گیری
 
