@@ -152,7 +152,7 @@ for (const [path, label] of [
   });
 }
 
-await recordCheck('Worker liveness', async () => {
+await recordCheck('Worker liveness endpoint', async () => {
   const response = await get('/api/health/live', 'application/json');
   const payload = await readJson(response, 'Liveness endpoint');
   if (!response.ok || payload?.ok !== true || payload?.data?.status !== 'alive') {
@@ -163,11 +163,17 @@ await recordCheck('Worker liveness', async () => {
 await recordCheck('Application readiness (D1 schema and SESSION_SECRET)', async () => {
   const response = await get('/api/health', 'application/json');
   const payload = await readJson(response, 'Readiness endpoint');
-  if (!response.ok || payload?.ok !== true || payload?.data?.status !== 'ok') {
+  if (
+    !response.ok ||
+    payload?.ok !== true ||
+    payload?.data?.status !== 'ok' ||
+    payload?.data?.database !== 'ok' ||
+    payload?.data?.authentication !== 'configured'
+  ) {
     const details = payload?.data
       ? `status=${payload.data.status}, database=${payload.data.database}, authentication=${payload.data.authentication}`
       : 'no readiness details returned';
-    throw new Error(`not ready (HTTP ${response.status}; ${details})`);
+    throw new Error(`not ready or readiness contract is outdated (HTTP ${response.status}; ${details})`);
   }
 });
 
