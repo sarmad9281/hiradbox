@@ -181,7 +181,17 @@ await recordCheck('Setup status API', async () => {
 });
 
 for (const label of passed) console.log(`✓ ${label}`);
-for (const check of failed) console.error(`✗ ${check.label}: ${check.message}`);
+for (const check of failed) {
+  const message = `${check.label}: ${check.message}`;
+  console.error(`✗ ${message}`);
+
+  // Surface the actual failing endpoint in GitHub's check annotations, where it
+  // remains visible even if the Actions log archive is temporarily unavailable.
+  if (process.env.GITHUB_ACTIONS === 'true') {
+    const escapedMessage = message.replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A');
+    console.error(`::error title=Production smoke test failed::${escapedMessage}`);
+  }
+}
 
 if (failed.length > 0) {
   console.error(`Smoke test failed: ${failed.length} of ${passed.length + failed.length} checks did not pass.`);
