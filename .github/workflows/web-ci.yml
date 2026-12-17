@@ -100,6 +100,7 @@ jobs:
       HIRADBOX_URL: ${{ inputs.base_url || 'https://hiradboxsarmad.pajooheshyar.workers.dev' }}
       REQUIRE_VERSION_MATCH: ${{ inputs.require_version_match == true || github.ref == 'refs/heads/main' }}
       WAIT_MINUTES: ${{ inputs.wait_minutes || '10' }}
+      CHECK_WORKER: "true"
     steps:
       - name: Checkout
         uses: actions/checkout@v5

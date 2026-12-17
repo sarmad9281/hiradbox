@@ -225,7 +225,9 @@ await recordCheck('Setup status API', async () => {
 });
 
 for (const label of passed) console.log(`✓ ${label}`);
-if (process.env.REQUIRE_VERSION_MATCH === "true" && skipped.length) throw new Error(skipped.join("; "));
+if (process.env.REQUIRE_VERSION_MATCH === "true" || process.env.CHECK_WORKER === "true") {
+  for (const message of skipped) failed.push({ label: "Required Worker check", message });
+}
 for (const note of skipped) console.log(`ℹ️ ${note}`);
 for (const check of failed) {
   const message = `${check.label}: ${check.message}`;
