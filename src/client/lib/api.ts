@@ -3,7 +3,7 @@ import type { ApiErrorCode } from '../../shared/errors';
 
 export class ApiError extends Error {
   constructor(
-    readonly code: ApiErrorCode | 'NETWORK',
+    readonly code: ApiErrorCode | 'NETWORK' | 'INVALID_RESPONSE',
     message: string,
     readonly status: number,
     readonly fields?: Record<string, string>,
@@ -91,9 +91,12 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
     if (!response.ok || !payload || payload.ok === false) {
       if (response.status === 401) options.onUnauthorized?.();
       const error = payload && payload.ok === false ? payload.error : null;
+      // پاسخ ۲xx بدون بدنهٔ JSON (مثلاً HTML صفحهٔ دیگر) را از خطای واقعی سرور جدا می‌کنیم.
+      const invalidResponse = !payload && response.ok;
       throw new ApiError(
-        error?.code ?? 'INTERNAL',
-        error?.message ?? 'خطا در ارتباط با سرور رخ داد.',
+        error?.code ?? (invalidResponse ? 'INVALID_RESPONSE' : 'INTERNAL'),
+        error?.message ??
+          (invalidResponse ? 'پاسخ نامعتبر از سرور دریافت شد.' : 'خطا در ارتباط با سرور رخ داد.'),
         response.status,
         error?.fields,
       );

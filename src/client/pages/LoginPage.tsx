@@ -13,6 +13,7 @@ export default function LoginPage() {
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (pending) return;
     setError(null);
     setPending(true);
     try {
@@ -34,9 +35,17 @@ export default function LoginPage() {
         <p className="auth-card__subtitle">سامانه داخلی ثبت استعلام و صدور پیش‌فاکتور</p>
 
         {connectionError ? (
-          <Alert kind="error" title="ارتباط با سامانه برقرار نشد">
-            اینترنت خود را بررسی کنید و دوباره تلاش کنید. اگر مشکل ادامه داشت، چند دقیقه بعد یا با اینترنت دیگری امتحان کنید.
-            <button type="button" className="btn btn--ghost btn--sm mt-1" onClick={() => void refresh()}>
+          <Alert kind="error" title={connectionError.title}>
+            {connectionError.detail}
+            <button type="button" className="btn btn--ghost btn--sm mt-1" disabled={pending}
+              onClick={async () => {
+                setPending(true);
+                try {
+                  await refresh();
+                } finally {
+                  setPending(false);
+                }
+              }}>
               تلاش دوباره
             </button>
           </Alert>
