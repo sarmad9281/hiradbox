@@ -44,4 +44,32 @@ describe('درخواست‌های مرورگر به API', () => {
     await vi.advanceTimersByTimeAsync(20_000);
     await assertion;
   });
+
+  it('پاسخ ۲xx بدون بدنهٔ JSON (مثلاً HTML به‌جای API) را پاسخ نامعتبر می‌نامد نه خطای داخلی', async () => {
+    const fetchMock = vi.fn(
+      async () =>
+        new Response('<!doctype html><html><body>صفحه</body></html>', {
+          status: 200,
+          headers: { 'Content-Type': 'text/html' },
+        }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(apiRequest('/auth/me')).rejects.toMatchObject({
+      name: 'ApiError',
+      code: 'INVALID_RESPONSE',
+      status: 200,
+    } satisfies Partial<ApiError>);
+  });
+
+  it('خطای ۵xx بدون JSON همچنان خطای سرور (INTERNAL) می‌ماند تا از پاسخ نامعتبر ۲xx جدا باشد', async () => {
+    const fetchMock = vi.fn(async () => new Response('oops', { status: 503, headers: { 'Content-Type': 'text/plain' } }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(apiRequest('/auth/me')).rejects.toMatchObject({
+      name: 'ApiError',
+      code: 'INTERNAL',
+      status: 503,
+    } satisfies Partial<ApiError>);
+  });
 });
