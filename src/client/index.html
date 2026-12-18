@@ -51,8 +51,9 @@
         const markRetried = () => {
           try {
             sessionStorage.setItem(FLAG, '1');
+            return wasRetried();
           } catch {
-            // نادیده بگیر؛ فقط برای همین تب است
+            return false;
           }
         };
         const autoRetry = () => {
@@ -62,7 +63,7 @@
             showStatus();
             return;
           }
-          markRetried();
+          if (!markRetried()) return showStatus();
           window.location.reload();
         };
         document.getElementById('boot-retry')?.addEventListener('click', () => {

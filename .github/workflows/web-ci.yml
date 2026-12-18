@@ -98,8 +98,8 @@ jobs:
     timeout-minutes: 15
     env:
       HIRADBOX_URL: ${{ inputs.base_url || 'https://hiradboxsarmad.pajooheshyar.workers.dev' }}
-      REQUIRE_VERSION_MATCH: ${{ inputs.require_version_match == true }}
-      WAIT_MINUTES: ${{ inputs.wait_minutes || '0' }}
+      REQUIRE_VERSION_MATCH: ${{ inputs.require_version_match == true || github.ref == 'refs/heads/main' }}
+      WAIT_MINUTES: ${{ inputs.wait_minutes || '10' }}
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -108,22 +108,6 @@ jobs:
         uses: actions/setup-node@v6
         with:
           node-version-file: .nvmrc
-
-      - name: Check production website, assets, headers and APIs
-        run: node scripts/smoke-site.mjs "$HIRADBOX_URL"
-
-      - name: Render the login screen in headless Chrome (no account)
-        run: |
-          set -euo pipefail
-          DOM_FILE="$RUNNER_TEMP/login-dom.html"
-          google-chrome --headless=new --disable-gpu --no-sandbox --hide-scrollbars \
-            --virtual-time-budget=20000 --dump-dom "$HIRADBOX_URL/login" > "$DOM_FILE"
-          if grep -q '<form' "$DOM_FILE" && grep -q 'type="password"' "$DOM_FILE"; then
-            echo "Login/setup form rendered from the live bundle."
-          else
-            echo "::error title=Live login screen did not render::The live /login page did not produce a form with a password field. The HTML shell alone is not success."
-            exit 1
-          fi
 
       - name: Download built client assets
         uses: actions/download-artifact@v4
@@ -142,4 +126,20 @@ jobs:
             else
               echo "::warning title=Live version does not match this branch::Expected before this branch is published; not a failure. Run the workflow manually with require_version_match=true after publishing."
             fi
+          fi
+
+      - name: Check production website, assets, headers and APIs
+        run: node scripts/smoke-site.mjs "$HIRADBOX_URL"
+
+      - name: Render the login screen in headless Chrome (no account)
+        run: |
+          set -euo pipefail
+          DOM_FILE="$RUNNER_TEMP/login-dom.html"
+          google-chrome --headless=new --disable-gpu --no-sandbox --hide-scrollbars \
+            --virtual-time-budget=20000 --dump-dom "$HIRADBOX_URL/login" > "$DOM_FILE"
+          if grep -q '<form' "$DOM_FILE" && grep -q 'type="password"' "$DOM_FILE"; then
+            echo "Login/setup form rendered from the live bundle."
+          else
+            echo "::error title=Live login screen did not render::The live /login page did not produce a form with a password field. The HTML shell alone is not success."
+            exit 1
           fi

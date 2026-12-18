@@ -225,6 +225,7 @@ await recordCheck('Setup status API', async () => {
 });
 
 for (const label of passed) console.log(`✓ ${label}`);
+if (process.env.REQUIRE_VERSION_MATCH === "true" && skipped.length) throw new Error(skipped.join("; "));
 for (const note of skipped) console.log(`ℹ️ ${note}`);
 for (const check of failed) {
   const message = `${check.label}: ${check.message}`;
