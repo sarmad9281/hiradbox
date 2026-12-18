@@ -1,3 +1,4 @@
+import { sessionRequest } from './session-request';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { SessionUser } from '../../shared/types';
@@ -5,27 +6,24 @@ import type { MeResponse } from '../../shared/api-types';
 import { ApiError, apiRequest, setCsrfToken } from './api';
 import { AuthContext } from './auth-session';
 import type { AuthContextValue } from './auth-session';
+import { classifyLoadError, LOAD_ERRORS } from './load-error';
+import type { ConnectionErrorInfo } from './load-error';
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<SessionUser | null>(null);
   const [loading, setLoading] = useState(true);
-  const [connectionError, setConnectionError] = useState(false);
+  const [connectionError, setConnectionError] = useState<ConnectionErrorInfo | null>(null);
   const [setupRequired, setSetupRequired] = useState(false);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setConnectionError(false);
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), 12_000);
-
+  /**
+   * initial=false برای «تلاش دوباره» است: صفحهٔ جاری (و فرم پرکردهٔ کاربر) حفظ می‌شود
+   * و فقط درخواست دوباره انجام می‌شود. چرخش بارگذاری فقط در بارگذاری اولیه است.
+   */
+  const load = useCallback(async (initial = true) => {
+    if (initial) setLoading(true);
+    setConnectionError(null);
     try {
-      const me = await apiRequest<MeResponse>('/auth/me', {
-        signal: controller.signal,
-        onUnauthorized: () => {
-          setUser(null);
-          setCsrfToken(null);
-        },
-      });
+      const me = await sessionRequest<MeResponse>('/auth/me');
       setUser(me.user);
       setCsrfToken(me.csrfToken);
       setSetupRequired(false);
@@ -33,21 +31,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (error instanceof ApiError && error.code === 'UNAUTHORIZED') {
         setUser(null);
         setCsrfToken(null);
+        setUser(null);
+        setCsrfToken(null);
         try {
-          const status = await apiRequest<{ setupRequired: boolean }>('/auth/setup/status', {
-            signal: controller.signal,
-          });
+          const status = await sessionRequest<{ setupRequired: boolean }>('/auth/setup/status');
           setSetupRequired(status.setupRequired);
         } catch {
           setSetupRequired(false);
-          setConnectionError(true);
+          // auth/me پاسخ داده است؛ این خطا قطع ارتباط نیست و نباید چنین عنوانی بگیرد.
+          setConnectionError(LOAD_ERRORS.setupStatus);
         }
       } else {
         // Do not leave users staring at an endless spinner when the network or API stalls.
-        setConnectionError(true);
+        setConnectionError(classifyLoadError(error, error instanceof DOMException && error.name === 'TimeoutError'));
       }
     } finally {
-      window.clearTimeout(timer);
       setLoading(false);
     }
   }, []);
@@ -61,26 +59,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [load]);
 
   const login = useCallback(async (username: string, password: string) => {
-    setConnectionError(false);
+    setConnectionError(null);
     const data = await apiRequest<{ user: SessionUser; csrfToken: string }>('/auth/login', {
       method: 'POST',
       body: { username, password },
     });
     setCsrfToken(data.csrfToken);
     setUser(data.user);
-    setConnectionError(false);
+    setConnectionError(null);
     setSetupRequired(false);
   }, []);
 
   const setup = useCallback(async (fullName: string, username: string, password: string) => {
-    setConnectionError(false);
+    setConnectionError(null);
     const data = await apiRequest<{ user: SessionUser; csrfToken: string }>('/auth/setup', {
       method: 'POST',
       body: { fullName, username, password },
     });
     setCsrfToken(data.csrfToken);
     setUser(data.user);
-    setConnectionError(false);
+    setConnectionError(null);
     setSetupRequired(false);
   }, []);
 
@@ -95,7 +93,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo<AuthContextValue>(
-    () => ({ user, loading, connectionError, setupRequired, login, setup, logout, refresh: load }),
+    () => ({
+      user,
+      loading,
+      connectionError,
+      setupRequired,
+      login,
+      setup,
+      logout,
+      // تلاش مجدد بی‌صداست تا فرم ورود از بین نرود
+      refresh: () => load(false),
+    }),
     [user, loading, connectionError, setupRequired, login, setup, logout, load],
   );
 
