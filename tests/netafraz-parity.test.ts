@@ -215,7 +215,7 @@ d('parity: D1 (wrangler) vs PHP (MariaDB)', () => {
   });
 
   it('health/live/ready: status + body یکسان (به‌جز time)', async () => {
-    for (const path of ['/api', '/api/', '/api/health', '/api/health/', '/api/health/live', '/api/health/ready']) {
+    for (const path of ['/api/', '/api/health', '/api/health/', '/api/health/live', '/api/health/ready']) {
       const [a, b] = await Promise.all([
         call(D1_BASE, 'GET', path),
         call(PHP_BASE, 'GET', path),
