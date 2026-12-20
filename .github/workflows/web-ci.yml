@@ -132,14 +132,32 @@ jobs:
         run: npm run release:package "$GITHUB_SHA"
 
       - name: Verify package checksum and manifest presence
+        shell: bash
         run: |
           set -euo pipefail
           cd dist-release
-          test -f "hiradbox-$GITHUB_SHA.tar.gz"
-          test -f "hiradbox-$GITHUB_SHA.tar.gz.sha256"
-          echo "$(cat "hiradbox-$GITHUB_SHA.tar.gz.sha256")  hiradbox-$GITHUB_SHA.tar.gz" | sha256sum -c -
-          tar -tzf "hiradbox-$GITHUB_SHA.tar.gz" | grep -q "MANIFEST.sha256"
-          echo "checksum ok + MANIFEST present"
+          PKG="hiradbox-${GITHUB_SHA}.tar.gz"
+          if [ ! -f "${PKG}" ]; then
+            echo "::error title=Release package missing::${PKG} was not produced by build-release.sh"
+            ls -la
+            exit 1
+          fi
+          if [ ! -f "${PKG}.sha256" ]; then
+            echo "::error title=Checksum file missing::${PKG}.sha256 was not produced"
+            ls -la
+            exit 1
+          fi
+          EXPECTED=$(tr -d '[:space:]' < "${PKG}.sha256")
+          ACTUAL=$(sha256sum "${PKG}" | awk '{print $1}')
+          if [ "${EXPECTED}" != "${ACTUAL}" ]; then
+            echo "::error title=Checksum mismatch::expected ${EXPECTED} got ${ACTUAL}"
+            exit 1
+          fi
+          if ! tar -tzf "${PKG}" | grep -q "MANIFEST.sha256"; then
+            echo "::error title=MANIFEST missing::MANIFEST.sha256 is not inside the package"
+            exit 1
+          fi
+          echo "checksum ok (${ACTUAL}) + MANIFEST present"
 
       - name: Upload release package (downloadable asset for Cron)
         uses: actions/upload-artifact@v4
