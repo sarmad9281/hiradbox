@@ -66,7 +66,7 @@ function scrub(value: Json): Json {
         || k === 'csrfToken' || k === 'expiresAt' || k === 'time' || k === 'token'
         || k === 'actorId' || k === 'actorName' || k === 'userId' || k === 'revisionOf'
         || k === 'entityId' || k === 'customerId' || k === 'boardRateId' || k === 'coverRateId'
-        || k === 'createdBy' || k === 'finalizedBy') {
+        || k === 'createdBy' || k === 'finalizedBy' || k === 'primaryUserId') {
         continue;
       }
       out[k] = scrub(v);
@@ -77,7 +77,7 @@ function scrub(value: Json): Json {
 }
 
 /** لاگین و برگرداندن کوکی + csrf برای یک سرور */
-function sessionFromResponse(res: Res): { cookie: string; csrf: string } {
+function sessionFromResponse(res: Res): { cookie: string; csrf: string; userId: string } {
   if (res.status !== 200 && res.status !== 201) {
     throw new Error(`session setup failed: ${res.status} ${JSON.stringify(res.body)}`);
   }
@@ -87,11 +87,17 @@ function sessionFromResponse(res: Res): { cookie: string; csrf: string } {
     throw new Error('cookie یا csrfToken در پاسخ احراز هویت نیست');
   }
   const csrf = (data as { csrfToken: Json }).csrfToken;
+  const user = (data as { user?: Json }).user;
   if (typeof csrf !== 'string') throw new Error('csrfToken رشته نیست');
-  return { cookie, csrf };
+  if (user === null || typeof user !== 'object' || Array.isArray(user) || !('id' in user)) {
+    throw new Error('شناسه کاربر در پاسخ احراز هویت نیست');
+  }
+  const userId = (user as { id: Json }).id;
+  if (typeof userId !== 'string') throw new Error('شناسه کاربر رشته نیست');
+  return { cookie, csrf, userId };
 }
 
-async function createTestSession(base: string): Promise<{ cookie: string; csrf: string }> {
+async function createTestSession(base: string): Promise<{ cookie: string; csrf: string; userId: string }> {
   const status = await call(base, 'GET', '/api/auth/setup/status');
   const statusData = dataOf(status.body);
   if (statusData === null || typeof statusData !== 'object' || Array.isArray(statusData) || !('setupRequired' in statusData)) {
@@ -111,7 +117,7 @@ async function createTestSession(base: string): Promise<{ cookie: string; csrf: 
 
 async function createParityFixtures(
   base: string,
-  session: { cookie: string; csrf: string },
+  session: { cookie: string; csrf: string; userId: string },
 ): Promise<{ customerId: string; boardRateId: string; coverRateId: string }> {
   const create = async (path: string, body: unknown): Promise<string> => {
     const res = await call(base, 'POST', path, { body, cookie: session.cookie, csrf: session.csrf });
@@ -169,10 +175,12 @@ function caseOpts(extra: CaseExtra): { body?: JsonCase; raw?: string } {
 const d = PARITY ? describe : describe.skip;
 
 d('parity: D1 (wrangler) vs PHP (MariaDB)', () => {
-  let d1: { cookie: string; csrf: string };
-  let php: { cookie: string; csrf: string };
+  let d1: { cookie: string; csrf: string; userId: string };
+  let php: { cookie: string; csrf: string; userId: string };
   let d1Payload: typeof previewPayload;
   let phpPayload: typeof previewPayload;
+  let d1Ids: Awaited<ReturnType<typeof createParityFixtures>>;
+  let phpIds: Awaited<ReturnType<typeof createParityFixtures>>;
 
   beforeAll(async () => {
     // بررسی صادقانه: بدون دو سرور بالا، تست‌ها fail می‌شوند نه skip بی‌صدا
@@ -187,12 +195,12 @@ d('parity: D1 (wrangler) vs PHP (MariaDB)', () => {
     }
     d1 = await createTestSession(D1_BASE);
     php = await createTestSession(PHP_BASE);
-    const [d1Fixtures, phpFixtures] = await Promise.all([
+    [d1Ids, phpIds] = await Promise.all([
       createParityFixtures(D1_BASE, d1),
       createParityFixtures(PHP_BASE, php),
     ]);
-    d1Payload = { ...previewPayload, customerId: d1Fixtures.customerId, boardRateId: d1Fixtures.boardRateId, coverRateId: d1Fixtures.coverRateId };
-    phpPayload = { ...previewPayload, customerId: phpFixtures.customerId, boardRateId: phpFixtures.boardRateId, coverRateId: phpFixtures.coverRateId };
+    d1Payload = { ...previewPayload, customerId: d1Ids.customerId, boardRateId: d1Ids.boardRateId, coverRateId: d1Ids.coverRateId };
+    phpPayload = { ...previewPayload, customerId: phpIds.customerId, boardRateId: phpIds.boardRateId, coverRateId: phpIds.coverRateId };
   });
 
   it('health/live/ready: status + body یکسان (به‌جز time)', async () => {
@@ -251,7 +259,36 @@ d('parity: D1 (wrangler) vs PHP (MariaDB)', () => {
     expect(a.body).toEqual(b.body);
   });
 
-  it('پیش‌نمایش استعلام با seed ثابت: عمیق‌مقایسه (فقط settings.updatedAt)', async () => {
+  it('خواندن مسیرهای اصلی و اطلاعات دسترسی در همه خانواده‌ها یکسان است', async () => {
+    const paths: Array<[string, string]> = [
+      ['/api/auth/me', '/api/auth/me'],
+      ['/api/users', '/api/users'],
+      [`/api/users/${d1.userId}`, `/api/users/${php.userId}`],
+      ['/api/customers', '/api/customers'],
+      [`/api/customers/${d1Ids.customerId}`, `/api/customers/${phpIds.customerId}`],
+      ['/api/rates/board', '/api/rates/board'],
+      [`/api/rates/board/${d1Ids.boardRateId}`, `/api/rates/board/${phpIds.boardRateId}`],
+      ['/api/rates/cover', '/api/rates/cover'],
+      [`/api/rates/cover/${d1Ids.coverRateId}`, `/api/rates/cover/${phpIds.coverRateId}`],
+      ['/api/settings', '/api/settings'],
+      ['/api/access/managers', '/api/access/managers'],
+      ['/api/access/status', '/api/access/status'],
+      ['/api/access/summary', '/api/access/summary'],
+      ['/api/dashboard', '/api/dashboard'],
+      ['/api/project-progress', '/api/project-progress'],
+      ['/api/audit', '/api/audit'],
+    ];
+    for (const [d1Path, phpPath] of paths) {
+      const [a, b] = await Promise.all([
+        call(D1_BASE, 'GET', d1Path, { cookie: d1.cookie }),
+        call(PHP_BASE, 'GET', phpPath, { cookie: php.cookie }),
+      ]);
+      expect(a.status, d1Path).toBe(b.status);
+      expect(scrub(a.body), d1Path).toEqual(scrub(b.body));
+    }
+  });
+
+  it('پیش‌نمایش استعلام با seed ثابت: عمیق‌مقایسهٔ نتیجهٔ قیمت‌گذاری', async () => {
     const [a, b] = await Promise.all([
       call(D1_BASE, 'POST', '/api/quotes/preview', { body: d1Payload, csrf: d1.csrf, cookie: d1.cookie }),
       call(PHP_BASE, 'POST', '/api/quotes/preview', { body: phpPayload, csrf: php.csrf, cookie: php.cookie }),
