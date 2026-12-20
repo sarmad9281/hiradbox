@@ -7,6 +7,9 @@
  *   - قفل همزمان (۷۵)، ورودی نامعتبر (۶۴)
  *   - دانلود قطع/404/نیمه‌کاره (۶۵)
  *   - archive خراب / SHA غلط / فایل امضایی غایب (۶۶)
+ *   - checksum: فایل .sha256 غایب (missing_checksum) یا نادرست (checksum_mismatch) → ۶۶
+ *   - MANIFEST: غایب (missing_manifest) یا ناهماهنگ با فایل‌ها (manifest_mismatch) → ۶۶
+ *   - دانلود موفق از URL + تأیید checksum مستقل + نصب (۰) — e2e جریان Cron
  *   - ردِ placeholder + اجبار به build واقعی Vite (۶۶) — بسته از `npm run release:package`
  *   - شکست حین swap (۶۷) با TEST_FAIL_STAGE → نسخهٔ جاری و uploads دست‌نخورده
  *   - موفقیت: assetهای واقعی نصب می‌شوند + config و public_html/uploads حفظ (۰)
@@ -58,10 +61,12 @@ function makeTarballs(): { built: string; placeholder: string; corrupt: string; 
   execFileSync('bash', ['-c', `cp -a "${REPO_ROOT}/netafraz/public_html" "${phRoot}/netafraz/public_html"`]);
   const placeholder = path.join(STAGE, 'placeholder.tar.gz');
   execFileSync('tar', ['-czf', placeholder, '-C', STAGE, `hiradbox-${SHA}`]);
+  writeSidecar(placeholder);
 
   // ۳) خراب: محتوای تصادفی gzip-شکل
   const corrupt = path.join(STAGE, 'corrupt.tar.gz');
   fs.writeFileSync(corrupt, Buffer.from('this is definitely not a tarball ' + 'x'.repeat(4096)));
+  writeSidecar(corrupt);
 
   // ۴) ریشه با SHA غلط
   const wrongSha = path.join(STAGE, 'wrongsha.tar.gz');
@@ -69,14 +74,19 @@ function makeTarballs(): { built: string; placeholder: string; corrupt: string; 
   fs.mkdirSync(path.join(wrongRoot, 'netafraz/app/src'), { recursive: true });
   fs.writeFileSync(path.join(wrongRoot, 'netafraz/app/src/bootstrap.php'), '<?php');
   execFileSync('tar', ['-czf', wrongSha, '-C', STAGE, path.basename(wrongRoot)]);
+  writeSidecar(wrongSha);
 
   // ۵) فایل امضایی غایب (api.php نیست)
   const missing = path.join(STAGE, 'missing.tar.gz');
-  const missRoot = path.join(STAGE, `hiradbox-${SHA}-miss`);
+  // ریشه باید دقیقاً hiradbox-<SHA> باشد تا به بررسی فایل امضایی برسیم (نه رد به خاطر نام)
+  const missParent = path.join(STAGE, 'miss');
+  fs.mkdirSync(missParent, { recursive: true });
+  const missRoot = path.join(missParent, `hiradbox-${SHA}`);
   fs.mkdirSync(path.join(missRoot, 'netafraz/app/src'), { recursive: true });
   fs.writeFileSync(path.join(missRoot, 'netafraz/app/src/bootstrap.php'), '<?php');
   fs.mkdirSync(path.join(missRoot, 'netafraz/public_html'), { recursive: true });
-  execFileSync('tar', ['-czf', missing, '-C', STAGE, path.basename(missRoot)]);
+  execFileSync('tar', ['-czf', missing, '-C', missParent, `hiradbox-${SHA}`]);
+  writeSidecar(missing);
 
   return { built, placeholder, corrupt, wrongSha, missing };
 }
@@ -105,6 +115,12 @@ function readIfExists(p: string): string {
   return fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : '';
 }
 
+/** sidecar سالم برای بستهٔ دست‌کاری‌شده — تا اعتبارسنجی checksum رد شود و تست، لایهٔ خودش را بسنجد */
+function writeSidecar(tarPath: string): void {
+  const hash = execFileSync('sha256sum', [tarPath], { encoding: 'utf8' }).split(/\s+/)[0];
+  fs.writeFileSync(`${tarPath}.sha256`, `${hash}\n`);
+}
+
 describe('release installer: failure injection + build واقعی/حفظ uploads/rollback', () => {
   let tarballs: { built: string; placeholder: string; corrupt: string; wrongSha: string; missing: string };
   let mockServer: ChildProcess;
@@ -115,9 +131,15 @@ describe('release installer: failure injection + build واقعی/حفظ uploads
     tarballs = makeTarballs();
     // سرور mock در پروسهٔ جدا (spawnSync حلقهٔ رویداد vitest را مسدود می‌کند)
     const port = 18101 + (process.pid % 500);
-    mockServer = spawn('node', [path.join(REPO_ROOT, 'tests/fixtures/mock-release-server.cjs'), String(port)], {
-      stdio: ['ignore', 'pipe', 'inherit'],
-    });
+    mockServer = spawn(
+      'node',
+      [
+        path.join(REPO_ROOT, 'tests/fixtures/mock-release-server.cjs'),
+        String(port),
+        path.join(REPO_ROOT, 'tmp/release-mock-files'),
+      ],
+      { stdio: ['ignore', 'pipe', 'inherit'] },
+    );
     await new Promise<void>((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error('mock server start timeout')), 10_000);
       mockServer.stdout?.on('data', (d: Buffer) => {
@@ -224,6 +246,55 @@ describe('release installer: failure injection + build واقعی/حفظ uploads
     expect(readIfExists(path.join(SANDBOX, 'public_html/uploads/user-upload.txt'))).toBe('keep-me');
   });
 
+  it('checksum غایب → کد ۶۶ (بدون .sha256 نصب نمی‌شود)', () => {
+    const bare = path.join(STAGE, 'bare.tar.gz');
+    fs.copyFileSync(tarballs.built, bare);
+    const r = run([`SHA=${SHA}`, `PACKAGE=${bare}`]);
+    expect(r.code).toBe(66);
+    expect(r.status?.result).toBe('missing_checksum');
+    expect(r.markerIntact).toBe(true);
+  });
+
+  it('checksum نادرست (ناهماهنگ با کانال مستقل) → کد ۶۶', () => {
+    const bad = path.join(STAGE, 'badsum.tar.gz');
+    fs.copyFileSync(tarballs.built, bad);
+    fs.writeFileSync(`${bad}.sha256`, 'f'.repeat(64));
+    const r = run([`SHA=${SHA}`, `PACKAGE=${bad}`]);
+    expect(r.code).toBe(66);
+    expect(r.status?.result).toBe('checksum_mismatch');
+    expect(r.markerIntact).toBe(true);
+  });
+
+  it('MANIFEST غایب → کد ۶۶', () => {
+    const noMf = path.join(STAGE, 'nomanifest.tar.gz');
+    const xdir = path.join(STAGE, 'x-nomanifest');
+    fs.rmSync(xdir, { recursive: true, force: true });
+    fs.mkdirSync(xdir, { recursive: true });
+    execFileSync('tar', ['-xzf', tarballs.built, '-C', xdir]);
+    fs.rmSync(path.join(xdir, `hiradbox-${SHA}`, 'MANIFEST.sha256'));
+    execFileSync('tar', ['-czf', noMf, '-C', xdir, `hiradbox-${SHA}`]);
+    writeSidecar(noMf);
+    const r = run([`SHA=${SHA}`, `PACKAGE=${noMf}`]);
+    expect(r.code).toBe(66);
+    expect(r.status?.result).toBe('missing_manifest');
+    expect(r.markerIntact).toBe(true);
+  });
+
+  it('دستکاری فایل داخل بسته (MANIFEST ناهماهنگ) → کد ۶۶', () => {
+    const tampered = path.join(STAGE, 'tampered.tar.gz');
+    const xdir = path.join(STAGE, 'x-tampered');
+    fs.rmSync(xdir, { recursive: true, force: true });
+    fs.mkdirSync(xdir, { recursive: true });
+    execFileSync('tar', ['-xzf', tarballs.built, '-C', xdir]);
+    fs.appendFileSync(path.join(xdir, `hiradbox-${SHA}`, 'netafraz/app/src/bootstrap.php'), '// tampered');
+    execFileSync('tar', ['-czf', tampered, '-C', xdir, `hiradbox-${SHA}`]);
+    writeSidecar(tampered);
+    const r = run([`SHA=${SHA}`, `PACKAGE=${tampered}`]);
+    expect(r.code).toBe(66);
+    expect(r.status?.result).toBe('manifest_mismatch');
+    expect(r.markerIntact).toBe(true);
+  });
+
   it('شکست حین swap (after_web_prev) → کد ۶۷ + بازگردانی کامل + uploads حفظ', () => {
     const r = run([`SHA=${SHA}`, `PACKAGE=${tarballs.built}`], { TEST_FAIL_STAGE: 'after_web_prev' });
     expect(r.code).toBe(67);
@@ -283,5 +354,28 @@ describe('release installer: failure injection + build واقعی/حفظ uploads
     expect(readIfExists(path.join(SANDBOX, 'public_html/uploads/user-upload.txt'))).toBe('keep-me');
     expect(readIfExists(path.join(SANDBOX, 'public_html/uploads/after-deploy.txt'))).toBe('new-upload');
     expect(readIfExists(path.join(SANDBOX, 'app/config/config.local.php'))).toContain('local');
+  });
+
+  it('e2e Cron: دانلود از URL + تأیید .sha256 مستقل + نصب موفق', () => {
+    // شبیه‌سازی جریان واقعی: بسته + sidecar روی «میزبان» (mock با آرگومان دایرکتوری)
+    const hostDir = path.join(REPO_ROOT, 'tmp/release-mock-files');
+    fs.rmSync(hostDir, { recursive: true, force: true });
+    fs.mkdirSync(hostDir, { recursive: true });
+    fs.copyFileSync(tarballs.built, path.join(hostDir, `hiradbox-${SHA}.tar.gz`));
+    fs.copyFileSync(`${tarballs.built}.sha256`, path.join(hostDir, `hiradbox-${SHA}.tar.gz.sha256`));
+
+    const r = run([`SHA=${SHA}`, `URL=RELEASE_BASE/files/hiradbox-${SHA}.tar.gz`, 'TAG=v-url'], {
+      RELEASE_BASE: baseUrl,
+    });
+    expect(r.code, `exit=${r.code}`).toBe(0);
+    expect(r.status?.result).toBe('ok');
+    expect(r.status?.sha).toBe(SHA);
+    // نصب واقعی شد (دیگر placeholder نیست) و uploads حفظ شد
+    expect(readIfExists(path.join(SANDBOX, 'public_html/index.html'))).not.toContain('HIRADBOX_PLACEHOLDER');
+    expect(readIfExists(path.join(SANDBOX, 'public_html/uploads/user-upload.txt'))).toBe('keep-me');
+    expect(readIfExists(path.join(SANDBOX, 'app/config/config.local.php'))).toContain('local');
+    const log = readIfExists(path.join(SANDBOX, 'var/logs/deploy.log'));
+    expect(log).toContain('checksum ok');
+    expect(log).toContain('manifest ok');
   });
 });

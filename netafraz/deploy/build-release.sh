@@ -4,8 +4,9 @@
 # ساخت «بستهٔ انتشار واقعی»: typecheck + Vite build + کپی dist/client
 # روی public_html (جایگزینی placeholder با index.html + assets/ واقعی).
 #
-# خروجی: dist-release/hiradbox-<SHA>.tar.gz
-#   ریشهٔ archive: hiradbox-<SHA> (برای تطباق SHA در run-release.sh)
+# خروجی: dist-release/hiradbox-<SHA>.tar.gz  +  hiradbox-<SHA>.tar.gz.sha256
+#   ریشهٔ archive: hiradbox-<SHA> (اتصال محتوا به SHA در run-release.sh)
+#   داخل بسته: MANIFEST.sha256 (hash همهٔ فایل‌ها — اعتبارسنجی مستقل پس از استخراج)
 #
 # مصرف:
 #   npm run release:package                  ← SHA از git rev-parse HEAD
@@ -49,8 +50,21 @@ if ! compgen -G "$STAGE/netafraz/public_html/assets/*.js" >/dev/null; then
   exit 65
 fi
 
+# MANIFEST داخل بسته: sha256 همهٔ فایل‌ها (run-release پس از استخراج، مستقل از خودِ بسته، بررسی می‌کند)
+(
+  cd "$STAGE"
+  find . -type f ! -name MANIFEST.sha256 -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > MANIFEST.sha256
+)
+echo "MANIFEST: $(wc -l < "$STAGE/MANIFEST.sha256") فایل"
+
 TARBALL="$OUT_DIR/hiradbox-$SHA.tar.gz"
 tar -czf "$TARBALL" -C "$OUT_DIR/stage" "hiradbox-$SHA"
 rm -rf "$OUT_DIR/stage"
+
+# کنارِ بسته: فقط hash (نام فایل داخل فایل نیست — برای دانلود با نام دیگر هم قابل تطباق)
+sha256sum "$TARBALL" | awk '{print $1}' > "$TARBALL.sha256"
+
 echo "OK: $TARBALL"
+echo "OK: $TARBALL.sha256 ($(cat "$TARBALL.sha256"))"
 echo "نصب: bash netafraz/deploy/run-release.sh SHA=$SHA PACKAGE=$TARBALL"
+echo "  (آپلود/انتشار هر دو فایل: tar.gz و tar.gz.sha256 — Cron بدون .sha256 نمی‌پذیرد)"

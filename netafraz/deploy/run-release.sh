@@ -18,6 +18,9 @@
 #     هیچ توکنی در URL، فرمان، لاگ یا فایل مخزن نگرفته و ذخیره نمی‌شود.
 #   - قفل flock: اجرای همزمان → خروج بی‌صدا با کد ۷5.
 #   - دانلود/استخراج/اعتبارسنجی خراب → حذف staging، خروج غیرصفر، نسخهٔ جاری دست‌نخورده.
+#   - تأیید رمزنگارانهٔ اتصال به commit: (۱) .sha256 جداگانه از کانال مستقل + (۲) نام ریشه
+#     دقیقاً hiradbox-<SHA> + (۳) MANIFEST.sha256 داخل بسته (hash همهٔ فایل‌ها پس از استخراج).
+#     بدون فایل .sha256 نصب متوقف می‌شود (missing_checksum).
 #   - swap اتمیک با mv + rollback فوری؛ config.local.php و var/ جایگزین نمی‌شوند؛
 #     public_html/uploads در هر سه حالت (موفق/شکست/rollback) حفظ می‌شود.
 #   - وضعیت: var/status.json (غیرعمومی)؛ لاگ: var/logs/deploy.log.
@@ -124,16 +127,20 @@ STAGING="$STAGING_ROOT/staging.$$"
 cleanup() { rm -rf "$STAGING"; }
 trap cleanup EXIT
 
-TARBALL_PATH="$PACKAGE"
-if [[ -z "$TARBALL_PATH" ]]; then
-  TARBALL_PATH="$STAGING/release.tar.gz"
-  mkdir -p "$STAGING"
+FULL_URL=""
+if [[ -n "$URL" ]]; then
   # URL ممکن است RELEASE_BASE جایگزین (تست) داشته باشد؛ در غیر این صورت همان URL کامل است
   if [[ "$URL" == RELEASE_BASE/* ]]; then
     FULL_URL="$RELEASE_BASE/${URL#RELEASE_BASE/}"
   else
     FULL_URL="$URL"
   fi
+fi
+
+TARBALL_PATH="$PACKAGE"
+if [[ -z "$TARBALL_PATH" ]]; then
+  TARBALL_PATH="$STAGING/release.tar.gz"
+  mkdir -p "$STAGING"
   log "download $FULL_URL"
   if ! curl -fsSL --max-time 300 --retry 2 -o "$TARBALL_PATH.part" "$FULL_URL" 9>&-; then
     rm -f "$TARBALL_PATH.part"
@@ -150,6 +157,28 @@ fi
 
 [[ -f "$TARBALL_PATH" ]] || die 65 "download_failed" "فایل بسته یافت نشد: $TARBALL_PATH" "$SHA" "$TAG"
 
+# ---------- checksum مستقل (کانال جدا از خودِ بسته) ----------
+# سازندهٔ بسته، فایل .sha256 (فقط hash) کنار tar.gz می‌سازد؛ نصب بدون آن پذیرفته نمی‌شود.
+CHECKSUM_FILE="$TARBALL_PATH.sha256"
+if [[ -n "$URL" ]]; then
+  # دانلود جداگانهٔ .sha256 از همان میزبان — نه از داخل خودِ بسته
+  if ! curl -fsSL --max-time 60 -o "$CHECKSUM_FILE.part" "${FULL_URL}.sha256" 9>&-; then
+    rm -f "$CHECKSUM_FILE.part"
+    die 66 "missing_checksum" "فایل .sha256 در دسترس نیست — بدون تأیید checksum نصب نمی‌شود" "$SHA" "$TAG"
+  fi
+  mv "$CHECKSUM_FILE.part" "$CHECKSUM_FILE"
+fi
+[[ -f "$CHECKSUM_FILE" ]] || die 66 "missing_checksum" "فایل .sha256 کنار بسته نیست — بدون تأیید checksum نصب نمی‌شود" "$SHA" "$TAG"
+EXPECTED_SHA256="$(tr -d '[:space:]' < "$CHECKSUM_FILE")"
+if [[ ! "$EXPECTED_SHA256" =~ ^[0-9a-f]{64}$ ]]; then
+  die 66 "checksum_mismatch" "محتوای .sha256 نامعتبر است (hash مربع‌شکل نیست)" "$SHA" "$TAG"
+fi
+ACTUAL_SHA256="$(sha256sum "$TARBALL_PATH" | awk '{print $1}')"
+if [[ "$ACTUAL_SHA256" != "$EXPECTED_SHA256" ]]; then
+  die 66 "checksum_mismatch" "sha256 بسته با .sha256 (کانال مستقل) نمی‌خواند — دانلود خراب/جایگزین‌شده" "$SHA" "$TAG"
+fi
+log "checksum ok sha256=$ACTUAL_SHA256"
+
 # ---------- اعتبارسنجی ----------
 if ! tar -tzf "$TARBALL_PATH" >/dev/null 2>&1; then
   die 66 "invalid_archive" "tar سالم نیست (فایل خراب/نیمه‌کاره) — staging حذف شد" "$SHA" "$TAG"
@@ -164,9 +193,10 @@ fi
 ROOT_DIR="$(find "$STAGING/extract" -mindepth 1 -maxdepth 1 -type d | head -1 || true)"
 [[ -n "$ROOT_DIR" ]] || die 66 "invalid_archive" "ساختار archive نامعتبر" "$SHA" "$TAG"
 ROOT_NAME="$(basename "$ROOT_DIR")"
-if [[ "$ROOT_NAME" != *"$SHA"* ]]; then
-  die 66 "sha_mismatch" "نام ریشهٔ archive با SHA درخواستی نمی‌خواند: $ROOT_NAME" "$SHA" "$TAG"
+if [[ "$ROOT_NAME" != "hiradbox-$SHA" ]]; then
+  die 66 "sha_mismatch" "نام ریشهٔ archive دقیقاً hiradbox-$SHA نیست: $ROOT_NAME" "$SHA" "$TAG"
 fi
+
 
 NEW_SRC="$ROOT_DIR/netafraz/app/src"
 NEW_WEB="$ROOT_DIR/netafraz/public_html"
@@ -189,6 +219,15 @@ shopt -u nullglob
 if [[ ${#ASSET_JS[@]} -lt 1 ]]; then
   die 66 "missing_assets" "فایل assets/*.js در بسته وجود ندارد — build انجام نشده است" "$SHA" "$TAG"
 fi
+
+# MANIFEST داخل بسته (از پیش در build-release.sh ساخته می‌شود) — اعتبارسنجی مستقل همهٔ فایل‌ها
+if [[ ! -f "$ROOT_DIR/MANIFEST.sha256" ]]; then
+  die 66 "missing_manifest" "MANIFEST.sha256 داخل بسته نیست — نصب متوقف شد" "$SHA" "$TAG"
+fi
+if ! (cd "$ROOT_DIR" && sha256sum -c --quiet MANIFEST.sha256 >/dev/null 2>&1); then
+  die 66 "manifest_mismatch" "دستکاری/خرابی فایل‌ها با MANIFEST نمی‌خواند — نصب متوقف شد" "$SHA" "$TAG"
+fi
+log "manifest ok ($(wc -l < "$ROOT_DIR/MANIFEST.sha256") فایل تأیید شد)"
 
 size_kb=$(du -sk "$NEW_SRC" "$NEW_WEB" | awk '{s+=$1} END {print s}')
 [[ "$size_kb" -ge "$MIN_SIZE_KB" ]] || die 66 "too_small" "حجم release غیرمنطقی است (${size_kb}KB)" "$SHA" "$TAG"

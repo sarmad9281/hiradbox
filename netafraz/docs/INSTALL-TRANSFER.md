@@ -143,25 +143,34 @@ ls ~/app/public_html/   # فقط api.php، .htaccess، index.html، assets/
 
 ### ۲.۱. ساخت بستهٔ انتشار و نصب با `run-release.sh` (روش معمول)
 
-**گام A — ساخت بستهٔ واقعی** (روی سیستم خودتان، با Node.js؛ نه روی هاست):
+**گام A — دریافت بستهٔ تأییدشدهٔ همان commit (بدون نیاز به Node روی هاست):**
+
+- **روش پیشنهادی — CI**: بعد از merge، job `packaging` در GitHub Actions روی همان commit
+  بسته را می‌سازد و به‌عنوان artifact **`release-package-<sha>`** (۳۰ روز) آپلود می‌کند.
+  از صفحهٔ همان workflow run، هر دو فایل را دانلود کنید:
+  `hiradbox-<sha>.tar.gz` **و** `hiradbox-<sha>.tar.gz.sha256`.
+- جایگزین محلی (Node لازم دارد — نه روی هاست):
 
 ```bash
 npm ci && npm run release:package
-# خروجی: dist-release/hiradbox-<SHA>.tar.gz   ← شامل build واقعی Vite
+# خروجی: dist-release/hiradbox-<SHA>.tar.gz  +  hiradbox-<SHA>.tar.gz.sha256
 # (index.html + assets/*.js روی public_html می‌نشیند؛ placeholder داخل بسته نیست)
 ```
 
-**گام B — نصب روی هاست** (آپلود `dist-release/hiradbox-<SHA>.tar.gz` با File Manager، سپس):
+**گام B — نصب روی هاست** (آپلود **هر دو فایل** tar.gz و tar.gz.sha256 با File Manager، سپس):
 
 ```bash
-~/app/deploy/run-release.sh SHA=<همان sha> TAG=v2.1.0 PACKAGE=$HOME/app/release.tar.gz
-# یا از آدرس عمومی (فقط میزبان/مخزن عمومی — بدون احراز هویت):
-~/app/deploy/run-release.sh SHA=<همان sha> TAG=v2.1.0 URL=https://example.com/release.tar.gz
+~/app/deploy/run-release.sh SHA=<همان sha> TAG=v2.1.0 PACKAGE=$HOME/app/hiradbox-<sha>.tar.gz
+# یا از آدرس عمومی (هر دو فایل کنار هم روی میزبان — بدون احراز هویت):
+~/app/deploy/run-release.sh SHA=<همان sha> TAG=v2.1.0 URL=https://example.com/hiradbox-<sha>.tar.gz
 ```
 
 - خروجی `0` = موفق؛ `75` = اجرای همزمان در جریان است (بی‌خطر، دوباره امتحان کنید).
 - هر کد غیرصفر = **نسخهٔ جاری دست‌نخورده** مانده؛ دلیل در `~/app/var/logs/deploy.log` و نتیجه در `~/app/var/status.json`.
-- اعتبارسنجی‌ها: سلامت فایل فشرده، تطابق SHA، حضور `app/src/bootstrap.php` و `public_html/api.php` و `.htaccess`،
+- **تأیید رمزنگارانهٔ اتصال به commit** (هر سه لایه): تطبیق `sha256` با فایل `.sha256`
+  **جداگانه** (بدون آن نصب متوقف می‌شود — `missing_checksum`)؛ نام ریشهٔ archive دقیقاً
+  `hiradbox-<sha>`؛ و بررسی `MANIFEST.sha256` داخل بسته بعد از استخراج (هر ناهماهنگی → کد ۶۶).
+- سایر اعتبارسنجی‌ها: سلامت فایل فشرده، حضور `app/src/bootstrap.php` و `public_html/api.php` و `.htaccess`،
   **ردِ placeholder** (`HIRADBOX_PLACEHOLDER`)، **وجود asset واقعی** (`assets/*.js` ارجاع‌شده از index.html)، حجم منطقی.
 - **حفظ می‌شوند**: `config.local.php`، `public_html/uploads/` (در موفقیت، شکست حین swap و rollback)، `var/` (لاگ‌ها و status).
 - **نگه داشته می‌شود**: نسخهٔ قبلی در `app/src.prev` و `public_html.prev`.

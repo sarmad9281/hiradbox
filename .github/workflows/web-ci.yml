@@ -110,6 +110,47 @@ jobs:
           path: dist/client
           retention-days: 7
 
+  packaging:
+    name: Build release package (CI asset)
+    needs: quality
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build release package for this commit
+        run: npm run release:package "$GITHUB_SHA"
+
+      - name: Verify package checksum and manifest presence
+        run: |
+          set -euo pipefail
+          cd dist-release
+          test -f "hiradbox-$GITHUB_SHA.tar.gz"
+          test -f "hiradbox-$GITHUB_SHA.tar.gz.sha256"
+          echo "$(cat "hiradbox-$GITHUB_SHA.tar.gz.sha256")  hiradbox-$GITHUB_SHA.tar.gz" | sha256sum -c -
+          tar -tzf "hiradbox-$GITHUB_SHA.tar.gz" | grep -q "MANIFEST.sha256"
+          echo "checksum ok + MANIFEST present"
+
+      - name: Upload release package (downloadable asset for Cron)
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-package-${{ github.sha }}
+          path: |
+            dist-release/*.tar.gz
+            dist-release/*.tar.gz.sha256
+          if-no-files-found: error
+          retention-days: 30
+
   production-smoke:
     name: Check the deployed production site
     needs: quality

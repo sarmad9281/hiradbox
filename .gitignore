@@ -30,4 +30,4 @@ netafraz/var/
 dist-release/
 
 # خروجی export دادهٔ D1 (دادهٔ واقعی — هرگز commit نمی‌شود)
-d1-export/
+/d1-export/
