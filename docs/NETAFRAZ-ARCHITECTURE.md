@@ -208,7 +208,7 @@ RewriteRule . index.html [L]
   `npm run release:package $GITHUB_SHA` را می‌زند (typecheck + Vite build + بسته‌بندی)،
   صحت `.sha256` و حضور `MANIFEST` را خودش verify می‌کند و خروجی را به‌عنوان artifact
   **`release-package-<sha>`** (tar.gz + .sha256، ۳۰ روز نگه‌داری) آپلود می‌کند.
-- **سپس همان بسته به‌عنوان GitHub Release asset عمومی منتشر می‌شود** (روی push، نه PR):
+- **سپس همان بسته به‌عنوان GitHub Release asset عمومی منتشر می‌شود** (فقط push به `refs/heads/main` — push شاخه‌های کاری و رویدادهای PR هرگز release نمی‌سازند):
   برچسب `release-<sha>`، هدف = خودِ commit، asset = `hiradbox-<sha>.tar.gz` — یک
   **بستهٔ غیرقابل‌تغییر با نام/متادیتای SHA دقیق** که لینک دانلود عمومی و پایدار دارد
   (برخلاف artifact موقت Actions). `GITHUB_TOKEN` همان workflow فقط در env (`GH_TOKEN`)

@@ -147,7 +147,7 @@ ls ~/app/public_html/   # فقط api.php، .htaccess، index.html، assets/
 
 بستهٔ هر commit پس از build موفق در CI، به‌عنوان **GitHub Release asset عمومی و
 غیرقابل‌تغییر** با نام `hiradbox-<sha>.tar.gz` و برچسب `release-<sha>` منتشر می‌شود
-( job `packaging` فقط روی push؛ PR هرگز release نمی‌سازد). سپس Cron/مالک بدون هیچ
+( job `packaging` فقط روی push به `refs/heads/main`؛ push شاخه‌های کاری و PR هرگز release نمی‌سازند). سپس Cron/مالک بدون هیچ
 آپلود دستی:
 
 ```bash

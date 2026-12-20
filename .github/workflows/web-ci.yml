@@ -176,7 +176,8 @@ jobs:
           retention-days: 30
 
       # ---------- انتشار بسته به‌عنوان GitHub Release asset عمومی و غیرقابل‌تغییر ----------
-      # نام/متادیتا = SHA دقیقِ همین کامیت؛ فقط روی push (PR هرگز release نسازد)
+      # نام/متادیتا = SHA دقیقِ همین کامیت؛ فقط push به refs/heads/main
+      # (push شاخه‌های کاری و رویدادهای PR هرگز release عمومی نمی‌سازند)
       - name: Publish package as GitHub Release (immutable asset)
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
