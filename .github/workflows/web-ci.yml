@@ -110,9 +110,59 @@ jobs:
           path: dist/client
           retention-days: 7
 
+  api-parity:
+    name: D1 ⇄ PHP/MariaDB API parity
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      mariadb:
+        image: mariadb:10.11
+        env:
+          MARIADB_ROOT_PASSWORD: parity-ci-root-pass
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+    env:
+      MARIADB_ROOT_PASSWORD: parity-ci-root-pass
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Setup PHP with PDO MySQL
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: pdo_mysql
+          coverage: none
+
+      - name: Test MariaDB migration and import safety
+        env:
+          MIGRATE_TEST: '1'
+          MIGRATE_DB_HOST: 127.0.0.1
+          MIGRATE_DB_PORT: '3306'
+          MIGRATE_DB_USER: root
+          MIGRATE_DB_PASS: ${{ env.MARIADB_ROOT_PASSWORD }}
+        run: npm test -- tests/netafraz-migrate.test.ts
+
+      - name: Run live API parity against disposable D1 and MariaDB
+        run: bash scripts/run-netafraz-parity-ci.sh
+
   packaging:
     name: Build release package (CI asset)
-    needs: quality
+    needs: [quality, api-parity]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     # انتشار GitHub Release (asset عمومیِ غیرقابل‌تغییر برای نصب Cron) نیازمند write روی contents

@@ -76,22 +76,65 @@ function scrub(value: Json): Json {
 }
 
 /** لاگین و برگرداندن کوکی + csrf برای یک سرور */
-async function login(base: string): Promise<{ cookie: string; csrf: string }> {
-  const res = await call(base, 'POST', '/api/auth/login', {
-    body: { username: 'parity_admin', password: 'ParityTest1234!' },
-  });
-  if (res.status !== 200) {
-    throw new Error(`login failed on ${base}: ${res.status} ${JSON.stringify(res.body)}`);
+function sessionFromResponse(res: Res): { cookie: string; csrf: string } {
+  if (res.status !== 200 && res.status !== 201) {
+    throw new Error(`session setup failed: ${res.status} ${JSON.stringify(res.body)}`);
   }
-  const setCookie = res.headers.get('set-cookie') ?? '';
-  const cookie = setCookie.split(';')[0];
+  const cookie = (res.headers.get('set-cookie') ?? '').split(';')[0];
   const data = dataOf(res.body);
-  if (data === null || typeof data !== 'object' || Array.isArray(data) || !('csrfToken' in data)) {
-    throw new Error('csrfToken در پاسخ login نیست');
+  if (!cookie || data === null || typeof data !== 'object' || Array.isArray(data) || !('csrfToken' in data)) {
+    throw new Error('cookie یا csrfToken در پاسخ احراز هویت نیست');
   }
   const csrf = (data as { csrfToken: Json }).csrfToken;
   if (typeof csrf !== 'string') throw new Error('csrfToken رشته نیست');
   return { cookie, csrf };
+}
+
+async function createTestSession(base: string): Promise<{ cookie: string; csrf: string }> {
+  const status = await call(base, 'GET', '/api/auth/setup/status');
+  const statusData = dataOf(status.body);
+  if (statusData === null || typeof statusData !== 'object' || Array.isArray(statusData) || !('setupRequired' in statusData)) {
+    throw new Error(`setup status پاسخ نامعتبر دارد: ${JSON.stringify(status.body)}`);
+  }
+  if ((statusData as { setupRequired: Json }).setupRequired === true) {
+    const setup = await call(base, 'POST', '/api/auth/setup', {
+      body: { fullName: 'مدیر تست parity', username: 'parity_admin', password: 'ParityTest1234!' },
+    });
+    return sessionFromResponse(setup);
+  }
+  const loginRes = await call(base, 'POST', '/api/auth/login', {
+    body: { username: 'parity_admin', password: 'ParityTest1234!' },
+  });
+  return sessionFromResponse(loginRes);
+}
+
+async function createParityFixtures(
+  base: string,
+  session: { cookie: string; csrf: string },
+): Promise<{ customerId: string; boardRateId: string; coverRateId: string }> {
+  const create = async (path: string, body: unknown): Promise<string> => {
+    const res = await call(base, 'POST', path, { body, cookie: session.cookie, csrf: session.csrf });
+    if (res.status !== 201) throw new Error(`fixture ${path} failed: ${res.status} ${JSON.stringify(res.body)}`);
+    const data = dataOf(res.body);
+    if (data === null || typeof data !== 'object' || Array.isArray(data) || !('id' in data)) {
+      throw new Error(`fixture ${path} response has no id`);
+    }
+    const id = (data as { id: Json }).id;
+    if (typeof id !== 'string') throw new Error(`fixture ${path} id is not a string`);
+    return id;
+  };
+  const [customerId, boardRateId, coverRateId] = await Promise.all([
+    create('/api/customers', { name: 'مشتری آزمایشی parity', phone: '09120000000' }),
+    create('/api/rates/board', {
+      title: 'مقوا parity', thicknessMm: 1.5, sheetWidthMm: 1010, sheetLengthMm: 700,
+      pricePerKgToman: 48000, sheetWeightKg: 3.2, effectiveFrom: '2026-01-01T00:00:00.000Z', active: true,
+    }),
+    create('/api/rates/cover', {
+      title: 'روکش parity', kind: 'glossy', sheetWidthMm: 700, sheetLengthMm: 1000,
+      pricePerSheetToman: 5000, effectiveFrom: '2026-01-01T00:00:00.000Z', active: true,
+    }),
+  ]);
+  return { customerId, boardRateId, coverRateId };
 }
 
 const previewPayload = {
@@ -127,6 +170,8 @@ const d = PARITY ? describe : describe.skip;
 d('parity: D1 (wrangler) vs PHP (MariaDB)', () => {
   let d1: { cookie: string; csrf: string };
   let php: { cookie: string; csrf: string };
+  let d1Payload: typeof previewPayload;
+  let phpPayload: typeof previewPayload;
 
   beforeAll(async () => {
     // بررسی صادقانه: بدون دو سرور بالا، تست‌ها fail می‌شوند نه skip بی‌صدا
@@ -139,8 +184,14 @@ d('parity: D1 (wrangler) vs PHP (MariaDB)', () => {
         'هر دو سرور parity لازم است: wrangler dev (:8787) و php -S (:8090) — HIRADBOX_PARITY=1 بدون آن‌ها اجرا نشود.',
       );
     }
-    d1 = await login(D1_BASE);
-    php = await login(PHP_BASE);
+    d1 = await createTestSession(D1_BASE);
+    php = await createTestSession(PHP_BASE);
+    const [d1Fixtures, phpFixtures] = await Promise.all([
+      createParityFixtures(D1_BASE, d1),
+      createParityFixtures(PHP_BASE, php),
+    ]);
+    d1Payload = { ...previewPayload, customerId: d1Fixtures.customerId, boardRateId: d1Fixtures.boardRateId, coverRateId: d1Fixtures.coverRateId };
+    phpPayload = { ...previewPayload, customerId: phpFixtures.customerId, boardRateId: phpFixtures.boardRateId, coverRateId: phpFixtures.coverRateId };
   });
 
   it('health/live/ready: status + body یکسان (به‌جز time)', async () => {
@@ -191,8 +242,8 @@ d('parity: D1 (wrangler) vs PHP (MariaDB)', () => {
 
   it('بدون CSRF: 403 با پیام یکسان', async () => {
     const [a, b] = await Promise.all([
-      call(D1_BASE, 'POST', '/api/quotes/preview', { body: previewPayload, cookie: d1.cookie }),
-      call(PHP_BASE, 'POST', '/api/quotes/preview', { body: previewPayload, cookie: php.cookie }),
+      call(D1_BASE, 'POST', '/api/quotes/preview', { body: d1Payload, cookie: d1.cookie }),
+      call(PHP_BASE, 'POST', '/api/quotes/preview', { body: phpPayload, cookie: php.cookie }),
     ]);
     expect(a.status).toBe(403);
     expect(b.status).toBe(403);
@@ -201,8 +252,8 @@ d('parity: D1 (wrangler) vs PHP (MariaDB)', () => {
 
   it('پیش‌نمایش استعلام با seed ثابت: عمیق‌مقایسه (فقط settings.updatedAt)', async () => {
     const [a, b] = await Promise.all([
-      call(D1_BASE, 'POST', '/api/quotes/preview', { body: previewPayload, csrf: d1.csrf, cookie: d1.cookie }),
-      call(PHP_BASE, 'POST', '/api/quotes/preview', { body: previewPayload, csrf: php.csrf, cookie: php.cookie }),
+      call(D1_BASE, 'POST', '/api/quotes/preview', { body: d1Payload, csrf: d1.csrf, cookie: d1.cookie }),
+      call(PHP_BASE, 'POST', '/api/quotes/preview', { body: phpPayload, csrf: php.csrf, cookie: php.cookie }),
     ]);
     expect(a.status).toBe(200);
     expect(b.status).toBe(200);
@@ -216,10 +267,10 @@ d('parity: D1 (wrangler) vs PHP (MariaDB)', () => {
   });
 
   it('توالی stateful: خطاها، شماره‌ها و مبالغ یکسان (id هر سرور جدا، scrub متغیرها)', async () => {
-    const pair = (method: string, pathA: string, pathB: string, body?: unknown) =>
+    const pair = (method: string, pathA: string, pathB: string, bodyA?: unknown, bodyB: unknown = bodyA) =>
       Promise.all([
-        call(D1_BASE, method, pathA, { body, csrf: d1.csrf, cookie: d1.cookie }),
-        call(PHP_BASE, method, pathB, { body, csrf: php.csrf, cookie: php.cookie }),
+        call(D1_BASE, method, pathA, { body: bodyA, csrf: d1.csrf, cookie: d1.cookie }),
+        call(PHP_BASE, method, pathB, { body: bodyB, csrf: php.csrf, cookie: php.cookie }),
       ]);
     const expectPair = async (label: string, a: Res, b: Res) => {
       expect(a.status, `${label} [status]`).toBe(b.status);
@@ -240,7 +291,7 @@ d('parity: D1 (wrangler) vs PHP (MariaDB)', () => {
     };
 
     // ۱) ایجاد پیش‌نویس (شماره باید از صفر — هر دو seed — یکسان HB-1405-0001 باشد)
-    const [cA, cB] = await pair('POST', '/api/quotes', '/api/quotes', previewPayload);
+    const [cA, cB] = await pair('POST', '/api/quotes', '/api/quotes', d1Payload, phpPayload);
     await expectPair('create draft', cA, cB);
     const idA = quoteField(cA.body, 'id');
     const idB = quoteField(cB.body, 'id');
@@ -271,7 +322,7 @@ d('parity: D1 (wrangler) vs PHP (MariaDB)', () => {
     const dupA = quoteField(dA.body, 'id');
     const dupB = quoteField(dB.body, 'id');
     await expectPair('cancel dup', ...(await pair('POST', `/api/quotes/${dupA}/cancel`, `/api/quotes/${dupB}/cancel`, {})));
-    await expectPair('put cancelled', ...(await pair('PUT', `/api/quotes/${dupA}`, `/api/quotes/${dupB}`, previewPayload)));
+    await expectPair('put cancelled', ...(await pair('PUT', `/api/quotes/${dupA}`, `/api/quotes/${dupB}`, d1Payload, phpPayload)));
 
     // ۷) چاپ مشتری + پرینت بعد از نهایی + audit (اسکراب actor/id)
     await expectPair('customer-print', ...(await pair('GET', `/api/quotes/${idA}/customer-print`, `/api/quotes/${idB}/customer-print`)));
