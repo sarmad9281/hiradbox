@@ -11,7 +11,7 @@
 | ۲–۵. چیدمان، جریان درخواست، rewrite، نشست/CSRF/مجوز | ✅ پیاده‌سازی‌شده | `netafraz/app/src/**`، `netafraz/public_html/{api.php,.htaccess}` |
 | ۶. مهاجرت‌های MariaDB | ✅ اجرا و تأییدشده روی `hiradbox_test` (FK 1452، CHECK 4025، JSON، utf8mb4_bin، ms-Z) | `migrations-mariadb/0001..0004` |
 | هر ۱۱ خانوادهٔ مسیر | ✅ کامل + smoke | health/auth/users/access/customers/rates/settings/audit/dashboard/project-progress/quotes |
-| ۷. انتشار Cron | ✅ `netafraz/deploy/{deploy_bootstrap.php,run-release.sh,build-release.sh}` — ورودی Cron = `deploy_bootstrap.php` (PHP خالص، بدون Bash/توکن، فرمان DirectAdmin) با همان قواعد: قفل flock، SHA الزامی، بستهٔ build‌شده، trust anchor = digest API، رد placeholder، asset واقعی، swap اتمیک، حفظ `public_html/uploads` در موفق/شکست/rollback، status/log غیرعمومی، حذف خودکار خط Cron | `tests/netafraz-release.test.ts` — **۳۵ سناریو** (۲۳ run-release + ۱۲ bootstrap با failure injection: قفل، ورودی خراب، دانلود قطع/404/نیمه‌کاره، archive خراب، SHA غلط، فایل امضایی غایب، placeholder، MANIFEST، شکست حین swap، موفقیت + asset واقعی + uploads، rollback، idempotency، حذف Cron، `--check`) |
+| ۷. انتشار Cron | ✅ `netafraz/deploy/{deploy_bootstrap.php,run-release.sh,build-release.sh}` — ورودی Cron = `deploy_bootstrap.php` (PHP خالص، بدون Bash/توکن، فرمان DirectAdmin) با همان قواعد: قفل flock، SHA الزامی، بستهٔ build‌شده، trust anchor = digest API، رد placeholder، asset واقعی، swap اتمیک، حفظ `public_html/uploads` در موفق/شکست/rollback، status/log غیرعمومی، **عدم دستکاری crontab** (حذف job فقط دستی توسط مالک از پنل DirectAdmin + فلگ `cronRemovalRequired` در status) | `tests/netafraz-release.test.ts` — **۳۵ سناریو** (۲۳ run-release + ۱۲ bootstrap با failure injection: قفل، ورودی خراب، دانلود قطع/404/نیمه‌کاره، archive خراب، SHA غلط، فایل امضایی غایب، placeholder، MANIFEST، شکست حین swap، موفقیت + asset واقعی + uploads، rollback، idempotency، **حفظ crontab (اثبات byte-to-byte + بررسی ایستای سورس)**، `--check`) |
 | انتقال دادهٔ D1 → MariaDB | ✅ `netafraz/tools/{export-d1.sh,import-d1.php}` — حفظ uuid و فارسی، گزارش قبل/بعد، سیاست نشست = ورود مجدد | راهنما: `netafraz/docs/D1-TO-MARIADB.md` + اجرای دموی محلی با «شکست: 0» |
 | ۸. parity | ✅ `tests/netafraz-parity.test.ts` با `npm run test:parity` (سرورها لازم است: `wrangler dev` + `php -S`) | **۵/۵ سبز**: health، ماتریس ۱۹خطای خطاها (بدون scrub)، CSRF، پیش‌نمایش عمیق، توالی stateful — دو اجرا یکسان |
 | برابری فرمول‌ها | ✅ | `tests/netafraz-pricing-parity.test.ts` ۳/۳ + suite سراسری **۱۹۸ passed** |
@@ -180,7 +180,9 @@ RewriteRule . index.html [L]
    - **`deploy_bootstrap.php`** در ریشهٔ دامنه — **ورودی Cron** با فرمان واقعی
      `/usr/local/bin/php /home/USER/domains/DOMAIN/deploy_bootstrap.php` — PHP خالص
      (**بدون Bash، بدون افزونهٔ خاص، بدون توکن**)؛ هدف از `deploy_target.json`
-     (`{"sha":"<40hex>"}`) خوانده می‌شود؛ بعد از موفقیت خط Cron خودش را حذف می‌کند.
+     (`{"sha":"<40hex>"}`) خوانده می‌شود؛ بعد از موفقیت فقط `cronRemovalRequired=true`
+     در status ثبت و راهنمای حذف job چاپ می‌کند — **حذف خط Cron فقط دستی توسط مالک از
+     پنل DirectAdmin است؛ PHP هرگز فایل‌های crontab را دستکاری نمی‌کند** (بازبینی مالک).
    - `netafraz/deploy/run-release.sh` — ابزار جایگزین/دستی (`PACKAGE=`/`URL=`/`RELEASE=`).
    هر دو **بخشی از release نیستند** (در مخزن‌اند ولی هنگام swap دست نمی‌خورند).
 2. **جریان اجرا** (هر دو ابزار — همان قواعد):
@@ -246,9 +248,10 @@ RewriteRule . index.html [L]
    - **لاگ**: `~/app/var/logs/deploy.log` (غیرعمومی).
    - نسخهٔ قبلی در `public_html.prev` + `app/src.prev` نگه داشته می‌شود؛
      **rollback** = جابه‌جایی همان دو با `mv` (دستی یا با فلگ `--rollback`).
-3. **روشن/خاموش شدن توسط مالک**: Cron فقط برای یک انتشار تأییدشده تنظیم می‌شود،
-   اجرا می‌شود و سپس از لیست Cron حذف/غیرفعال می‌شود (دستورالعمل در راهنما).
-   هیچ Cron دائمیِ هر-دقیقه‌ای وجود ندارد.
+3. **روشن/خاموش شدن توسط مالک**: Cron فقط برای یک انتشار تأییدشده تنظیم می‌شود
+   (خطِ هر-دقیقه‌ای موقت) و پس از `result=ok` مالک همان job را از پنل DirectAdmin
+   دستی حذف می‌کند (دستورالعمل در راهنما) — ابزار هرگز خودش crontab را دستکاری نمی‌کند.
+   هیچ Cron دائمی وجود ندارد.
 
 **احراز هویت**: اسکریپت هیچ توکن/رمزی ندارد و لازم ندارد — مخزن عمومی است و assetهای
 Release عمومی‌اند؛ `RELEASE=` بدون هیچ token روی هاست کار می‌کند (فقط curl/sha256sum/tar).

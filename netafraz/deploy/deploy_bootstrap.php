@@ -25,8 +25,10 @@
  *   ۶) ادغام public_html/uploads فعلی در بستهٔ جدید (حفظ آپلودها)
  *   ۷) swap اتمیک app/src و public_html با rollback فوری؛ config.local.php و var/ دست نمی‌خورند
  *   ۸) ثبت status در var/status.json (بیرون از public_html — غیرعمومی) + لاگ var/logs/deploy.log
- *   ۹) پس از موفقیت: حذف خطِ همین اسکریپت از crontab کاربر (بهترین تلاش؛ در صورت شکست،
- *      اجرای بعدی دوباره تلاش می‌کند و راهنمای هاست، حذف دستی را توضیح می‌دهد)
+ *   ۹) پس از موفقیت: فقط status را با cronRemovalRequired=true ثبت و راهنمای حذف job
+ *      چاپ می‌کند تا مالک همان خط Cron را از پنل DirectAdmin دستی حذف کند.
+ *      ممنوعیت صریح (بازبینی مالک): PHP هرگز فایل‌های crontab را نمی‌خواند/نمی‌نویسد،
+ *      هیچ خط دیگری از Cronهای مالک را حذف/ویرایش نمی‌کند و به مسیرهای spool سیستم دست نمی‌زند.
  *
  * پیش‌نیازها (با --check قابل راستی‌آزمایی روی هاست — همین تست‌ها آن را می‌سنجند):
  *   - PHP >= 7.4 با CLI (روی DirectAdmin: /usr/local/bin/php)
@@ -41,8 +43,9 @@
  *     (GITHUB_TOKEN فقط از env و فقط برای rate-limit اختیاری).
  *   - قفل flock: اجرای همزمان → خروج بی‌صدا با کد ۷۵ (بدون خراب‌کردن status قبلی).
  *   - شکست در هر مرحله = staging حذف + نسخهٔ جاری دست‌نخورده + status غیرصفر.
- *   - هوک‌های تست (فقط برای تست‌ها): GITHUB_API_BASE، TEST_FAIL_STAGE=after_src_prev|after_web_prev،
- *     DEPLOY_CRONTAB_FILE (مسیر جایگزین crontab برای تست حذف Cron).
+ *   - هوک‌های تست (فقط برای تست‌ها): GITHUB_API_BASE، TEST_FAIL_STAGE=after_src_prev|after_web_prev.
+ *   - حذف job موقت: فقط دستی توسط مالک از پنل DirectAdmin (پس از result=ok راهنما چاپ می‌شود)؛
+ *     اجرای دوباره با همان SHA idempotent و بی‌اثر است.
  *
  * کدهای خروج: 0 موفق | 64 ورودی/پیکربندی | 65 دانلود/API | 66 اعتبارسنجی |
  *   67 شکست swap | 69 شکست swap در rollback | 75 قفل همزمان | 78 rollback بدون نسخهٔ قبلی
@@ -113,6 +116,23 @@ function dieDeploy(int $code, string $result, string $msg, string $sha = '', str
     logLine("FAIL($code) $msg");
     writeStatus($result, $code, $sha, $tag);
     exit($code);
+}
+
+// ---------- راهنمای حذف دستیِ job موقت (بدون هیچ دستکاریِ crontab — هرگز) ----------
+/**
+ * پس از نصب موفق/تکراریِ بی‌اثر: راهنمای حذف job از پنل DirectAdmin چاپ می‌کند.
+ * این اسکریپت عمداً هیچ فایل crontabی را نمی‌خواند/نمی‌نویسد تا حتی یک خط دیگر
+ * از Cronهای مالک نیز حذف یا ویرایش نشود.
+ */
+function cronRemovalGuidance(bool $freshInstall): void
+{
+    $msg = $freshInstall
+        ? 'NEXT: انتشار موفق — status با cronRemovalRequired=true ثبت شد. '
+          . 'اکنون job موقت را از پنل DirectAdmin حذف کنید (Cron Jobs → خط deploy_bootstrap.php).'
+        : 'NEXT: این SHA از قبل نصب است (idempotent — هیچ تغییری داده نشد). '
+          . 'اگر خط Cron موقت هنوز هست، آن را از پنل DirectAdmin حذف کنید.';
+    echo $msg . "\n";
+    logLine('cron: راهنمای حذف دستی چاپ شد — crontab هرگز دستکاری نمی‌شود');
 }
 
 function rrmdir(string $dir): void
@@ -467,65 +487,6 @@ function untarGz(string $gzPath, string $destDir): void
     }
 }
 
-// ---------- حذف خط Cron خودِ این اسکریپت (بهترین تلاش — بدون shell) ----------
-/**
- * @return bool true اگر پس از این فراخوانی هیچ خطی از crontab به deploy_bootstrap.php اشاره نکند
- *              (یا crontab اصلاً یافت نشود → false با لاگ راهنمای حذف دستی)
- */
-function attemptCronRemoval(): bool
-{
-    $candidates = [];
-    $envFile = getenv('DEPLOY_CRONTAB_FILE');
-    if ($envFile !== false && $envFile !== '') {
-        $candidates[] = $envFile; // حالت تست: فقط همین مسیر (به crontab واقعی دست نمی‌زند)
-    } else {
-        $user = getenv('USER');
-        if ($user === false || $user === '') {
-            $user = get_current_user(); // مالک فایل اسکریپت = کاربر دامنه
-        }
-        if ($user !== false && $user !== '' && $user !== 'root') {
-            $candidates[] = '/var/spool/cron/crontabs/' . $user;
-            $candidates[] = '/var/spool/cron/' . $user;
-        }
-    }
-    $found = false;
-    $stillHasLine = false;
-    foreach (array_unique($candidates) as $path) {
-        if (!is_file($path) || !is_readable($path)) {
-            continue;
-        }
-        $found = true;
-        $orig = @file_get_contents($path);
-        if ($orig === false) {
-            $stillHasLine = true;
-            continue;
-        }
-        $kept = [];
-        $removed = 0;
-        foreach (preg_split("/\r?\n/", $orig) as $line) {
-            if (strpos($line, 'deploy_bootstrap.php') !== false) {
-                $removed++;
-                continue;
-            }
-            $kept[] = $line;
-        }
-        if ($removed === 0) {
-            continue; // از قبل تمیز است
-        }
-        if (@file_put_contents($path, implode("\n", $kept)) === false) {
-            $stillHasLine = true;
-            logLine("WARN: نتوانستم crontab را ویرایش کنم: $path — حذف دستی در DirectAdmin لازم است");
-            continue;
-        }
-        logLine("cron removed: $removed خط مربوط به deploy_bootstrap.php از $path حذف شد");
-    }
-    if (!$found) {
-        logLine('cron: فایل crontab یافت نشد — اگر خط Cron هنوز هست، در DirectAdmin حذف کنید');
-        return false;
-    }
-    return !$stillHasLine;
-}
-
 // ---------- پیش‌نیازسنج (--check) ----------
 function runCheck(): int
 {
@@ -717,9 +678,9 @@ if (
     && in_array($prevStatus['result'] ?? '', ['ok', 'already_installed'], true)
     && (string) ($prevStatus['sha'] ?? '') === $sha
 ) {
-    logLine("SKIP: already installed sha=$sha (idempotent) — تلاش برای حذف Cron");
-    $cronRemoved = attemptCronRemoval();
-    writeStatus('already_installed', EX_OK, $sha, $tag, ['cronRemoved' => $cronRemoved]);
+    logLine("SKIP: already installed sha=$sha (idempotent — بدون تغییر)");
+    writeStatus('already_installed', EX_OK, $sha, $tag, ['cronRemovalRequired' => true]);
+    cronRemovalGuidance(false);
     exit(EX_OK);
 }
 
@@ -933,6 +894,6 @@ if (!$stage3 || !$stage4) {
 
 $cleanupStaging();
 logLine("OK sha=$sha (prev نگه داشته شد: app/src.prev + public_html.prev؛ uploads حفظ شد)");
-$cronRemoved = attemptCronRemoval();
-writeStatus('ok', EX_OK, $sha, $tag, ['cronRemoved' => $cronRemoved]);
+writeStatus('ok', EX_OK, $sha, $tag, ['cronRemovalRequired' => true]);
+cronRemovalGuidance(true);
 exit(EX_OK);

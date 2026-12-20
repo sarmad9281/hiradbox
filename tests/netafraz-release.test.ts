@@ -1,5 +1,6 @@
 /**
- * تست‌های release installer با failure injection (Task-003 — بخش cron):
+ * تست‌های release installer با failure injection (Task-003 — بخش انتشار Cron):
+ * (پروتکل: حذف job فقط دستی توسط مالک از DirectAdmin — bootstrap هرگز crontab را دستکاری نمی‌کند)
  * netafraz/deploy/run-release.sh روی یک sandbox کپی‌شده اجرا می‌شود؛
  * هیچ تستی به فایل‌های واقعی مخزن دست نمی‌زند.
  *
@@ -17,7 +18,7 @@
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { execFileSync, spawnSync, spawn, type ChildProcess } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -43,7 +44,7 @@ const HTTPS_AVAILABLE =
   phpRuns(['-r', 'exit((in_array("https", stream_get_wrappers()) || extension_loaded("curl")) ? 0 : 1);']);
 const BOOTSTRAP_SRC = path.join(REPO_ROOT, 'netafraz/deploy/deploy_bootstrap.php');
 
-type BootstrapStatus = StatusJson & { cronRemoved?: boolean };
+type BootstrapStatus = StatusJson & { cronRemovalRequired?: boolean };
 type BootResult = { code: number; status: BootstrapStatus | null; stdout: string };
 
 /** sandbox تازه + کپی bootstrap در ریشهٔ «خانهٔ دامنه» (جایی که فرمان واقعی اجرا می‌شود) */
@@ -731,37 +732,73 @@ describe('release installer: failure injection + build واقعی/حفظ uploads
     expect(readIfExists(path.join(SANDBOX, 'app/config/config.local.php'))).toContain('local');
   });
 
-  it.skipIf(!PHP_AVAILABLE)('bootstrap: حذف خودکار Cron پس از موفقیت + عدم حذف هنگام خطا', () => {
+  it('bootstrap: کد هرگز به crontab دست نمی‌زند — ممنوعیت ایستا در کل سورس', () => {
+    // سورس (نه کپی sandbox) — تضمین دائمیِ بازبینی مالک: PHP نباید فایل‌های cron را بنویسد
+    const src = fs.readFileSync(BOOTSTRAP_SRC, 'utf8');
+    expect(src).not.toContain('attemptCronRemoval');
+    expect(src).not.toContain('DEPLOY_CRONTAB_FILE');
+    expect(src).not.toContain('/var/spool');
+    expect(src).not.toContain('cronRemoved'); // فقط cronRemovalRequired مجاز است
+    // هیچ file_put_contents/fopen روی مسیری حاوی «cron»
+    const offenders = src
+      .split('\n')
+      .filter((l) => /(file_put_contents|fopen)\s*\(/.test(l) && /cron/i.test(l));
+    expect(offenders).toEqual([]);
+    // سازوکار جایگزین موجود است: ثبت فلگ + راهنمای حذف دستی
+    expect(src).toContain('cronRemovalRequired');
+    expect(src).toContain('cronRemovalGuidance');
+  });
+
+  it.skipIf(!PHP_AVAILABLE)('bootstrap: هرگز crontab واقعی/خطوط دیگر را حذف نمی‌کند — فقط status + راهنمای دستی', () => {
     const hostDir = ensureHostFiles();
     const cronFile = path.join(SANDBOX, 'fake-crontab');
-    const ourLine = '*/5 * * * * /usr/local/bin/php /home/u/domains/d.test/deploy_bootstrap.php';
-    const otherLine = '0 3 * * * /usr/local/bin/backup.sh';
-    const writeCron = () => fs.writeFileSync(cronFile, ourLine + '\n' + otherLine + '\n');
+    // نگهبان: خط bootstrap مالک + خطوط کاملاً بی‌ربط + خط دیگر حاوی نام اسکریپت
+    const sentinel = [
+      '* * * * * /usr/local/bin/php /home/u/domains/d.test/deploy_bootstrap.php',
+      '0 3 * * * /usr/local/bin/backup.sh',
+      '*/15 * * * * /usr/local/bin/php /home/u/domains/d.test/deploy_bootstrap.php --status',
+      '5 4 * * 0 /opt/other/cleanup.sh',
+    ].join('\n') + '\n';
+    const hash = (b: string | Buffer) => createHash('sha256').update(b).digest('hex');
+    const before = hash(sentinel);
+    const writeCron = () => fs.writeFileSync(cronFile, sentinel);
+    const expectUntouched = (stage: string) => {
+      const raw = fs.readFileSync(cronFile);
+      expect(hash(raw), `${stage}: crontab باید byte-to-byte دست‌نخورده بماند`).toBe(before);
+    };
 
-    // خطا → خط Cron برای تلاش بعدی می‌ماند
+    // ۱) خطا (digest ناهماهنگ) → فایل دست‌نخورده؛ فلگ حذف در status نیست
     writeCron();
     setApiOverride(hostDir, { digest: 'sha256:' + '0'.repeat(64) });
     let r = runBootstrap([`SHA=${SHA}`, '--force'], { GITHUB_API_BASE: baseUrl, DEPLOY_CRONTAB_FILE: cronFile });
     expect(r.code).toBe(66);
-    expect(fs.readFileSync(cronFile, 'utf8')).toContain('deploy_bootstrap.php');
-    expect(r.status?.cronRemoved ?? false).toBe(false);
+    expectUntouched('failure');
+    expect(r.status?.cronRemovalRequired).toBeUndefined();
 
-    // موفقیت → فقط خط خودِ bootstrap حذف می‌شود؛ خط دیگر می‌ماند
+    // ۲) موفقیت → فقط cronRemovalRequired=true + راهنمای حذف دستی؛ فایل دست‌نخورده
     setApiOverride(hostDir, null);
     writeCron();
     r = runBootstrap([`SHA=${SHA}`, '--force'], { GITHUB_API_BASE: baseUrl, DEPLOY_CRONTAB_FILE: cronFile });
-    expect(r.code, `exit=${r.code}`).toBe(0);
+    expect(r.code, `exit=${r.code} out=${JSON.stringify(r.stdout)}`).toBe(0);
     expect(r.status?.result).toBe('ok');
-    const after = fs.readFileSync(cronFile, 'utf8');
-    expect(after).not.toContain('deploy_bootstrap.php');
-    expect(after).toContain('/usr/local/bin/backup.sh');
-    expect(r.status?.cronRemoved).toBe(true);
+    expect(r.status?.cronRemovalRequired).toBe(true);
+    expect(r.stdout).toContain('DirectAdmin');
+    expect(r.stdout).toContain('cronRemovalRequired=true');
+    expectUntouched('success');
 
-    // اجرای بعدی (idempotent) هم دوباره تلاش حذف می‌کند
+    // ۳) اجرای دوباره با همان SHA → idempotent/bی‌اثر؛ باز هم فقط راهنما؛ فایل دست‌نخورده
     r = runBootstrap([`SHA=${SHA}`], { GITHUB_API_BASE: baseUrl, DEPLOY_CRONTAB_FILE: cronFile });
     expect(r.code).toBe(0);
     expect(r.status?.result).toBe('already_installed');
-    expect(r.status?.cronRemoved).toBe(true);
+    expect(r.status?.cronRemovalRequired).toBe(true);
+    expect(r.stdout).toContain('DirectAdmin');
+    expectUntouched('idempotent');
+
+    // ۴) حتی با env خالی (بدون هیچ hook) هم کد به فایل دست نمی‌زند
+    writeCron();
+    r = runBootstrap([`SHA=${SHA}`], { GITHUB_API_BASE: baseUrl });
+    expect(r.code).toBe(0);
+    expectUntouched('no-env');
     setApiOverride(hostDir, null);
   });
 

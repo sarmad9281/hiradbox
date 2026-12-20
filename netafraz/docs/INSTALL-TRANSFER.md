@@ -132,20 +132,26 @@ ls ~/app/public_html/   # فقط api.php، .htaccess، index.html، assets/
   بسته را خودتان می‌سازید و روی هاست آپلود می‌کنید و با `PACKAGE=` نصب می‌کنید.
 - **هیچ توکنی** در URL، فرمان Cron، لاگ، فایل مخزن یا چت قرار ندهید و از کسی نخواهید.
 
-**مدل انتشار: Cron یک‌باره** — فقط در زمان انتشار، یک خط در DirectAdmin → Cron
-اضافه کنید؛ پس از موفقیت **خودِ `deploy_bootstrap.php` خط خودش را حذف می‌کند**
-(در غیر این صورت بعد از دیدن `status=ok` دستی حذفش کنید). فرمان واقعی (بدون آرگومان):
+**مدل انتشار: Cron یک‌باره** — فقط در زمان انتشار، یک خط **هر دقیقه** در DirectAdmin →
+Cron اضافه کنید؛ پس از دیدن `result=ok` (و پیام `NEXT`) **همان job را از پنل DirectAdmin
+دستی حذف کنید**. `deploy_bootstrap.php` عمداً هیچ فایل crontabی را نمی‌خواند/نمی‌نویسد و
+هیچ خط دیگری از Cronهای شما را حذف یا ویرایش نمی‌کند — حذف job فقط و فقط از پنل است.
+فرمان واقعی (بدون آرگومان):
 
 ```
-*/5 * * * * /usr/local/bin/php /home/USER/domains/DOMAIN/deploy_bootstrap.php
+* * * * * /usr/local/bin/php /home/USER/domains/DOMAIN/deploy_bootstrap.php
 ```
 
+- **چرا هر دقیقه؟** انتشار حداکثر تا ۱ دقیقه پس از افزودن خط شروع می‌شود؛ خودِ اجرا
+  چندثانیه است و اگر با اجرای قبلی هم‌پوشانی شد کد ۷۵ (بی‌خطر، بدون تغییر) می‌گیرید.
 - هدف انتشار از `deploy_target.json` کنار فایل خوانده می‌شود (بند ۲.۱)؛ SHA **الزامی** است.
-- اجرای تکراری بی‌خطر است: اگر همین SHA نصب شده باشد `already_installed` برمی‌گردد.
-- **Cron دائمیِ هر-دقیقه‌ای نداشته باشید.** جایگزین با بستهٔ از قبل آپلودشده (روش دستی):
+- اجرای تکراری بی‌خطر و بی‌اثر است: اگر همین SHA نصب شده باشد `already_installed`
+  برمی‌گردد و فقط دوباره راهنمای حذف job چاپ می‌کند.
+- **پس از `ok` حتماً job را حذف کنید — Cron دائمیِ هر-دقیقه‌ای نداشته باشید.**
+  جایگزین با بستهٔ از قبل آپلودشده (روش دستی):
 
 ```
-*/5 * * * * ~/app/deploy/run-release.sh SHA=<۴۰ کاراکتر hex> TAG=vX.Y PACKAGE=$HOME/app/release.tar.gz >/dev/null 2>&1
+* * * * * ~/app/deploy/run-release.sh SHA=<۴۰ کاراکتر hex> TAG=vX.Y PACKAGE=$HOME/app/release.tar.gz >/dev/null 2>&1
 ```
 
 ---
@@ -183,28 +189,34 @@ ls ~/app/public_html/   # فقط api.php، .htaccess، index.html، assets/
    echo '{"sha":"<40hex>"}' > /home/USER/domains/DOMAIN/deploy_target.json
    # repo/tag اختیاری — پیش‌فرض: sarmad9281/hiradbox و release-<sha>
    ```
-3. یک خط Cron موقت در DirectAdmin → Cron (دقیقاً فرمان واقعی، بدون آرگومان):
+3. یک خط Cron موقت در DirectAdmin → Cron — **هر دقیقه** (دقیقاً فرمان واقعی، بدون آرگومان):
    ```
-   */5 * * * * /usr/local/bin/php /home/USER/domains/DOMAIN/deploy_bootstrap.php
+   * * * * * /usr/local/bin/php /home/USER/domains/DOMAIN/deploy_bootstrap.php
    ```
+   (هر دقیقه = شروع انتشار حداکثر تا ۱ دقیقه بعد؛ اجرای هم‌پوشان = کد ۷۵ بی‌خطر.)
 4. اجرای بعدی به‌تنهایی: دریافت `release-<sha>` از GitHub API → تأیید `digest`
    (trust anchor مستقل) → دانلود → استخراج در `var/deploy/staging.*` → اعتبارسنجی
    (نام ریشه `hiradbox-<sha>`، فایل‌های امضایی، ردِ placeholder، asset واقعی Vite،
    `MANIFEST.sha256`) → ادغام `public_html/uploads` → swap اتمیک با rollback فوری →
-   ثبت `var/status.json` (**بیرون از `public_html`** — غیرعمومی) → **حذف خط Cron خودش**.
+   ثبت `var/status.json` (**بیرون از `public_html`** — غیرعمومی) با
+   **`cronRemovalRequired=true`** + چاپ راهنمای حذف job — **PHP هیچ فایل crontabی را
+   دستکاری نمی‌کند و هیچ خط دیگری از Cronهای شما را حذف/ویرایش نمی‌کند**.
 5. نتیجه را ببینید:
    ```bash
    /usr/local/bin/php /home/USER/domains/DOMAIN/deploy_bootstrap.php --status
    # یا: cat /home/USER/domains/DOMAIN/var/status.json
    ```
-   `result=ok` = نصب شد؛ `already_installed` = همین SHA از قبل نصب بود (بی‌خطر).
+   `result=ok` = نصب شد (`cronRemovalRequired=true` یعنی **اکنون job موقت را از پنل
+   DirectAdmin حذف کنید**)؛ `already_installed` = همین SHA از قبل نصب بود (بی‌اثر).
 6. بازگردانی در صورت نیاز:
    ```bash
    /usr/local/bin/php /home/USER/domains/DOMAIN/deploy_bootstrap.php --rollback
    ```
 
-**اگر بعد از `ok` خط Cron ماند** (مثلاً مجوز نوشتن crontab نبود): خط را در DirectAdmin
-حذف کنید — اجرای بعدی `already_installed` است و چیزی را عوض نمی‌کند.
+**حذف job فقط دستی است:** بلافاصله بعد از `result=ok` (پیام `NEXT` در خروجی)، همین
+خط را از DirectAdmin → Cron حذف کنید. اگر جا بماند و دوباره اجرا شود، `already_installed`
+هیچ‌چیز را عوض نمی‌کند و فقط دوباره راهنما چاپ می‌کند؛ PHP هرگز خودش سراغ فایل‌های
+crontab نمی‌رود (حتی یک خط دیگر از Cronهای شما نباید حذف شود).
 
 | کد | معنی |
 |---|---|
