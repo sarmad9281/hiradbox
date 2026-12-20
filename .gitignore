@@ -14,3 +14,14 @@ backup-*.sql
 
 # اسکریپت‌ها و خروجی‌های موقت توسعه
 tmp/
+
+# پیکربندی و دادهٔ محلی سرور PHP/TASK-003 (هرگز commit نمی‌شود)
+netafraz/app/config/config.local.php
+netafraz/app/var/
+netafraz/app/uploads/
+netafraz/app/*.lock
+netafraz/cron/*.sh
+netafraz/cron/*.conf
+
+# داده‌های runtime اسکریپت انتشار (قفل/status/لاگ)
+netafraz/var/
