@@ -227,8 +227,9 @@ jobs:
           export APP_ROOT="$RUNNER_TEMP/e2e-app"
           mkdir -p "$HOME" "$APP_ROOT"
           # ۱) دریافت + تأیید digest API + نصب (بدون Node)
+          # GITHUB_API_BASE پیش‌فرضش api.github.com است — اگر لازم شد باید env باشد نه آرگومان
           bash netafraz/deploy/run-release.sh \
-            SHA="$GITHUB_SHA" TAG="$TAG" RELEASE="$GITHUB_REPOSITORY" GITHUB_API_BASE=https://api.github.com
+            SHA="$GITHUB_SHA" TAG="$TAG" RELEASE="$GITHUB_REPOSITORY"
           grep -q '"result":"ok"' "$APP_ROOT/var/logs/deploy-status.json"
           # ۲) محتوای نصب‌شده واقعاً همان بسته است (assetهای Vite)
           grep -q 'index-.*\.js' "$APP_ROOT/public_html/index.html"
