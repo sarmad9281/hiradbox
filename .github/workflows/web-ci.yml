@@ -16,6 +16,9 @@ on:
       - 'vite.config.ts'
       - 'vitest.config.ts'
       - 'wrangler.jsonc'
+      - 'netafraz/**'
+      - 'migrations-mariadb/**'
+      - 'docs/**'
   pull_request:
     branches: [main]
     paths:
@@ -32,6 +35,9 @@ on:
       - 'vite.config.ts'
       - 'vitest.config.ts'
       - 'wrangler.jsonc'
+      - 'netafraz/**'
+      - 'migrations-mariadb/**'
+      - 'docs/**'
   workflow_dispatch:
     inputs:
       base_url:

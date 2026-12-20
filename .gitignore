@@ -25,3 +25,9 @@ netafraz/cron/*.conf
 
 # داده‌های runtime اسکریپت انتشار (قفل/status/لاگ)
 netafraz/var/
+
+# خروجی ساخت بستهٔ انتشار
+dist-release/
+
+# خروجی export دادهٔ D1 (دادهٔ واقعی — هرگز commit نمی‌شود)
+d1-export/

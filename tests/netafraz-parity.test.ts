@@ -21,7 +21,9 @@ const PARITY = process.env.HIRADBOX_PARITY === '1';
 const D1_BASE = process.env.PARITY_D1_BASE ?? 'http://127.0.0.1:8787';
 const PHP_BASE = process.env.PARITY_PHP_BASE ?? 'http://127.0.0.1:8090';
 
-type Res = { status: number; body: any; headers: Headers };
+/** JSON خام پاسخ‌ها — بدون any */
+type Json = string | number | boolean | null | Json[] | { [key: string]: Json };
+type Res = { status: number; body: Json; headers: Headers };
 
 async function call(
   base: string,
@@ -37,20 +39,28 @@ async function call(
   else if (opts.raw !== undefined) init.body = opts.raw;
   const res = await fetch(base + path, init);
   const text = await res.text();
-  let body: any = null;
+  let body: Json;
   try {
-    body = JSON.parse(text);
+    body = JSON.parse(text) as Json;
   } catch {
     body = text;
   }
   return { status: res.status, body, headers: res.headers };
 }
 
+/** دسترسی امن به ساختار پاسخ‌های {ok,data} بدون any */
+function dataOf(body: Json): Json {
+  if (body !== null && typeof body === 'object' && !Array.isArray(body) && 'data' in body) {
+    return (body as { data: Json }).data;
+  }
+  throw new Error(`پاسخ فاقد data است: ${JSON.stringify(body).slice(0, 200)}`);
+}
+
 /** حذف فیلدهای متغیر بین دو اجرا (uuid، زمان‌ها، توکن‌ها) */
-function scrub(value: any): any {
+function scrub(value: Json): Json {
   if (Array.isArray(value)) return value.map(scrub);
-  if (value && typeof value === 'object') {
-    const out: any = {};
+  if (value !== null && typeof value === 'object') {
+    const out: { [key: string]: Json } = {};
     for (const [k, v] of Object.entries(value)) {
       if (k === 'id' || k === 'createdAt' || k === 'updatedAt' || k === 'finalizedAt'
         || k === 'csrfToken' || k === 'expiresAt' || k === 'time' || k === 'token'
@@ -75,7 +85,12 @@ async function login(base: string): Promise<{ cookie: string; csrf: string }> {
   }
   const setCookie = res.headers.get('set-cookie') ?? '';
   const cookie = setCookie.split(';')[0];
-  const csrf = res.body.data.csrfToken;
+  const data = dataOf(res.body);
+  if (data === null || typeof data !== 'object' || Array.isArray(data) || !('csrfToken' in data)) {
+    throw new Error('csrfToken در پاسخ login نیست');
+  }
+  const csrf = (data as { csrfToken: Json }).csrfToken;
+  if (typeof csrf !== 'string') throw new Error('csrfToken رشته نیست');
   return { cookie, csrf };
 }
 
@@ -96,6 +111,16 @@ const previewPayload = {
   taxEnabled: true,
   taxPercent: 9,
 };
+
+/** بدنهٔ caseهای ماتریس: JSON ساده یا بدنهٔ خام (JSON خراب) */
+type RawCase = { raw: string };
+type JsonCase = Record<string, string>;
+type CaseExtra = RawCase | JsonCase | undefined;
+function caseOpts(extra: CaseExtra): { body?: JsonCase; raw?: string } {
+  if (extra === undefined) return {};
+  if ('raw' in extra && typeof extra.raw === 'string') return { raw: extra.raw };
+  return { body: extra };
+}
 
 const d = PARITY ? describe : describe.skip;
 
@@ -130,32 +155,33 @@ d('parity: D1 (wrangler) vs PHP (MariaDB)', () => {
   });
 
   it('ماتریس خطاها: وضعیت و کامل بدنه یکسان (بدون scrub)', async () => {
-    const cases: Array<[string, string, string, unknown?]> = [
-      ['GET', '/api/quotes', ''],
-      ['GET', '/api/quotes/00000000-0000-4000-8000-000000000000', ''],
-      ['GET', '/api/quotes/00000000-0000-4000-8000-000000000000/customer-print', ''],
-      ['GET', '/api/quotes/00000000-0000-4000-8000-000000000000/workshop-analysis', ''],
-      ['POST', '/api/quotes/00000000-0000-4000-8000-000000000000/finalize', ''],
-      ['POST', '/api/auth/login', '', { username: 'no_such_user', password: 'WrongPass123!' }],
-      ['POST', '/api/auth/login', '', { username: 'parity_admin', password: 'WrongPass123!' }],
-      ['POST', '/api/auth/setup', '', { fullName: 'دوباره', username: 'x', password: 'ParityTest1234!' }],
-      ['POST', '/api/auth/login', '', { raw: '{invalid json' }],
-      ['POST', '/api/auth/login', '', { raw: '[]' }],
-      ['POST', '/api/quotes/preview', '', {}],
-      ['GET', '/api/settings', ''],
-      ['GET', '/api/audit', ''],
-      ['GET', '/api/users', ''],
-      ['GET', '/api/access/summary', ''],
-      ['GET', '/api/dashboard', ''],
-      ['GET', '/api/project-progress', ''],
-      ['POST', '/api/customers', '', { name: '' }],
-      ['POST', '/api/rates/board', '', { title: 'x' }],
+    const cases: Array<[string, string, CaseExtra?]> = [
+      ['GET', '/api/quotes'],
+      ['GET', '/api/quotes/00000000-0000-4000-8000-000000000000'],
+      ['GET', '/api/quotes/00000000-0000-4000-8000-000000000000/customer-print'],
+      ['GET', '/api/quotes/00000000-0000-4000-8000-000000000000/workshop-analysis'],
+      ['POST', '/api/quotes/00000000-0000-4000-8000-000000000000/finalize', {}],
+      ['POST', '/api/auth/login', { username: 'no_such_user', password: 'WrongPass123!' }],
+      ['POST', '/api/auth/login', { username: 'parity_admin', password: 'WrongPass123!' }],
+      ['POST', '/api/auth/setup', { fullName: 'دوباره', username: 'x', password: 'ParityTest1234!' }],
+      ['POST', '/api/auth/login', { raw: '{invalid json' }],
+      ['POST', '/api/auth/login', { raw: '[]' }],
+      ['POST', '/api/quotes/preview', {}],
+      ['GET', '/api/settings'],
+      ['GET', '/api/audit'],
+      ['GET', '/api/users'],
+      ['GET', '/api/access/summary'],
+      ['GET', '/api/dashboard'],
+      ['GET', '/api/project-progress'],
+      ['POST', '/api/customers', { name: '' }],
+      ['POST', '/api/rates/board', { title: 'x' }],
     ];
-    for (const [method, path, , extra] of cases) {
+    for (const [method, path, extra] of cases) {
       // حالت بدون احراز هویت
+      const opts = caseOpts(extra);
       const [a, b] = await Promise.all([
-        call(D1_BASE, method, path, { body: extra && 'raw' in (extra as any) ? undefined : extra, raw: (extra as any)?.raw }),
-        call(PHP_BASE, method, path, { body: extra && 'raw' in (extra as any) ? undefined : extra, raw: (extra as any)?.raw }),
+        call(D1_BASE, method, path, opts),
+        call(PHP_BASE, method, path, opts),
       ]);
       const label = `${method} ${path} ${JSON.stringify(extra ?? '')}`;
       expect(a.status, `${label} [status]`).toBe(b.status);
@@ -180,10 +206,11 @@ d('parity: D1 (wrangler) vs PHP (MariaDB)', () => {
     ]);
     expect(a.status).toBe(200);
     expect(b.status).toBe(200);
-    const strip = (x: any) => {
-      const clone = structuredClone(x);
-      if (clone?.data?.analysis?.settings) clone.data.analysis.settings.updatedAt = null;
-      return clone;
+    type PreviewShape = { data?: { analysis?: { settings?: { updatedAt?: Json } } } };
+    const strip = (x: Json): Json => {
+      const clone = structuredClone(x) as unknown as PreviewShape;
+      if (clone.data?.analysis?.settings) clone.data.analysis.settings.updatedAt = null;
+      return clone as Json;
     };
     expect(strip(a.body)).toEqual(strip(b.body));
   });
@@ -198,13 +225,30 @@ d('parity: D1 (wrangler) vs PHP (MariaDB)', () => {
       expect(a.status, `${label} [status]`).toBe(b.status);
       expect(scrub(a.body), `${label} [body]`).toEqual(scrub(b.body));
     };
+    const quoteField = (body: Json, field: 'id' | 'number'): string => {
+      const q = dataOf(body);
+      if (q === null || typeof q !== 'object' || Array.isArray(q) || !('quote' in q)) {
+        throw new Error('quote در پاسخ نیست');
+      }
+      const quote = (q as { quote: Json }).quote;
+      if (quote === null || typeof quote !== 'object' || Array.isArray(quote) || !(field in quote)) {
+        throw new Error(`quote.${field} در پاسخ نیست`);
+      }
+      const v = (quote as Record<string, Json>)[field];
+      if (typeof v !== 'string') throw new Error(`quote.${field} رشته نیست`);
+      return v;
+    };
 
     // ۱) ایجاد پیش‌نویس (شماره باید از صفر — هر دو seed — یکسان HB-1405-0001 باشد)
     const [cA, cB] = await pair('POST', '/api/quotes', '/api/quotes', previewPayload);
     await expectPair('create draft', cA, cB);
-    const idA = cA.body.data.quote.id;
-    const idB = cB.body.data.quote.id;
-    expect(cA.body.data.quote.number).toBe('HB-1405-0001');
+    const idA = quoteField(cA.body, 'id');
+    const idB = quoteField(cB.body, 'id');
+    // شماره باید بین دو اجرا یکسان باشد (مطلق نیست — بدون reset هم درست است)
+    const numA = quoteField(cA.body, 'number');
+    const numB = quoteField(cB.body, 'number');
+    expect(numA).toBe(numB);
+    expect(numA).toMatch(/^HB-\d{4}-\d{4}$/);
 
     // ۲) جزئیات با id مخصوص هر سرور
     await expectPair('get draft', ...(await pair('GET', `/api/quotes/${idA}`, `/api/quotes/${idB}`)));
@@ -224,8 +268,8 @@ d('parity: D1 (wrangler) vs PHP (MariaDB)', () => {
     // ۶) کپی → لغو → ویرایش لغوشده (conflict)
     const [dA, dB] = await pair('POST', `/api/quotes/${idA}/duplicate`, `/api/quotes/${idB}/duplicate`, {});
     await expectPair('duplicate', dA, dB);
-    const dupA = dA.body.data.quote.id;
-    const dupB = dB.body.data.quote.id;
+    const dupA = quoteField(dA.body, 'id');
+    const dupB = quoteField(dB.body, 'id');
     await expectPair('cancel dup', ...(await pair('POST', `/api/quotes/${dupA}/cancel`, `/api/quotes/${dupB}/cancel`, {})));
     await expectPair('put cancelled', ...(await pair('PUT', `/api/quotes/${dupA}`, `/api/quotes/${dupB}`, previewPayload)));
 

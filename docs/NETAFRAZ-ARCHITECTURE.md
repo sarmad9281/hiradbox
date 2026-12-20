@@ -11,7 +11,8 @@
 | ۲–۵. چیدمان، جریان درخواست، rewrite، نشست/CSRF/مجوز | ✅ پیاده‌سازی‌شده | `netafraz/app/src/**`، `netafraz/public_html/{api.php,.htaccess}` |
 | ۶. مهاجرت‌های MariaDB | ✅ اجرا و تأییدشده روی `hiradbox_test` (FK 1452، CHECK 4025، JSON، utf8mb4_bin، ms-Z) | `migrations-mariadb/0001..0004` |
 | هر ۱۱ خانوادهٔ مسیر | ✅ کامل + smoke | health/auth/users/access/customers/rates/settings/audit/dashboard/project-progress/quotes |
-| ۷. انتشار Cron | ✅ `netafraz/deploy/run-release.sh` (قفل flock، SHA الزامی، اعتبارسنجی، swap اتمیک، rollback، status/log غیرعمومی) | `tests/netafraz-release.test.ts` — **۱۱/۱۱ با failure injection** (قفل، ورودی خراب، دانلود قطع/404/نیمه‌کاره، archive خراب، SHA غلط، فایل امضایی غایب، موفقیت، حفظ config/uploads، rollback) |
+| ۷. انتشار Cron | ✅ `netafraz/deploy/{run-release.sh,build-release.sh}` (قفل flock، SHA الزامی، بستهٔ build‌شده، رد placeholder، asset واقعی، swap اتمیک، حفظ `public_html/uploads` در موفق/شکست/rollback، status/log غیرعمومی) | `tests/netafraz-release.test.ts` — **۱۲/۱۲ با failure injection** (قفل، ورودی خراب، دانلود قطع/404/نیمه‌کاره، archive خراب، SHA غلط، فایل امضایی غایب، placeholder، شکست حین swap، موفقیت + asset واقعی + uploads، rollback) |
+| انتقال دادهٔ D1 → MariaDB | ✅ `netafraz/tools/{export-d1.sh,import-d1.php}` — حفظ uuid و فارسی، گزارش قبل/بعد، سیاست نشست = ورود مجدد | راهنما: `netafraz/docs/D1-TO-MARIADB.md` + اجرای دموی محلی با «شکست: 0» |
 | ۸. parity | ✅ `tests/netafraz-parity.test.ts` با `npm run test:parity` (سرورها لازم است: `wrangler dev` + `php -S`) | **۵/۵ سبز**: health، ماتریس ۱۹خطای خطاها (بدون scrub)، CSRF، پیش‌نمایش عمیق، توالی stateful — دو اجرا یکسان |
 | برابری فرمول‌ها | ✅ | `tests/netafraz-pricing-parity.test.ts` ۳/۳ + suite سراسری **۱۹۸ passed** |
 | راهنمای مالک | ✅ | `netafraz/docs/INSTALL-TRANSFER.md` (نصب/انتقال/پشتیبان/rollback/عیب‌یابی/چک‌لیست امنیتی) |
@@ -180,25 +181,29 @@ RewriteRule . index.html [L]
 2. **جریان اجرا**:
    - قفل `flock` روی `~/app/var/locks/deploy.lock` (اجرای همزمان → خروج بی‌صدا با
      کد ۷5؛ نسخهٔ جاری دست‌نخورده).
-   - دریافت **ZIP یک commit تأییدشده**: ورودی `REPO` + `SHA` (۴۰ کاراکتری) +
-     `TAG/نام شاخه` فقط برای برچسب؛ **SHA الزامی است** — نصب شاخهٔ متحرک `main`
-     بدون SHA ممنوع.
-     - دانلود از `https://codeload.github.com/<owner>/<repo>/tar.gz/<SHA>` (یا
-       ZIP رسمی release با SHA تطبیق‌داده‌شده)؛ **اعتبارسنجی**:
-       - وجود فایل و حداقل اندازه؛
-       - `unzip -t` (سلامت)؛
+   - دریافت **بستهٔ build‌شدهٔ یک commit تأییدشده**: ورودی `SHA` (۴۰ کاراکتری) +
+     یکی از `PACKAGE=` (فایل آپلودشده توسط مالک) یا `URL=` (آدرس عمومی) +
+     `TAG` فقط برای برچسب؛ **SHA الزامی است** — نصب شاخهٔ متحرک بدون SHA ممنوع.
+     - بسته از `npm run release:package` ساخته می‌شود (typecheck + Vite build؛
+       `dist/client` روی `public_html` می‌نشیند). **منبع خام مخزن هرگز قابل نصب نیست.**
+     - **اعتبارسنجی**:
+       - وجود فایل و حداقل اندازه + سلامت tar (`tar -tzf`)؛
        - استخراج به staging خالی؛
-       - حضور دقیقِ فایل‌های امضایی (`app/src/bootstrap.php`، `public_html/api.php`،
-         `manifest` با SHA)؛
-       - تطابق SHA داخل manifest با SHA درخواستی.
+       - حضور فایل‌های امضایی (`app/src/bootstrap.php`، `public_html/api.php`،
+         `.htaccess`، `index.html`) و تطابق نام ریشهٔ archive با SHA؛
+       - **ردِ placeholder**: نبود نشانگر `HIRADBOX_PLACEHOLDER` در index.html؛
+       - **وجود asset واقعی**: ارجاع `assets/*.js` از index.html + حداقل یک فایل
+         `public_html/assets/*.js` در بسته.
    - **دانلود قطع‌شده/نیمه‌کاره → حذف staging، خروج با کد غیرصفر، بدون دست زدن
      به نسخهٔ جاری.**
    - **کپی/اسync خطا** → همان رفتار (atomicity با `mv` اتمیک روی همان فایل‌سیستم):
      کل `public_html` جدید + `app/src` جدید در staging آماده می‌شوند، سپس
      `mv public_html public_html.prev && mv staging/public_html public_html`
      (و همین برای `app/src`)؛ خطا در هر مرحله → rollback فوری `mv` معکوس.
-   - **حفظ config و uploads**: `config.local.php` و `uploads/` و `var/`
-     هرگز در مسیر swap نیستند؛ فقط `app/src` و `public_html` جایگزین می‌شوند.
+   - **حفظ config و uploads**: `config.local.php` و `var/` هرگز در مسیر swap
+     نیستند؛ `public_html/uploads` **داخل** swap است اما قبل از جابه‌جایی در
+     بستهٔ جدید ادغام و بعد از آن هم در rollback نگه داشته می‌شود (در هر سه
+     حالت موفق/شکست/rollback با تست اثبات شده).
    - **وضعیت**: `~/app/var/status.json` (آخرین SHA، زمان، نتیجه، کد خروج) —
      فایل با رمزگذاری/توکن داخلی خوانده می‌شود و از وب قابل دسترسی نیست
      (چون داخل `~/app` است).
@@ -209,11 +214,11 @@ RewriteRule . index.html [L]
    اجرا می‌شود و سپس از لیست Cron حذف/غیرفعال می‌شود (دستورالعمل در راهنما).
    هیچ Cron دائمیِ هر-دقیقه‌ای وجود ندارد.
 
-**حریم خصوصی token**: اگر مخزن private باشد، دانلود ZIP با احراز هویت نیاز
-دارد. راه امن فقط از طریق secret manager/متغیر محیطی هاست است؛ **token در URL،
-فایل repo، فرمان Cron، لاگ یا چت ممنوع است**. اگر راه امنی روی هاست نبود،
-پیش‌نیاز اعلام و راهکار fallback (release عمومی با SHA ثابت، یا آپلود دستی ZIP
-تأییدشده توسط مالک) داده می‌شود.
+**محدودیت احراز هویت (نسخهٔ اجراشده)**: اسکریپت هیچ توکن/رمزی ندارد؛ بنابراین
+**مخزن خصوصی پشتیبانی دانلود ندارد** و ادعایی در این باره مطرح نمی‌شود.
+روش‌های جایگزین امن: (۱) `PACKAGE=` با بسته‌ای که خود مالک می‌سازد و آپلود می‌کند،
+(۲) `URL=` از میزبان/مخزن عمومی. **توکن در URL، فایل repo، فرمان Cron، لاگ
+یا چت قرار نمی‌گیرد و از مالک خواسته نمی‌شود.**
 
 ## ۸. معماری تست parity
 

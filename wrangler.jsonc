@@ -21,9 +21,7 @@
       "database_id": "a0702af1-abee-4741-8427-335b2d61c5cf",
       "migrations_dir": "migrations"
     }
-  ],
-  "vars": {
-    "SESSION_SECRET": "dev-only-session-secret-change-before-production-0123456789abcdef",
-    "HIRADBOX_DEV_MODE": "true"
-  }
+  ]
+  // متغیرهای dev فقط در .dev.vars (gitignored) — هرگز در این فایل production:
+  // SESSION_SECRET و هر تنظیم محیطی دیگر با `wrangler secret put SESSION_SECRET` روی deploy واقعی.
 }

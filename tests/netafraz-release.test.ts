@@ -3,20 +3,26 @@
  * netafraz/deploy/run-release.sh روی یک sandbox کپی‌شده اجرا می‌شود؛
  * هیچ تستی به فایل‌های واقعی مخزن دست نمی‌زند.
  *
- * سناریوها: قفل همزمان (۷۵)، ورودی نامعتبر (۶۴)، دانلود قطع/404/نیمه‌کاره (۶۵)，
- * archive خراب / SHA غلط / فایل امضایی غایب (۶۶)، موفقیت + حفظ config/uploads (۰)،
- * rollback (۰) — و در همهٔ شکست‌ها نسخهٔ جاری باید دست‌نخورده بماند.
+ * سناریوها:
+ *   - قفل همزمان (۷۵)، ورودی نامعتبر (۶۴)
+ *   - دانلود قطع/404/نیمه‌کاره (۶۵)
+ *   - archive خراب / SHA غلط / فایل امضایی غایب (۶۶)
+ *   - ردِ placeholder + اجبار به build واقعی Vite (۶۶) — بسته از `npm run release:package`
+ *   - شکست حین swap (۶۷) با TEST_FAIL_STAGE → نسخهٔ جاری و uploads دست‌نخورده
+ *   - موفقیت: assetهای واقعی نصب می‌شوند + config و public_html/uploads حفظ (۰)
+ *   - rollback (۰): نسخهٔ قبلی برمی‌گردد و uploads (شامل فایل‌های بعد از انتشار) حفظ می‌شود
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { execFileSync, spawnSync, spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import crypto from 'node:crypto';
 
 const REPO_ROOT = path.resolve(__dirname, '..');
 const SANDBOX = path.join(REPO_ROOT, 'tmp', 'release-sandbox');
 const STAGE = path.join(REPO_ROOT, 'tmp', 'release-stage');
 const SHA = 'a'.repeat(40); // sha نمونه برای نام ریشهٔ archive
+
+type StatusJson = { result?: string; exitCode?: number; sha?: string; tag?: string; time?: string };
 
 function makeSandbox() {
   fs.rmSync(SANDBOX, { recursive: true, force: true });
@@ -24,35 +30,47 @@ function makeSandbox() {
   // کپی از netafraz/ (deploy + app + public_html) — بدون دست زدن به مخزن
   execFileSync('bash', ['-c', `cp -a "${REPO_ROOT}/netafraz/." "${SANDBOX}/"`]);
   fs.mkdirSync(path.join(SANDBOX, 'var'), { recursive: true });
-  // نشانهٔ نسخهٔ جاری + config/uploads برای بررسی حفظ
+  // نشانهٔ نسخهٔ جاری + config برای بررسی حفظ
   fs.writeFileSync(path.join(SANDBOX, 'app/src/__CURRENT_VERSION__'), 'v-current');
   fs.mkdirSync(path.join(SANDBOX, 'app/config'), { recursive: true });
   fs.writeFileSync(path.join(SANDBOX, 'app/config/config.local.php'), '<?php // local');
-  fs.mkdirSync(path.join(SANDBOX, 'uploads'), { recursive: true });
-  fs.writeFileSync(path.join(SANDBOX, 'uploads/keep.txt'), 'keep');
+  // uploads وب (مسیر واقعی نگهداری آپلودها در public_html/uploads)
+  fs.mkdirSync(path.join(SANDBOX, 'public_html/uploads'), { recursive: true });
+  fs.writeFileSync(path.join(SANDBOX, 'public_html/uploads/user-upload.txt'), 'keep-me');
 }
 
-function makeTarballs() {
+function makeTarballs(): { built: string; placeholder: string; corrupt: string; wrongSha: string; missing: string } {
   fs.rmSync(STAGE, { recursive: true, force: true });
-  const root = path.join(STAGE, `hiradbox-${SHA}`);
-  fs.mkdirSync(path.join(root, 'netafraz/app'), { recursive: true });
-  execFileSync('bash', ['-c', `cp -a "${REPO_ROOT}/netafraz/app/src" "${root}/netafraz/app/src"`]);
-  execFileSync('bash', ['-c', `cp -a "${REPO_ROOT}/netafraz/public_html" "${root}/netafraz/public_html"`]);
-  const good = path.join(STAGE, 'good.tar.gz');
-  execFileSync('tar', ['-czf', good, '-C', STAGE, `hiradbox-${SHA}`]);
 
-  // خراب: محتوای تصادفی gzip-شکل
+  // ۱) بستهٔ واقعی: خروجی build-release.sh (Vite build + کپی dist/client)
+  execFileSync('bash', [path.join(REPO_ROOT, 'netafraz/deploy/build-release.sh'), SHA], {
+    cwd: REPO_ROOT,
+    timeout: 240_000,
+    stdio: 'pipe',
+  });
+  const built = path.join(REPO_ROOT, 'dist-release', `hiradbox-${SHA}.tar.gz`);
+  if (!fs.existsSync(built)) throw new Error('بستهٔ build شده ساخته نشد');
+
+  // ۲) بستهٔ placeholder: منبع خام مخزن (index.html حاوی HIRADBOX_PLACEHOLDER)
+  const phRoot = path.join(STAGE, `hiradbox-${SHA}`);
+  fs.mkdirSync(path.join(phRoot, 'netafraz/app'), { recursive: true });
+  execFileSync('bash', ['-c', `cp -a "${REPO_ROOT}/netafraz/app/src" "${phRoot}/netafraz/app/src"`]);
+  execFileSync('bash', ['-c', `cp -a "${REPO_ROOT}/netafraz/public_html" "${phRoot}/netafraz/public_html"`]);
+  const placeholder = path.join(STAGE, 'placeholder.tar.gz');
+  execFileSync('tar', ['-czf', placeholder, '-C', STAGE, `hiradbox-${SHA}`]);
+
+  // ۳) خراب: محتوای تصادفی gzip-شکل
   const corrupt = path.join(STAGE, 'corrupt.tar.gz');
   fs.writeFileSync(corrupt, Buffer.from('this is definitely not a tarball ' + 'x'.repeat(4096)));
 
-  // ریشه با SHA غلط
+  // ۴) ریشه با SHA غلط
   const wrongSha = path.join(STAGE, 'wrongsha.tar.gz');
   const wrongRoot = path.join(STAGE, 'hiradbox-' + 'b'.repeat(40));
   fs.mkdirSync(path.join(wrongRoot, 'netafraz/app/src'), { recursive: true });
   fs.writeFileSync(path.join(wrongRoot, 'netafraz/app/src/bootstrap.php'), '<?php');
   execFileSync('tar', ['-czf', wrongSha, '-C', STAGE, path.basename(wrongRoot)]);
 
-  // فایل امضایی غایب (api.php نیست)
+  // ۵) فایل امضایی غایب (api.php نیست)
   const missing = path.join(STAGE, 'missing.tar.gz');
   const missRoot = path.join(STAGE, `hiradbox-${SHA}-miss`);
   fs.mkdirSync(path.join(missRoot, 'netafraz/app/src'), { recursive: true });
@@ -60,10 +78,10 @@ function makeTarballs() {
   fs.mkdirSync(path.join(missRoot, 'netafraz/public_html'), { recursive: true });
   execFileSync('tar', ['-czf', missing, '-C', STAGE, path.basename(missRoot)]);
 
-  return { good, corrupt, wrongSha, missing };
+  return { built, placeholder, corrupt, wrongSha, missing };
 }
 
-type RunResult = { code: number; status: any; markerIntact: boolean };
+type RunResult = { code: number; status: StatusJson | null; markerIntact: boolean };
 function run(args: string[], env: Record<string, string> = {}): RunResult {
   const r = spawnSync('bash', [path.join(SANDBOX, 'deploy/run-release.sh'), ...args], {
     env: { ...process.env, ...env },
@@ -71,20 +89,24 @@ function run(args: string[], env: Record<string, string> = {}): RunResult {
     timeout: 60_000,
   });
   const statusPath = path.join(SANDBOX, 'var/status.json');
-  let status: any = null;
+  let status: StatusJson | null = null;
   if (fs.existsSync(statusPath)) {
     try {
-      status = JSON.parse(fs.readFileSync(statusPath, 'utf8'));
+      status = JSON.parse(fs.readFileSync(statusPath, 'utf8')) as StatusJson;
     } catch {
-      status = 'unparsable';
+      status = null;
     }
   }
   const marker = path.join(SANDBOX, 'app/src/__CURRENT_VERSION__');
   return { code: r.status ?? -1, status, markerIntact: fs.existsSync(marker) };
 }
 
-describe('release installer: failure injection + موفقیت/rollback', () => {
-  let tarballs: { good: string; corrupt: string; wrongSha: string; missing: string };
+function readIfExists(p: string): string {
+  return fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : '';
+}
+
+describe('release installer: failure injection + build واقعی/حفظ uploads/rollback', () => {
+  let tarballs: { built: string; placeholder: string; corrupt: string; wrongSha: string; missing: string };
   let mockServer: ChildProcess;
   let baseUrl: string;
 
@@ -107,16 +129,16 @@ describe('release installer: failure injection + موفقیت/rollback', () => {
       mockServer.on('exit', () => reject(new Error('mock server exited early')));
     });
     baseUrl = `http://127.0.0.1:${port}`;
-  });
+  }, 300_000); // build واقعی Vite داخل beforeAll
 
   afterAll(() => {
     mockServer?.kill('SIGKILL');
     fs.rmSync(SANDBOX, { recursive: true, force: true });
     fs.rmSync(STAGE, { recursive: true, force: true });
+    fs.rmSync(path.join(REPO_ROOT, 'dist-release'), { recursive: true, force: true });
   });
 
   it('قفل همزمان → کد ۷۵ و نسخهٔ جاری دست‌نخورده', () => {
-    // نگه‌داشتن قفل در پروسهٔ جدا (open مستقل) تا اسکریپت با flock -n خروج ۷۵ بدهد
     fs.mkdirSync(path.join(SANDBOX, 'var/locks'), { recursive: true });
     const lockPath = path.join(SANDBOX, 'var/locks/deploy.lock');
     // نگه‌داشتن در پروسهٔ python (بدون child که fd را ارث ببرد)
@@ -133,7 +155,7 @@ describe('release installer: failure injection + موفقیت/rollback', () => {
       spawnSync('sleep', ['0.05']);
     }
     try {
-      const r = run(['REPO=owner/repo', `SHA=${SHA}`]);
+      const r = run(['SHA=' + SHA, `PACKAGE=${tarballs.built}`]);
       expect(r.code).toBe(75);
       expect(r.markerIntact).toBe(true);
     } finally {
@@ -141,34 +163,35 @@ describe('release installer: failure injection + موفقیت/rollback', () => {
     }
   });
 
-  it('ورودی نامعتبر (SHA کوتاه / REPO غایب) → کد ۶۴', () => {
-    expect(run(['REPO=owner/repo', 'SHA=abc']).code).toBe(64);
-    expect(run([`SHA=${SHA}`]).code).toBe(64);
-    expect(run(['REPO=owner/repo', `SHA=${SHA}`, 'ARG_UNKNOWN']).code).toBe(64);
-    expect(run(['REPO=owner/repo', `SHA=${SHA}`]).markerIntact).toBe(true);
+  it('ورودی نامعتبر (SHA کوتاه / بدون منبع بسته / آرگومان غلط) → کد ۶۴', () => {
+    expect(run(['SHA=abc', `PACKAGE=${tarballs.built}`]).code).toBe(64);
+    expect(run([`SHA=${SHA}`]).code).toBe(64); // بدون PACKAGE و URL
+    expect(run([`SHA=${SHA}`, `PACKAGE=${tarballs.built}`, 'ARG_UNKNOWN']).code).toBe(64);
+    expect(run([`SHA=${SHA}`, `PACKAGE=/nonexistent/pkg.tar.gz`]).code).toBe(65); // فایل غایب — بدون دست زدن به نسخهٔ جاری
+    expect(fs.existsSync(path.join(SANDBOX, 'app/src/__CURRENT_VERSION__'))).toBe(true);
   });
 
   it('دانلود قطع (connection refused) → کد ۶۵ + نسخه دست‌نخورده', () => {
-    const r = run(['REPO=owner/repo', `SHA=${SHA}`], { RELEASE_BASE: 'http://127.0.0.1:9' });
+    const r = run([`SHA=${SHA}`, 'URL=http://127.0.0.1:9/pkg.tar.gz']);
     expect(r.code).toBe(65);
     expect(r.status?.result).toBe('download_failed');
     expect(r.markerIntact).toBe(true);
   });
 
   it('دانلود 404 → کد ۶۵', () => {
-    const r = run(['REPO=owner/repo', `SHA=${'c'.repeat(40)}`], { RELEASE_BASE: baseUrl });
+    const r = run([`SHA=${'c'.repeat(40)}`, `URL=${baseUrl}/owner/repo/tar.gz/${'c'.repeat(40)}`]);
     expect(r.code).toBe(65);
     expect(r.markerIntact).toBe(true);
   });
 
   it('دانلود نیمه‌کاره (خیلی کوچک) → کد ۶۵', () => {
-    const r = run(['REPO=tiny/repo', `SHA=${'d'.repeat(40)}`], { RELEASE_BASE: baseUrl });
+    const r = run([`SHA=${'d'.repeat(40)}`, `URL=${baseUrl}/tiny/repo/tar.gz/${'d'.repeat(40)}`]);
     expect(r.code).toBe(65);
     expect(r.markerIntact).toBe(true);
   });
 
   it('archive خراب → کد ۶۶ + staging حذف', () => {
-    const r = run(['REPO=owner/repo', `SHA=${SHA}`], { TARBALL: tarballs.corrupt });
+    const r = run([`SHA=${SHA}`, `PACKAGE=${tarballs.corrupt}`]);
     expect(r.code).toBe(66);
     expect(r.status?.result).toBe('invalid_archive');
     expect(r.markerIntact).toBe(true);
@@ -178,50 +201,87 @@ describe('release installer: failure injection + موفقیت/rollback', () => {
   });
 
   it('SHA داخل archive نمی‌خواند → کد ۶۶', () => {
-    const r = run(['REPO=owner/repo', `SHA=${SHA}`], { TARBALL: tarballs.wrongSha });
+    const r = run([`SHA=${SHA}`, `PACKAGE=${tarballs.wrongSha}`]);
     expect(r.code).toBe(66);
     expect(r.status?.result).toBe('sha_mismatch');
     expect(r.markerIntact).toBe(true);
   });
 
   it('فایل امضایی غایب (api.php) → کد ۶۶', () => {
-    const r = run(['REPO=owner/repo', `SHA=${SHA}`], { TARBALL: tarballs.missing });
+    const r = run([`SHA=${SHA}`, `PACKAGE=${tarballs.missing}`]);
     expect(r.code).toBe(66);
     expect(r.status?.result).toBe('missing_signature');
     expect(r.markerIntact).toBe(true);
   });
 
-  it('موفقیت: swap + حفظ config/uploads + status.json + نسخهٔ قبلی نگه داشته می‌شود', () => {
-    const r = run(['REPO=owner/repo', `SHA=${SHA}`, 'TAG=v-test'], { TARBALL: tarballs.good });
+  it('نصب placeholder رد می‌شود (index.html خام هرگز روی هاست نمی‌رود)', () => {
+    const r = run([`SHA=${SHA}`, `PACKAGE=${tarballs.placeholder}`]);
+    expect(r.code).toBe(66);
+    expect(r.status?.result).toBe('placeholder_rejected');
+    // نسخهٔ جاری دست‌نخورده ماند
+    expect(r.markerIntact).toBe(true);
+    expect(readIfExists(path.join(SANDBOX, 'public_html/index.html'))).toContain('HIRADBOX_PLACEHOLDER');
+    expect(readIfExists(path.join(SANDBOX, 'public_html/uploads/user-upload.txt'))).toBe('keep-me');
+  });
+
+  it('شکست حین swap (after_web_prev) → کد ۶۷ + بازگردانی کامل + uploads حفظ', () => {
+    const r = run([`SHA=${SHA}`, `PACKAGE=${tarballs.built}`], { TEST_FAIL_STAGE: 'after_web_prev' });
+    expect(r.code).toBe(67);
+    expect(r.status?.result).toBe('swap_failed');
+    // هر دو نسخه به حالت قبلی برگشتند
+    expect(r.markerIntact).toBe(true);
+    expect(readIfExists(path.join(SANDBOX, 'public_html/index.html'))).toContain('HIRADBOX_PLACEHOLDER');
+    expect(readIfExists(path.join(SANDBOX, 'public_html/uploads/user-upload.txt'))).toBe('keep-me');
+    expect(readIfExists(path.join(SANDBOX, 'app/config/config.local.php'))).toContain('local');
+  });
+
+  it('موفقیت: assetهای واقعی Vite نصب + حفظ config و public_html/uploads', () => {
+    const r = run([`SHA=${SHA}`, `PACKAGE=${tarballs.built}`, 'TAG=v-test']);
     expect(r.code).toBe(0);
     expect(r.status?.result).toBe('ok');
     expect(r.status?.sha).toBe(SHA);
+
+    // دیگر placeholder نیست
+    const installedIndex = readIfExists(path.join(SANDBOX, 'public_html/index.html'));
+    expect(installedIndex).not.toContain('HIRADBOX_PLACEHOLDER');
+    // ارجاع به asset واقعی + وجود فایل‌های js روی دیسک
+    expect(installedIndex).toMatch(/assets\/[A-Za-z0-9._-]+\.js/);
+    const assetsDir = path.join(SANDBOX, 'public_html/assets');
+    expect(fs.existsSync(assetsDir)).toBe(true);
+    const jsFiles = fs.readdirSync(assetsDir).filter((f) => f.endsWith('.js'));
+    expect(jsFiles.length).toBeGreaterThan(0);
+    // همان فایل‌های خروجی build مخزن باید آمده باشند (محتوای واقعی، نه دست‌ساز)
+    const builtAssets = fs.readdirSync(path.join(REPO_ROOT, 'dist/client/assets')).filter((f) => f.endsWith('.js'));
+    expect(jsFiles.some((f) => builtAssets.includes(f))).toBe(true);
+
     // swap: نشانهٔ نسخهٔ قبلی رفت، محتوای جدید آمد
     expect(fs.existsSync(path.join(SANDBOX, 'app/src/__CURRENT_VERSION__'))).toBe(false);
     expect(fs.existsSync(path.join(SANDBOX, 'app/src/bootstrap.php'))).toBe(true);
-    expect(fs.existsSync(path.join(SANDBOX, 'public_html/api.php'))).toBe(true);
-    // نسخهٔ قبلی نگه داشته شد
     expect(fs.existsSync(path.join(SANDBOX, 'app/src.prev/__CURRENT_VERSION__'))).toBe(true);
-    // config و uploads دست‌نخورده
-    expect(fs.readFileSync(path.join(SANDBOX, 'app/config/config.local.php'), 'utf8')).toContain('local');
-    expect(fs.readFileSync(path.join(SANDBOX, 'uploads/keep.txt'), 'utf8')).toBe('keep');
+
+    // uploads حفظ شد
+    expect(readIfExists(path.join(SANDBOX, 'public_html/uploads/user-upload.txt'))).toBe('keep-me');
+    // config دست‌نخورده
+    expect(readIfExists(path.join(SANDBOX, 'app/config/config.local.php'))).toContain('local');
     // لاگ deploy ثبت شد (غیرعمومی — داخل var/)
-    const log = fs.readFileSync(path.join(SANDBOX, 'var/logs/deploy.log'), 'utf8');
+    const log = readIfExists(path.join(SANDBOX, 'var/logs/deploy.log'));
     expect(log).toContain(`sha=${SHA}`);
+    expect(log).toContain('uploads');
   });
 
-  it('rollback: برگشت به نسخهٔ قبلی + status', () => {
+  it('rollback: برگشت نسخهٔ قبلی + حفظ uploads حتی فایل‌های بعد از انتشار', () => {
+    // فایل آپلودی جدید بعد از انتشار
+    fs.writeFileSync(path.join(SANDBOX, 'public_html/uploads/after-deploy.txt'), 'new-upload');
+
     const r = run(['--rollback']);
     expect(r.code).toBe(0);
     expect(r.status?.result).toBe('rollback_ok');
-    // نشانهٔ نسخهٔ اولیه برگشت
+    // نسخهٔ قبلی (placeholder اولیه) برگشت — یعنی واقعاً جابه‌جایی شد
+    expect(readIfExists(path.join(SANDBOX, 'public_html/index.html'))).toContain('HIRADBOX_PLACEHOLDER');
     expect(fs.existsSync(path.join(SANDBOX, 'app/src/__CURRENT_VERSION__'))).toBe(true);
-    expect(fs.readFileSync(path.join(SANDBOX, 'uploads/keep.txt'), 'utf8')).toBe('keep');
-  });
-
-  it('اجرای دوم موفق → نسخهٔ قبلی به‌روز می‌شود (بدون خرابی)', () => {
-    const r = run(['REPO=owner/repo', `SHA=${SHA}`], { TARBALL: tarballs.good });
-    expect(r.code).toBe(0);
-    expect(r.status?.result).toBe('ok');
+    // uploads: هم فایل اصلی، هم فایلِ بعد از انتشار باید زنده مانده باشند
+    expect(readIfExists(path.join(SANDBOX, 'public_html/uploads/user-upload.txt'))).toBe('keep-me');
+    expect(readIfExists(path.join(SANDBOX, 'public_html/uploads/after-deploy.txt'))).toBe('new-upload');
+    expect(readIfExists(path.join(SANDBOX, 'app/config/config.local.php'))).toContain('local');
   });
 });

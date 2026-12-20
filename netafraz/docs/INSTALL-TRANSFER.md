@@ -30,12 +30,12 @@
 │   │   ├── config.example.php  ← نمونه (در مخزن)
 │   │   └── config.local.php    ← تنظیمات واقعی شما (هرگز جایگزین/حذف نمی‌شود)
 │   └── var/                  ← لاگ، status، قفل (غیرعمومی)
-├── uploads/                  ← فایل‌های آپلودی (دست‌نخورده)
-└── public_html/              ← ریشهٔ وب (جایگزین‌شدنی)
+└── public_html/              ← ریشهٔ وب (جایگزین‌شدنی — به‌جز uploads)
     ├── api.php               ← فرانت‌کنترل API
     ├── .htaccess             ← rewrite قواعد وب
-    ├── index.html
-    └── assets/               ← خروجی build فرانت‌اند
+    ├── index.html            ← فقط از بستهٔ build‌شده (placeholder رد می‌شود)
+    ├── assets/               ← خروجی build فرانت‌اند (Vite)
+    └── uploads/              ← آپلودهای کاربران؛ در هر انتشار/rollback حفظ می‌شود
 ```
 
 ### ۱.۲. آپلود فایل‌ها
@@ -104,7 +104,7 @@ chown -R myuser:myuser ~/app
 find ~/app -type d -exec chmod 755 {} \;
 find ~/app -type f -exec chmod 644 {} \;
 # فقط مسیرهایی که PHP باید در بنویسد
-chmod 750 ~/app/app/var ~/app/uploads
+chmod 750 ~/app/app/var ~/app/public_html/uploads
 chmod 640 ~/app/app/config/config.local.php
 # محافظت: هیچ‌چیز حساسی نباید در public_html باشد
 ls ~/app/public_html/   # فقط api.php، .htaccess، index.html، assets/
@@ -118,30 +118,52 @@ ls ~/app/public_html/   # فقط api.php، .htaccess، index.html، assets/
 
 ### ۱.۷. (اختیاری) Cron برای به‌روزرسانی
 
-فقط در زمان انتشار — نه دائمی — یک خط مثل زیر در DirectAdmin → Cron اضافه کنید و **بعد از اجرا حذفش کنید**:
+**محدودیت احراز هویت (دقیق):** اسکریپت انتشار هیچ توکن/رمزی ندارد و نمی‌تواند از
+مخزن خصوصی دانلود کند. بنابراین:
+
+- **مخزن عمومی**: دانلود مستقیم ممکن است — اما فقط «بستهٔ build‌شده» پذیرفته می‌شود
+  (منبع خام/placeholder رد می‌شود؛ بند ۲.۱).
+- **مخزن خصوصی**: دانلود در کار نیست. راه امن **تنها** روش بند ۲.۳ است:
+  بسته را خودتان می‌سازید و روی هاست آپلود می‌کنید و با `PACKAGE=` نصب می‌کنید.
+- **هیچ توکنی** در URL، فرمان Cron، لاگ، فایل مخزن یا چت قرار ندهید و از کسی نخواهید.
+
+فقط در زمان انتشار — نه دائمی — یک خط مثل زیر در DirectAdmin → Cron اضافه کنید و
+**بعد از اجرا حذفش کنید** (بستهٔ از قبل آپلودشده):
 
 ```
-*/5 * * * * ~/app/deploy/run-release.sh REPO=sarmad9281/hiradbox SHA=<۴۰ کاراکتر hex تأییدشده> TAG=vX.Y >/dev/null 2>&1
+*/5 * * * * ~/app/deploy/run-release.sh SHA=<۴۰ کاراکتر hex> TAG=vX.Y PACKAGE=$HOME/app/release.tar.gz >/dev/null 2>&1
 ```
 
-- `SHA` **الزامی** است؛ بدون SHA اجرا نمی‌شود (نصب شاخهٔ متحرک `main` ممنوع).
-- اگر مخزن خصوصی است، دانلود با توکن نیاز دارد: توکن را **فقط** از متغیر محیطی/secret manager هاست بدهید؛ توکن در URL، فرمان Cron، لاگ یا چت ممنوع است. اگر چنین راه امنی ندارید، از راه جایگزین: ZIP دستی آپلودشده توسط خودتان (بند ۲.۳).
+- `SHA` **الزامی** است و باید با نام داخل بسته یکی باشد؛ بدون SHA اجرا نمی‌شود.
 - پس از انتشار موفق: فایل Cron را حذف/غیرفعال کنید. **Cron دائمی هر-دقیقه‌ای نداشته باشید.**
 
 ---
 
 ## ۲. انتشار نسخهٔ جدید
 
-### ۲.۱. با `run-release.sh` (روش معمول)
+### ۲.۱. ساخت بستهٔ انتشار و نصب با `run-release.sh` (روش معمول)
+
+**گام A — ساخت بستهٔ واقعی** (روی سیستم خودتان، با Node.js؛ نه روی هاست):
 
 ```bash
-~/app/deploy/run-release.sh REPO=sarmad9281/hiradbox SHA=<sha تأییدشده> TAG=v2.1.0
+npm ci && npm run release:package
+# خروجی: dist-release/hiradbox-<SHA>.tar.gz   ← شامل build واقعی Vite
+# (index.html + assets/*.js روی public_html می‌نشیند؛ placeholder داخل بسته نیست)
+```
+
+**گام B — نصب روی هاست** (آپلود `dist-release/hiradbox-<SHA>.tar.gz` با File Manager، سپس):
+
+```bash
+~/app/deploy/run-release.sh SHA=<همان sha> TAG=v2.1.0 PACKAGE=$HOME/app/release.tar.gz
+# یا از آدرس عمومی (فقط میزبان/مخزن عمومی — بدون احراز هویت):
+~/app/deploy/run-release.sh SHA=<همان sha> TAG=v2.1.0 URL=https://example.com/release.tar.gz
 ```
 
 - خروجی `0` = موفق؛ `75` = اجرای همزمان در جریان است (بی‌خطر، دوباره امتحان کنید).
 - هر کد غیرصفر = **نسخهٔ جاری دست‌نخورده** مانده؛ دلیل در `~/app/var/logs/deploy.log` و نتیجه در `~/app/var/status.json`.
-- اعتبارسنجی‌ها: سلامت فایل فشرده، تطابق SHA، حضور `app/src/bootstrap.php` و `public_html/api.php` و `.htaccess`، حجم منطقی.
-- **حفظ می‌شوند**: `config.local.php`، `uploads/`، `var/` (لاگ‌ها و status).
+- اعتبارسنجی‌ها: سلامت فایل فشرده، تطابق SHA، حضور `app/src/bootstrap.php` و `public_html/api.php` و `.htaccess`،
+  **ردِ placeholder** (`HIRADBOX_PLACEHOLDER`)، **وجود asset واقعی** (`assets/*.js` ارجاع‌شده از index.html)، حجم منطقی.
+- **حفظ می‌شوند**: `config.local.php`، `public_html/uploads/` (در موفقیت، شکست حین swap و rollback)، `var/` (لاگ‌ها و status).
 - **نگه داشته می‌شود**: نسخهٔ قبلی در `app/src.prev` و `public_html.prev`.
 
 ### ۲.۲. بازگردانی (rollback)
@@ -153,26 +175,36 @@ ls ~/app/public_html/   # فقط api.php، .htaccess، index.html، assets/
 دو پوشهٔ فعلی و `.prev` جابه‌جا می‌شوند؛ status در `var/status.json` با `rollback_ok` ثبت می‌شود.
 در صورت نیاز، بعد از rollback دوباره `--rollback` بزنید تا به نسخهٔ منتشرشده برگردید.
 
-### ۲.۳. انتشار دستی (بدون Cron — جایگزین امن برای مخزن خصوصی)
+### ۲.۳. مخزن خصوصی — روش امن (تنها راه)
 
-1. ZIP یک commit تأییدشده را خودتان دانلود/دریافت کنید.
-2. محتوای `netafraz/app/src` و `netafraz/public_html` را جایگزین کنید (موقتاً نسخهٔ قبلی را به `.prev` ببرید).
-3. `config.local.php` و `uploads/` دست‌نخورده بمانند؛ بعد سلامت را با `/api/health` بسنجید.
+چون اسکریپت احراز هویت ندارد، مخزن خصوصی **پشتیبانی دانلود ندارد**. روش امن:
+
+1. روی سیستم خودتان: `npm ci && npm run release:package` → فایل `dist-release/hiradbox-<SHA>.tar.gz`.
+2. همان فایل را با File Manager/FTP روی هاست آپلود کنید (مثلاً `~/app/release.tar.gz`).
+3. نصب: `~/app/deploy/run-release.sh SHA=<SHA> PACKAGE=$HOME/app/release.tar.gz`
+   (می‌توانید همین را در Cron بگذارید و بعد حذفش کنید — بند ۱.۷).
+
+نکته: اگر مراحل ساخت روی سیستم خودتان ممکن نیست، می‌توانید از یک مخزن/میزبان
+«عمومی موقت» فقط برای انتشار استفاده کنید — باز هم بدون هیچ توکنی.
 
 ---
 
 ## ۳. پشتیبان‌گیری و بازگردانی داده
 
+> **انتقال کامل داده از D1 (Cloudflare) به MariaDB**: راهنمای جداگانه و ابزار آن در
+> `netafraz/docs/D1-TO-MARIADB.md` + `netafraz/tools/{export-d1.sh,import-d1.php}` است
+> (حفظ شناسه‌ها، دادهٔ فارسی، گزارش قبل/بعد، سیاست نشست‌ها: ورود مجدد).
+
 ### ۳.۱. پشتیبان (هفته‌ای + قبل از هر انتشار)
 
 از DirectAdmin → **Backup** (یا phpMyAdmin → Export):
 - کل دیتابیس را به‌صورت SQL با `utf8mb4` خروجی بگیرید و دانلود کنید.
-- پوشهٔ `~/app/uploads/` را هم جداگانه فشرده کنید.
+- پوشهٔ `~/app/public_html/uploads/` را هم جداگانه فشرده کنید.
 
 نمونه با Terminal (اگر mysqldump در دسترس باشد):
 ```bash
 mysqldump --default-character-set=utf8mb4 -u hiradbox_user -p hiradbox | gzip > ~/backup/hiradbox-$(date +%F).sql.gz
-tar czf ~/backup/uploads-$(date +%F).tar.gz -C ~/app uploads
+tar czf ~/backup/uploads-$(date +%F).tar.gz -C ~/app/public_html uploads
 ```
 
 ### ۳.۲. بازگردانی

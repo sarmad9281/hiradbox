@@ -23,7 +23,8 @@
     "db:migrate:remote": "wrangler d1 migrations apply DB --remote",
     "db:export:remote": "wrangler d1 export DB --remote --output=backup-hiradboxsarmad-db.sql",
     "cf-typegen": "wrangler types",
-    "test:parity": "HIRADBOX_PARITY=1 vitest run tests/netafraz-parity.test.ts"
+    "test:parity": "HIRADBOX_PARITY=1 vitest run tests/netafraz-parity.test.ts",
+    "release:package": "bash netafraz/deploy/build-release.sh"
   },
   "dependencies": {
     "hono": "^4.13.23",
