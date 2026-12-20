@@ -189,15 +189,24 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Build release package for this commit
-        run: npm run release:package "$GITHUB_SHA"
+      - name: Build release package and Cron bootstrap kit for this commit
+        run: |
+          npm run release:package "$GITHUB_SHA"
+          bash scripts/build-netafraz-bootstrap-kit.sh "$GITHUB_SHA"
 
-      - name: Verify package checksum and manifest presence
+      - name: Verify package checksum, manifest and bootstrap kit
         shell: bash
         run: |
           set -euo pipefail
           cd dist-release
           PKG="hiradbox-${GITHUB_SHA}.tar.gz"
+          KIT="hiradbox-netafraz-bootstrap-${GITHUB_SHA}.zip"
+          if [ ! -f "${KIT}" ]; then
+            echo "::error title=Cron bootstrap kit missing::${KIT} was not produced"
+            ls -la
+            exit 1
+          fi
+          unzip -t "${KIT}"
           if [ ! -f "${PKG}" ]; then
             echo "::error title=Release package missing::${PKG} was not produced by build-release.sh"
             ls -la
@@ -230,6 +239,7 @@ jobs:
           path: |
             dist-release/*.tar.gz
             dist-release/*.tar.gz.sha256
+            dist-release/*.zip
           if-no-files-found: error
           retention-days: 30
 
@@ -246,14 +256,15 @@ jobs:
           set -euo pipefail
           TAG="release-${GITHUB_SHA}"
           ASSET="dist-release/hiradbox-${GITHUB_SHA}.tar.gz"
+          BOOTSTRAP="dist-release/hiradbox-netafraz-bootstrap-${GITHUB_SHA}.zip"
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "release $TAG already exists — انتشار تکراری انجام نشد (idempotent)"
           else
-            gh release create "$TAG" "$ASSET" \
+            gh release create "$TAG" "$ASSET" "$BOOTSTRAP" \
               --repo "$GITHUB_REPOSITORY" \
               --target "$GITHUB_SHA" \
               --title "hiradbox ${GITHUB_SHA}" \
-              --notes "بستهٔ قابل استقرار hiradbox از commit ${GITHUB_SHA}. نصب توسط Cron با تأیید digest ثبت‌شده در GitHub API (trust anchor مستقل)."
+              --notes "بستهٔ برنامه و bootstrap Cron برای نت‌افراز از commit ${GITHUB_SHA}. digest بسته در GitHub API منتشر شده؛ هیچ Deploy به Cloudflare انجام نمی‌شود."
           fi
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" \
             --json tagName,assets --jq '.tagName + " | " + (.assets | map(.name) | join(","))'
