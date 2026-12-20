@@ -56,6 +56,16 @@ function dataOf(body: Json): Json {
   throw new Error(`پاسخ فاقد data است: ${JSON.stringify(body).slice(0, 200)}`);
 }
 
+function dataString(body: Json, key: string): string {
+  const data = dataOf(body);
+  if (data === null || typeof data !== 'object' || Array.isArray(data) || !(key in data)) {
+    throw new Error(`data.${key} در پاسخ نیست`);
+  }
+  const value = (data as Record<string, Json>)[key];
+  if (typeof value !== 'string') throw new Error(`data.${key} رشته نیست`);
+  return value;
+}
+
 /** حذف فیلدهای متغیر بین دو اجرا (uuid، زمان‌ها، توکن‌ها) */
 function scrub(value: Json): Json {
   if (Array.isArray(value)) return value.map(scrub);
@@ -286,6 +296,61 @@ d('parity: D1 (wrangler) vs PHP (MariaDB)', () => {
       expect(a.status, d1Path).toBe(b.status);
       expect(scrub(a.body), d1Path).toEqual(scrub(b.body));
     }
+
+    const compareWrite = async (method: string, pathA: string, pathB: string, bodyA: unknown, bodyB = bodyA) => {
+      const [a, b] = await Promise.all([
+        call(D1_BASE, method, pathA, { body: bodyA, cookie: d1.cookie, csrf: d1.csrf }),
+        call(PHP_BASE, method, pathB, { body: bodyB, cookie: php.cookie, csrf: php.csrf }),
+      ]);
+      expect(a.status, `${method} ${pathA}`).toBe(b.status);
+      expect(scrub(a.body), `${method} ${pathA}`).toEqual(scrub(b.body));
+      return [a, b] as const;
+    };
+
+    await compareWrite('PUT', `/api/customers/${d1Ids.customerId}`, `/api/customers/${phpIds.customerId}`, {
+      name: 'مشتری ویرایش‌شده parity', phone: '09121111111', address: 'تهران', note: 'تست تطبیق',
+    });
+    const boardFields = {
+      title: 'مقوا parity', thicknessMm: 1.5, sheetWidthMm: 1010, sheetLengthMm: 700,
+      pricePerKgToman: 48000, sheetWeightKg: 3.2, effectiveFrom: '2026-01-01T00:00:00.000Z',
+      active: true, note: 'ویرایش parity',
+    };
+    await compareWrite('PUT', `/api/rates/board/${d1Ids.boardRateId}`, `/api/rates/board/${phpIds.boardRateId}`, boardFields);
+    const coverFields = {
+      title: 'روکش parity', kind: 'glossy', sheetWidthMm: 700, sheetLengthMm: 1000,
+      pricePerSheetToman: 5000, effectiveFrom: '2026-01-01T00:00:00.000Z', active: true, note: 'ویرایش parity',
+    };
+    await compareWrite('PUT', `/api/rates/cover/${d1Ids.coverRateId}`, `/api/rates/cover/${phpIds.coverRateId}`, coverFields);
+
+    const [boardVersionD1, boardVersionPhp] = await compareWrite(
+      'POST', `/api/rates/board/${d1Ids.boardRateId}/version`, `/api/rates/board/${phpIds.boardRateId}/version`,
+      { pricePerKgToman: 50000, sheetWeightKg: 3.25, effectiveFrom: '2026-02-01T00:00:00.000Z' },
+    );
+    d1Ids.boardRateId = dataString(boardVersionD1.body, 'id');
+    phpIds.boardRateId = dataString(boardVersionPhp.body, 'id');
+    d1Payload.boardRateId = d1Ids.boardRateId;
+    phpPayload.boardRateId = phpIds.boardRateId;
+
+    const [coverVersionD1, coverVersionPhp] = await compareWrite(
+      'POST', `/api/rates/cover/${d1Ids.coverRateId}/version`, `/api/rates/cover/${phpIds.coverRateId}/version`,
+      { pricePerSheetToman: 5200, effectiveFrom: '2026-02-01T00:00:00.000Z' },
+    );
+    d1Ids.coverRateId = dataString(coverVersionD1.body, 'id');
+    phpIds.coverRateId = dataString(coverVersionPhp.body, 'id');
+    d1Payload.coverRateId = d1Ids.coverRateId;
+    phpPayload.coverRateId = phpIds.coverRateId;
+
+    await compareWrite('PUT', '/api/settings', '/api/settings', {
+      boardTrimMm: 15, lidClearanceMm: 5, coverTurnInMm: 31,
+      coverPaperGsm: 130, coverPaperPricePerGramToman: 550,
+      cellophanePricePerCm2Toman: 4,
+      coverWasteTiers: [{ minQuantity: 1, percent: 15 }, { minQuantity: 2000, percent: 8 }, { minQuantity: 3000, percent: 7 }, { minQuantity: 4000, percent: 6 }],
+      fourColorZincPricePerPlateToman: 1700000,
+      fourColorPrintTiers: [{ minQuantity: 1, ratePerBoxToman: 0 }],
+      uvPricePerBoxToman: 4500, uvMinimumQuantity: 1000, uvStencilCostToman: 1000000,
+      defaultProfitPercent: 0, defaultTaxPercent: 0, quoteValidityDays: 7,
+      companyName: 'هیراد باکس', companyPhone: '', companyAddress: '', companyNationalId: '', companyNote: '',
+    });
   });
 
   it('ایجاد کاربر و مرز مجوزهای اپراتور در هر دو backend یکسان است', async () => {
@@ -306,6 +371,16 @@ d('parity: D1 (wrangler) vs PHP (MariaDB)', () => {
       if (typeof id !== 'string') throw new Error('شناسه اپراتور رشته نیست');
       return id;
     };
+    const staffIdD1 = staffId(createdD1.body);
+    const staffIdPhp = staffId(createdPhp.body);
+    const [patchedD1, patchedPhp] = await Promise.all([
+      call(D1_BASE, 'PATCH', `/api/users/${staffIdD1}`, { body: { fullName: 'اپراتور ویرایش‌شده parity' }, cookie: d1.cookie, csrf: d1.csrf }),
+      call(PHP_BASE, 'PATCH', `/api/users/${staffIdPhp}`, { body: { fullName: 'اپراتور ویرایش‌شده parity' }, cookie: php.cookie, csrf: php.csrf }),
+    ]);
+    expect(patchedD1.status).toBe(200);
+    expect(patchedPhp.status).toBe(200);
+    expect(scrub(patchedD1.body)).toEqual(scrub(patchedPhp.body));
+
     const [staffD1, staffPhp] = await Promise.all([
       call(D1_BASE, 'POST', '/api/auth/login', { body: { username: 'parity_staff', password: 'ParityStaff1234!' } }),
       call(PHP_BASE, 'POST', '/api/auth/login', { body: { username: 'parity_staff', password: 'ParityStaff1234!' } }),
@@ -314,7 +389,7 @@ d('parity: D1 (wrangler) vs PHP (MariaDB)', () => {
     const sessionPhp = sessionFromResponse(staffPhp);
     const checks: Array<[string, string, string, string, string]> = [
       ['GET', '/api/users', '/api/users', '', ''],
-      ['GET', `/api/users/${staffId(createdD1.body)}`, `/api/users/${staffId(createdPhp.body)}`, '', ''],
+      ['GET', `/api/users/${staffIdD1}`, `/api/users/${staffIdPhp}`, '', ''],
       ['GET', '/api/customers', '/api/customers', '', ''],
       ['POST', '/api/customers', '/api/customers', '{"name":"مشتری ممنوع"}', '{"name":"مشتری ممنوع"}'],
       ['GET', '/api/access/managers', '/api/access/managers', '', ''],
@@ -330,6 +405,19 @@ d('parity: D1 (wrangler) vs PHP (MariaDB)', () => {
       expect(a.status, `${method} ${d1Path}`).toBe(b.status);
       expect(scrub(a.body), `${method} ${d1Path}`).toEqual(scrub(b.body));
     }
+    const [revokeD1, revokePhp] = await Promise.all([
+      call(D1_BASE, 'POST', `/api/users/${staffIdD1}/revoke-sessions`, { body: {}, cookie: d1.cookie, csrf: d1.csrf }),
+      call(PHP_BASE, 'POST', `/api/users/${staffIdPhp}/revoke-sessions`, { body: {}, cookie: php.cookie, csrf: php.csrf }),
+    ]);
+    expect(revokeD1.status).toBe(revokePhp.status);
+    expect(scrub(revokeD1.body)).toEqual(scrub(revokePhp.body));
+    const [afterRevokeD1, afterRevokePhp] = await Promise.all([
+      call(D1_BASE, 'GET', '/api/customers', { cookie: sessionD1.cookie }),
+      call(PHP_BASE, 'GET', '/api/customers', { cookie: sessionPhp.cookie }),
+    ]);
+    expect(afterRevokeD1.status).toBe(401);
+    expect(afterRevokePhp.status).toBe(401);
+    expect(afterRevokeD1.body).toEqual(afterRevokePhp.body);
   });
 
   it('پیش‌نمایش استعلام با seed ثابت: عمیق‌مقایسهٔ نتیجهٔ قیمت‌گذاری', async () => {
