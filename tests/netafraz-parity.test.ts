@@ -288,6 +288,50 @@ d('parity: D1 (wrangler) vs PHP (MariaDB)', () => {
     }
   });
 
+  it('ایجاد کاربر و مرز مجوزهای اپراتور در هر دو backend یکسان است', async () => {
+    const body = { fullName: 'اپراتور تست parity', username: 'parity_staff', password: 'ParityStaff1234!', role: 'staff' };
+    const [createdD1, createdPhp] = await Promise.all([
+      call(D1_BASE, 'POST', '/api/users', { body, cookie: d1.cookie, csrf: d1.csrf }),
+      call(PHP_BASE, 'POST', '/api/users', { body, cookie: php.cookie, csrf: php.csrf }),
+    ]);
+    expect(createdD1.status).toBe(201);
+    expect(createdPhp.status).toBe(201);
+    expect(scrub(createdD1.body)).toEqual(scrub(createdPhp.body));
+    const staffId = (body: Json): string => {
+      const data = dataOf(body);
+      if (data === null || typeof data !== 'object' || Array.isArray(data) || !('id' in data)) {
+        throw new Error('شناسه اپراتور در پاسخ ساخت نیست');
+      }
+      const id = (data as { id: Json }).id;
+      if (typeof id !== 'string') throw new Error('شناسه اپراتور رشته نیست');
+      return id;
+    };
+    const [staffD1, staffPhp] = await Promise.all([
+      call(D1_BASE, 'POST', '/api/auth/login', { body: { username: 'parity_staff', password: 'ParityStaff1234!' } }),
+      call(PHP_BASE, 'POST', '/api/auth/login', { body: { username: 'parity_staff', password: 'ParityStaff1234!' } }),
+    ]);
+    const sessionD1 = sessionFromResponse(staffD1);
+    const sessionPhp = sessionFromResponse(staffPhp);
+    const checks: Array<[string, string, string, string, string]> = [
+      ['GET', '/api/users', '/api/users', '', ''],
+      ['GET', `/api/users/${staffId(createdD1.body)}`, `/api/users/${staffId(createdPhp.body)}`, '', ''],
+      ['GET', '/api/customers', '/api/customers', '', ''],
+      ['POST', '/api/customers', '/api/customers', '{"name":"مشتری ممنوع"}', '{"name":"مشتری ممنوع"}'],
+      ['GET', '/api/access/managers', '/api/access/managers', '', ''],
+    ];
+    for (const [method, d1Path, phpPath, d1Json, phpJson] of checks) {
+      const opts = (cookie: string, csrf: string, json: string) => ({
+        cookie, csrf, ...(json ? { body: JSON.parse(json) as Json } : {}),
+      });
+      const [a, b] = await Promise.all([
+        call(D1_BASE, method, d1Path, opts(sessionD1.cookie, sessionD1.csrf, d1Json)),
+        call(PHP_BASE, method, phpPath, opts(sessionPhp.cookie, sessionPhp.csrf, phpJson)),
+      ]);
+      expect(a.status, `${method} ${d1Path}`).toBe(b.status);
+      expect(scrub(a.body), `${method} ${d1Path}`).toEqual(scrub(b.body));
+    }
+  });
+
   it('پیش‌نمایش استعلام با seed ثابت: عمیق‌مقایسهٔ نتیجهٔ قیمت‌گذاری', async () => {
     const [a, b] = await Promise.all([
       call(D1_BASE, 'POST', '/api/quotes/preview', { body: d1Payload, csrf: d1.csrf, cookie: d1.cookie }),
