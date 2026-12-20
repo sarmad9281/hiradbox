@@ -77,11 +77,25 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Setup PHP (برای تست برابری فرمول‌های قیمت‌گذاری PHP ⇄ TS)
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          coverage: none
+
       - name: Lint
         run: npm run lint
 
       - name: Test
-        run: npm test
+        run: |
+          set +e
+          npm test 2>&1 | tee /tmp/vitest-output.log
+          rc=${PIPESTATUS[0]}
+          if [ $rc -ne 0 ]; then
+            echo "::error title=Tests failed::$(grep -E 'FAIL |AssertionError|Error:|expected ' /tmp/vitest-output.log | head -15 | tr '\n' ' || ' || echo 'no-pattern')"
+            echo "::error title=Test summary::$(grep -E 'Test Files|Tests ' /tmp/vitest-output.log | tail -2 | tr '\n' ' ' || echo 'no-summary')"
+            exit $rc
+          fi
 
       - name: Build
         run: npm run build
