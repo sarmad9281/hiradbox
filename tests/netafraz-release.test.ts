@@ -17,6 +17,7 @@
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { execFileSync, spawnSync, spawn, type ChildProcess } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -24,6 +25,57 @@ const REPO_ROOT = path.resolve(__dirname, '..');
 const SANDBOX = path.join(REPO_ROOT, 'tmp', 'release-sandbox');
 const STAGE = path.join(REPO_ROOT, 'tmp', 'release-stage');
 const SHA = 'a'.repeat(40); // sha نمونه برای نام ریشهٔ archive
+
+// ---- deploy_bootstrap.php (مدل Cron یک‌باره — DirectAdmin) ----
+// باینری PHP: DEPLOY_PHP یا MIGRATE_PHP یا php در PATH (در CI ubuntu پیش‌فرض هست)
+const PHP_BIN = process.env.DEPLOY_PHP || process.env.MIGRATE_PHP || 'php';
+function phpRuns(args: string[]): boolean {
+  try {
+    const r = spawnSync(PHP_BIN, args, { encoding: 'utf8', timeout: 15_000 });
+    return r.status === 0;
+  } catch {
+    return false;
+  }
+}
+const PHP_AVAILABLE = phpRuns(['-r', 'echo "ok";']);
+const HTTPS_AVAILABLE =
+  PHP_AVAILABLE &&
+  phpRuns(['-r', 'exit((in_array("https", stream_get_wrappers()) || extension_loaded("curl")) ? 0 : 1);']);
+const BOOTSTRAP_SRC = path.join(REPO_ROOT, 'netafraz/deploy/deploy_bootstrap.php');
+
+type BootstrapStatus = StatusJson & { cronRemoved?: boolean };
+type BootResult = { code: number; status: BootstrapStatus | null; stdout: string };
+
+/** sandbox تازه + کپی bootstrap در ریشهٔ «خانهٔ دامنه» (جایی که فرمان واقعی اجرا می‌شود) */
+function freshBootstrapSandbox(): void {
+  makeSandbox();
+  fs.copyFileSync(BOOTSTRAP_SRC, path.join(SANDBOX, 'deploy_bootstrap.php'));
+}
+
+/** اجرای deploy_bootstrap.php مثل فرمان هاست (بدون توکن — مخزن عمومی) */
+function runBootstrap(args: string[], env: Record<string, string> = {}): BootResult {
+  let r: { status: number | null; stdout: string; stderr: string };
+  try {
+    const out = spawnSync(PHP_BIN, [path.join(SANDBOX, 'deploy_bootstrap.php'), ...args], {
+      env: { ...process.env, GITHUB_TOKEN: '', ...env },
+      encoding: 'utf8',
+      timeout: 60_000,
+    });
+    r = { status: out.status, stdout: out.stdout ?? '', stderr: out.stderr ?? '' };
+  } catch {
+    r = { status: -1, stdout: '', stderr: 'spawn failed' };
+  }
+  const statusPath = path.join(SANDBOX, 'var/status.json');
+  let status: BootstrapStatus | null = null;
+  if (fs.existsSync(statusPath)) {
+    try {
+      status = JSON.parse(fs.readFileSync(statusPath, 'utf8')) as BootstrapStatus;
+    } catch {
+      status = null;
+    }
+  }
+  return { code: r.status ?? -1, status, stdout: r.stdout + r.stderr };
+}
 
 type StatusJson = { result?: string; exitCode?: number; sha?: string; tag?: string; time?: string };
 
@@ -57,6 +109,7 @@ function makeTarballs(): { built: string; placeholder: string; corrupt: string; 
   // ۲) بستهٔ placeholder: منبع خام مخزن (index.html حاوی HIRADBOX_PLACEHOLDER)
   const phRoot = path.join(STAGE, `hiradbox-${SHA}`);
   fs.mkdirSync(path.join(phRoot, 'netafraz/app'), { recursive: true });
+  fs.writeFileSync(path.join(phRoot, 'pad.bin'), randomBytes(12 * 1024)); // ≥12KB برای کمینهٔ دانلود
   execFileSync('bash', ['-c', `cp -a "${REPO_ROOT}/netafraz/app/src" "${phRoot}/netafraz/app/src"`]);
   execFileSync('bash', ['-c', `cp -a "${REPO_ROOT}/netafraz/public_html" "${phRoot}/netafraz/public_html"`]);
   const placeholder = path.join(STAGE, 'placeholder.tar.gz');
@@ -65,7 +118,8 @@ function makeTarballs(): { built: string; placeholder: string; corrupt: string; 
 
   // ۳) خراب: محتوای تصادفی gzip-شکل
   const corrupt = path.join(STAGE, 'corrupt.tar.gz');
-  fs.writeFileSync(corrupt, Buffer.from('this is definitely not a tarball ' + 'x'.repeat(4096)));
+  // ≥12KB: حالت دانلودِ bootstrap کمینهٔ ۱۰KB دارد تا به مرحلهٔ استخراج برسد (bash: PACKAGE بدون کمینه)
+  fs.writeFileSync(corrupt, Buffer.from('this is definitely not a tarball ' + 'x'.repeat(12 * 1024)));
   writeSidecar(corrupt);
 
   // ۴) ریشه با SHA غلط
@@ -73,6 +127,7 @@ function makeTarballs(): { built: string; placeholder: string; corrupt: string; 
   const wrongRoot = path.join(STAGE, 'hiradbox-' + 'b'.repeat(40));
   fs.mkdirSync(path.join(wrongRoot, 'netafraz/app/src'), { recursive: true });
   fs.writeFileSync(path.join(wrongRoot, 'netafraz/app/src/bootstrap.php'), '<?php');
+  fs.writeFileSync(path.join(wrongRoot, 'pad.bin'), randomBytes(12 * 1024)); // ≥12KB برای کمینهٔ دانلود
   execFileSync('tar', ['-czf', wrongSha, '-C', STAGE, path.basename(wrongRoot)]);
   writeSidecar(wrongSha);
 
@@ -84,6 +139,7 @@ function makeTarballs(): { built: string; placeholder: string; corrupt: string; 
   const missRoot = path.join(missParent, `hiradbox-${SHA}`);
   fs.mkdirSync(path.join(missRoot, 'netafraz/app/src'), { recursive: true });
   fs.writeFileSync(path.join(missRoot, 'netafraz/app/src/bootstrap.php'), '<?php');
+  fs.writeFileSync(path.join(missRoot, 'pad.bin'), randomBytes(12 * 1024)); // ≥12KB برای کمینهٔ دانلود
   fs.mkdirSync(path.join(missRoot, 'netafraz/public_html'), { recursive: true });
   execFileSync('tar', ['-czf', missing, '-C', missParent, `hiradbox-${SHA}`]);
   writeSidecar(missing);
@@ -464,5 +520,278 @@ describe('release installer: failure injection + build واقعی/حفظ uploads
     const log = readIfExists(path.join(SANDBOX, 'var/logs/deploy.log'));
     expect(log).toContain('checksum ok');
     expect(log).toContain('manifest ok');
+  });
+
+  // ================= deploy_bootstrap.php — مدل Cron یک‌باره (DirectAdmin) =================
+  // فرمان واقعی هاست: /usr/local/bin/php /home/USER/domains/DOMAIN/deploy_bootstrap.php
+  // (بدون آرگومان — SHA از deploy_target.json؛ بدون Bash، بدون توکن، بدون افزونهٔ خاص)
+
+  it.skipIf(!PHP_AVAILABLE)('bootstrap: --check پیش‌نیازها + ورودی نامعتبر → ۶۴', () => {
+    freshBootstrapSandbox();
+    ensureHostFiles();
+
+    const chk = spawnSync(PHP_BIN, [path.join(SANDBOX, 'deploy_bootstrap.php'), '--check'], {
+      encoding: 'utf8',
+      timeout: 15_000,
+    });
+    const out = (chk.stdout ?? '') + (chk.stderr ?? '');
+    expect(out).toContain('ext-json');
+    expect(out).toContain('ext-zlib');
+    expect(out).toContain('HTTPS');
+    // آمادگی کامل = exit 0؛ PHP بدون دسترسی HTTPS (این sandbox) باید صادقانه NOT READY بدهد
+    expect(chk.status).toBe(HTTPS_AVAILABLE ? 0 : 1);
+    expect(out).toContain(HTTPS_AVAILABLE ? 'RESULT: READY' : 'NOT READY');
+
+    // بدون آرگومان و بدون deploy_target.json → ۶۴
+    const noTarget = runBootstrap([]);
+    expect(noTarget.code).toBe(64);
+    expect(noTarget.status?.result).toBe('usage');
+    // SHA نامعتبر → ۶۴
+    expect(runBootstrap(['SHA=xyz']).code).toBe(64);
+    // آرگومان غلط → ۶۴
+    expect(runBootstrap(['FOO=1']).code).toBe(64);
+  });
+
+  it.skipIf(!PHP_AVAILABLE)('bootstrap e2e: نصب از GitHub Release + status غیرعمومی + --status', () => {
+    const r = runBootstrap([`SHA=${SHA}`, `TAG=release-${SHA}`, 'RELEASE=sarmad9281/hiradbox'], {
+      GITHUB_API_BASE: baseUrl,
+    });
+    expect(r.code, `exit=${r.code}`).toBe(0);
+    expect(r.status?.result).toBe('ok');
+    expect(r.status?.sha).toBe(SHA);
+
+    // status.json بیرون از public_html (غیرعمومی) ثبت شد
+    expect(fs.existsSync(path.join(SANDBOX, 'var/status.json'))).toBe(true);
+    expect(fs.existsSync(path.join(SANDBOX, 'public_html/var'))).toBe(false);
+
+    // محتوای نصب‌شده: asset واقعی، نه placeholder؛ uploads و config حفظ شدند
+    const idx = readIfExists(path.join(SANDBOX, 'public_html/index.html'));
+    expect(idx).not.toContain('HIRADBOX_PLACEHOLDER');
+    expect(idx).toMatch(/assets\/[A-Za-z0-9._-]+\.js/);
+    expect(readIfExists(path.join(SANDBOX, 'public_html/uploads/user-upload.txt'))).toBe('keep-me');
+    expect(readIfExists(path.join(SANDBOX, 'app/config/config.local.php'))).toContain('local');
+    const log = readIfExists(path.join(SANDBOX, 'var/logs/deploy.log'));
+    expect(log).toContain('verified against GitHub API digest');
+    expect(log).toContain('manifest ok');
+
+    // --status همان فایل را چاپ می‌کند (راهنمای مالک بعد از Cron)
+    const st = spawnSync(PHP_BIN, [path.join(SANDBOX, 'deploy_bootstrap.php'), '--status'], {
+      encoding: 'utf8',
+      timeout: 15_000,
+    });
+    expect(st.stdout).toContain('"result":"ok"');
+  });
+
+  it.skipIf(!PHP_AVAILABLE)('bootstrap: idempotent — نصب تکراری همان SHA بدون شبکه', () => {
+    const hostDir = ensureHostFiles();
+    // اگر دوباره دانلود/اعتبارسنجی شود این override باعث ۶۶ می‌شود → پس بدون شبکه است
+    setApiOverride(hostDir, { omit_digest: true });
+    const r = runBootstrap([`SHA=${SHA}`], { GITHUB_API_BASE: baseUrl });
+    expect(r.code).toBe(0);
+    expect(r.status?.result).toBe('already_installed');
+    setApiOverride(hostDir, null);
+  });
+
+  it.skipIf(!PHP_AVAILABLE)('bootstrap: فرمان بدون آرگومان (deploy_target.json) — فرمان واقعی هاست', () => {
+    ensureHostFiles();
+    fs.writeFileSync(
+      path.join(SANDBOX, 'deploy_target.json'),
+      JSON.stringify({ sha: SHA, repo: 'sarmad9281/hiradbox' }),
+    );
+    const r = runBootstrap(['--force'], { GITHUB_API_BASE: baseUrl }); // --force چون قبلاً نصب شده
+    expect(r.code, `exit=${r.code}`).toBe(0);
+    expect(r.status?.result).toBe('ok');
+    expect(r.status?.sha).toBe(SHA);
+  });
+
+  it.skipIf(!PHP_AVAILABLE)('bootstrap: شکست‌های trust anchor/metadata → ۶۶ + نسخه دست‌نخورده', () => {
+    const hostDir = ensureHostFiles();
+    const untouched = () => {
+      expect(readIfExists(path.join(SANDBOX, 'public_html/index.html'))).not.toContain('HIRADBOX_PLACEHOLDER');
+      expect(readIfExists(path.join(SANDBOX, 'public_html/uploads/user-upload.txt'))).toBe('keep-me');
+      expect(fs.existsSync(path.join(SANDBOX, 'app/src/bootstrap.php'))).toBe(true);
+    };
+
+    // --force لازم است: بدون آن idempotency (نصب قبلی همین SHA) قبل از شبکه تمام می‌شود
+    setApiOverride(hostDir, { digest: 'sha256:' + '0'.repeat(64) });
+    let r = runBootstrap([`SHA=${SHA}`, '--force'], { GITHUB_API_BASE: baseUrl });
+    expect(r.code).toBe(66);
+    expect(r.status?.result).toBe('checksum_mismatch');
+    untouched();
+
+    setApiOverride(hostDir, { omit_digest: true });
+    r = runBootstrap([`SHA=${SHA}`, '--force'], { GITHUB_API_BASE: baseUrl });
+    expect(r.code).toBe(66);
+    expect(r.status?.result).toBe('digest_unavailable');
+    untouched();
+
+    setApiOverride(hostDir, { omit_asset: true });
+    r = runBootstrap([`SHA=${SHA}`, '--force'], { GITHUB_API_BASE: baseUrl });
+    expect(r.code).toBe(66);
+    expect(r.status?.result).toBe('asset_missing');
+    untouched();
+
+    setApiOverride(hostDir, { tag_name: 'release-' + 'e'.repeat(40) });
+    r = runBootstrap([`SHA=${SHA}`, '--force'], { GITHUB_API_BASE: baseUrl });
+    expect(r.code).toBe(66);
+    expect(r.status?.result).toBe('release_mismatch');
+    untouched();
+
+    // TAG بدون SHA — قبل از شبکه رد می‌شود ( --force بی‌اثر است چون TAG-چک مقدم است)
+    r = runBootstrap([`SHA=${SHA}`, 'TAG=v1.0', '--force']);
+    expect(r.code).toBe(66);
+    expect(r.status?.result).toBe('release_mismatch');
+    untouched();
+
+    setApiOverride(hostDir, null);
+  });
+
+  it.skipIf(!PHP_AVAILABLE)('bootstrap: ماتریس اعتبارسنجی بسته (خراب/ریشه/placeholder/امضا/manifest) → ۶۶', () => {
+    expect(fs.existsSync(path.join(SANDBOX, 'deploy_bootstrap.php')), 'bootstrap file at matrix start').toBe(true);
+    const hostDir = ensureHostFiles();
+    // دستکاری MANIFEST: کپی از بسته سالم + تغییر فایل امضاشده
+    const tampered = path.join(STAGE, 'bs-tampered.tar.gz');
+    const xdir = path.join(STAGE, 'bs-x-tampered');
+    fs.rmSync(xdir, { recursive: true, force: true });
+    fs.mkdirSync(xdir, { recursive: true });
+    execFileSync('tar', ['-xzf', tarballs.built, '-C', xdir]);
+    fs.appendFileSync(path.join(xdir, `hiradbox-${SHA}`, 'netafraz/app/src/bootstrap.php'), '// tampered');
+    execFileSync('tar', ['-czf', tampered, '-C', xdir, `hiradbox-${SHA}`]);
+
+    const cases: Array<{ file: string; result: string }> = [
+      { file: tarballs.corrupt, result: 'invalid_archive' },
+      { file: tarballs.wrongSha, result: 'sha_mismatch' },
+      { file: tarballs.missing, result: 'missing_signature' },
+      { file: tarballs.placeholder, result: 'placeholder_rejected' },
+      { file: tampered, result: 'manifest_mismatch' },
+    ];
+    for (const c of cases) {
+      // mock digest را از خودِ فایل می‌سازد → پس از checksum همیشه به اعتبارسنجی می‌رسیم
+      fs.copyFileSync(c.file, path.join(hostDir, `hiradbox-${SHA}.tar.gz`));
+      const r = runBootstrap([`SHA=${SHA}`, '--force'], { GITHUB_API_BASE: baseUrl });
+      expect(r.code, `${c.result} → exit=${r.code} out=${JSON.stringify(r.stdout)}`).toBe(66);
+      expect(r.status?.result).toBe(c.result);
+      // نسخهٔ نصب‌شده در هر حالت دست‌نخورده ماند
+      expect(readIfExists(path.join(SANDBOX, 'public_html/index.html'))).not.toContain('HIRADBOX_PLACEHOLDER');
+      expect(fs.existsSync(path.join(SANDBOX, 'app/src/bootstrap.php'))).toBe(true);
+      expect(readIfExists(path.join(SANDBOX, 'public_html/uploads/user-upload.txt'))).toBe('keep-me');
+    }
+    ensureHostFiles(); // بازگردانی بستهٔ سالم برای تست‌های بعدی
+  });
+
+  it.skipIf(!PHP_AVAILABLE || !HTTPS_AVAILABLE)(
+    'bootstrap: API گیت‌هاب واقعی (https، بدون توکن) → ۴۰۴ = release_lookup_failed',
+    () => {
+      // فقط خواندن metadata از مخزن عمومی — هیچ نصب/دانلودی در کار نیست
+      const r = runBootstrap(['SHA=' + 'f'.repeat(40)], { GITHUB_API_BASE: 'https://api.github.com' });
+      expect(r.code).toBe(65);
+      expect(r.status?.result).toBe('release_lookup_failed');
+    },
+  );
+
+  it.skipIf(!PHP_AVAILABLE)('bootstrap: قفل همزمان → ۷۵ و status قبلی دست‌نخورده', () => {
+    const lockPath = path.join(SANDBOX, 'var/locks/deploy.lock');
+    fs.mkdirSync(path.dirname(lockPath), { recursive: true });
+    const statusPath = path.join(SANDBOX, 'var/status.json');
+    const statusBefore = readIfExists(statusPath);
+    const holder = spawn(
+      'python3',
+      [
+        '-c',
+        `import fcntl,os,time; fd=os.open(${JSON.stringify(lockPath)}, os.O_RDWR|os.O_CREAT); fcntl.flock(fd, fcntl.LOCK_EX); time.sleep(20)`,
+      ],
+      { stdio: 'ignore' },
+    );
+    const deadline = Date.now() + 5_000;
+    for (;;) {
+      const probe = spawnSync('flock', ['-n', lockPath, 'true']);
+      if (probe.status !== 0) break;
+      if (Date.now() > deadline) throw new Error('lock not acquired by holder');
+      spawnSync('sleep', ['0.05']);
+    }
+    try {
+      const r = runBootstrap([`SHA=${SHA}`], { GITHUB_API_BASE: baseUrl });
+      expect(r.code).toBe(75);
+      // قفل هیچ statusی را بازنویسی نمی‌کند (هم‌ارز با run-release.sh)
+      expect(readIfExists(statusPath)).toBe(statusBefore);
+    } finally {
+      holder.kill('SIGKILL');
+    }
+  });
+
+  it.skipIf(!PHP_AVAILABLE)('bootstrap: شکست حین swap (after_web_prev) → ۶۷ + بازگردانی کامل', () => {
+    expect(fs.existsSync(path.join(SANDBOX, 'deploy_bootstrap.php')), 'bootstrap file at swap start').toBe(true);
+    const r = runBootstrap([`SHA=${SHA}`, '--force'], { GITHUB_API_BASE: baseUrl, TEST_FAIL_STAGE: 'after_web_prev' });
+    expect(r.code, `out=${JSON.stringify(r.stdout)}`).toBe(67);
+    expect(r.status?.result).toBe('swap_failed');
+    // نسخهٔ قبل از این تست (نصب‌شده) کامل برگشت
+    expect(fs.existsSync(path.join(SANDBOX, 'app/src/bootstrap.php'))).toBe(true);
+    expect(readIfExists(path.join(SANDBOX, 'public_html/index.html'))).not.toContain('HIRADBOX_PLACEHOLDER');
+    expect(readIfExists(path.join(SANDBOX, 'public_html/uploads/user-upload.txt'))).toBe('keep-me');
+    expect(readIfExists(path.join(SANDBOX, 'app/config/config.local.php'))).toContain('local');
+  });
+
+  it.skipIf(!PHP_AVAILABLE)('bootstrap: حذف خودکار Cron پس از موفقیت + عدم حذف هنگام خطا', () => {
+    const hostDir = ensureHostFiles();
+    const cronFile = path.join(SANDBOX, 'fake-crontab');
+    const ourLine = '*/5 * * * * /usr/local/bin/php /home/u/domains/d.test/deploy_bootstrap.php';
+    const otherLine = '0 3 * * * /usr/local/bin/backup.sh';
+    const writeCron = () => fs.writeFileSync(cronFile, ourLine + '\n' + otherLine + '\n');
+
+    // خطا → خط Cron برای تلاش بعدی می‌ماند
+    writeCron();
+    setApiOverride(hostDir, { digest: 'sha256:' + '0'.repeat(64) });
+    let r = runBootstrap([`SHA=${SHA}`, '--force'], { GITHUB_API_BASE: baseUrl, DEPLOY_CRONTAB_FILE: cronFile });
+    expect(r.code).toBe(66);
+    expect(fs.readFileSync(cronFile, 'utf8')).toContain('deploy_bootstrap.php');
+    expect(r.status?.cronRemoved ?? false).toBe(false);
+
+    // موفقیت → فقط خط خودِ bootstrap حذف می‌شود؛ خط دیگر می‌ماند
+    setApiOverride(hostDir, null);
+    writeCron();
+    r = runBootstrap([`SHA=${SHA}`, '--force'], { GITHUB_API_BASE: baseUrl, DEPLOY_CRONTAB_FILE: cronFile });
+    expect(r.code, `exit=${r.code}`).toBe(0);
+    expect(r.status?.result).toBe('ok');
+    const after = fs.readFileSync(cronFile, 'utf8');
+    expect(after).not.toContain('deploy_bootstrap.php');
+    expect(after).toContain('/usr/local/bin/backup.sh');
+    expect(r.status?.cronRemoved).toBe(true);
+
+    // اجرای بعدی (idempotent) هم دوباره تلاش حذف می‌کند
+    r = runBootstrap([`SHA=${SHA}`], { GITHUB_API_BASE: baseUrl, DEPLOY_CRONTAB_FILE: cronFile });
+    expect(r.code).toBe(0);
+    expect(r.status?.result).toBe('already_installed');
+    expect(r.status?.cronRemoved).toBe(true);
+    setApiOverride(hostDir, null);
+  });
+
+  it.skipIf(!PHP_AVAILABLE)('bootstrap: rollback بدون نسخهٔ قبلی → ۷۸', () => {
+    freshBootstrapSandbox();
+    const r = runBootstrap(['--rollback']);
+    expect(r.code).toBe(78);
+    expect(r.status?.result).toBe('rollback_failed');
+  });
+
+  it.skipIf(!PHP_AVAILABLE)('bootstrap e2e rollback: برگشت + حفظ uploads حتی بعد از انتشار', () => {
+    freshBootstrapSandbox();
+    ensureHostFiles();
+    let r = runBootstrap([`SHA=${SHA}`], { GITHUB_API_BASE: baseUrl });
+    expect(r.code, `exit=${r.code}`).toBe(0);
+    expect(r.status?.result).toBe('ok');
+
+    // فایل آپلودی جدید بعد از انتشار
+    fs.writeFileSync(path.join(SANDBOX, 'public_html/uploads/after-deploy.txt'), 'new-upload');
+
+    r = runBootstrap(['--rollback']);
+    expect(r.code).toBe(0);
+    expect(r.status?.result).toBe('rollback_ok');
+    // نسخهٔ قبلی (placeholder اولیه) برگشت
+    expect(readIfExists(path.join(SANDBOX, 'public_html/index.html'))).toContain('HIRADBOX_PLACEHOLDER');
+    expect(fs.existsSync(path.join(SANDBOX, 'app/src/__CURRENT_VERSION__'))).toBe(true);
+    // uploads: هم فایل اصلی، هم فایل بعد از انتشار زنده ماندند
+    expect(readIfExists(path.join(SANDBOX, 'public_html/uploads/user-upload.txt'))).toBe('keep-me');
+    expect(readIfExists(path.join(SANDBOX, 'public_html/uploads/after-deploy.txt'))).toBe('new-upload');
+    expect(readIfExists(path.join(SANDBOX, 'app/config/config.local.php'))).toContain('local');
+    expect(fs.existsSync(path.join(SANDBOX, 'var/status.json'))).toBe(true);
   });
 });

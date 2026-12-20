@@ -11,7 +11,7 @@
 | ۲–۵. چیدمان، جریان درخواست، rewrite، نشست/CSRF/مجوز | ✅ پیاده‌سازی‌شده | `netafraz/app/src/**`، `netafraz/public_html/{api.php,.htaccess}` |
 | ۶. مهاجرت‌های MariaDB | ✅ اجرا و تأییدشده روی `hiradbox_test` (FK 1452، CHECK 4025، JSON، utf8mb4_bin، ms-Z) | `migrations-mariadb/0001..0004` |
 | هر ۱۱ خانوادهٔ مسیر | ✅ کامل + smoke | health/auth/users/access/customers/rates/settings/audit/dashboard/project-progress/quotes |
-| ۷. انتشار Cron | ✅ `netafraz/deploy/{run-release.sh,build-release.sh}` (قفل flock، SHA الزامی، بستهٔ build‌شده، رد placeholder، asset واقعی، swap اتمیک، حفظ `public_html/uploads` در موفق/شکست/rollback، status/log غیرعمومی) | `tests/netafraz-release.test.ts` — **۱۲/۱۲ با failure injection** (قفل، ورودی خراب، دانلود قطع/404/نیمه‌کاره، archive خراب، SHA غلط، فایل امضایی غایب، placeholder، شکست حین swap، موفقیت + asset واقعی + uploads، rollback) |
+| ۷. انتشار Cron | ✅ `netafraz/deploy/{deploy_bootstrap.php,run-release.sh,build-release.sh}` — ورودی Cron = `deploy_bootstrap.php` (PHP خالص، بدون Bash/توکن، فرمان DirectAdmin) با همان قواعد: قفل flock، SHA الزامی، بستهٔ build‌شده، trust anchor = digest API، رد placeholder، asset واقعی، swap اتمیک، حفظ `public_html/uploads` در موفق/شکست/rollback، status/log غیرعمومی، حذف خودکار خط Cron | `tests/netafraz-release.test.ts` — **۳۵ سناریو** (۲۳ run-release + ۱۲ bootstrap با failure injection: قفل، ورودی خراب، دانلود قطع/404/نیمه‌کاره، archive خراب، SHA غلط، فایل امضایی غایب، placeholder، MANIFEST، شکست حین swap، موفقیت + asset واقعی + uploads، rollback، idempotency، حذف Cron، `--check`) |
 | انتقال دادهٔ D1 → MariaDB | ✅ `netafraz/tools/{export-d1.sh,import-d1.php}` — حفظ uuid و فارسی، گزارش قبل/بعد، سیاست نشست = ورود مجدد | راهنما: `netafraz/docs/D1-TO-MARIADB.md` + اجرای دموی محلی با «شکست: 0» |
 | ۸. parity | ✅ `tests/netafraz-parity.test.ts` با `npm run test:parity` (سرورها لازم است: `wrangler dev` + `php -S`) | **۵/۵ سبز**: health، ماتریس ۱۹خطای خطاها (بدون scrub)، CSRF، پیش‌نمایش عمیق، توالی stateful — دو اجرا یکسان |
 | برابری فرمول‌ها | ✅ | `tests/netafraz-pricing-parity.test.ts` ۳/۳ + suite سراسری **۱۹۸ passed** |
@@ -175,15 +175,21 @@ RewriteRule . index.html [L]
 سه لایه:
 
 1. **`public_html/deploy/cron.php` یا اسکریپت `~/app/deploy/release.sh`؟**
-   تصمیم: **bootstrap ثابت کوچک** در مسیری که مالک در DirectAdmin Cron وارد می‌کند:
-   `~/app/deploy/run-release.sh` — فایل **بخشی از release نیست** (در مخزن هست ولی
-   هنگام swap دست نمی‌خورد چون خارج از مسیرهای جایگزین‌شونده است).
-2. **جریان اجرا**:
+   تصمیم (به‌روزرسانی مالک — مدل Cron یک‌باره): **دو فایل پایدار، خارج از مسیرهای
+   جایگزین‌شونده**:
+   - **`deploy_bootstrap.php`** در ریشهٔ دامنه — **ورودی Cron** با فرمان واقعی
+     `/usr/local/bin/php /home/USER/domains/DOMAIN/deploy_bootstrap.php` — PHP خالص
+     (**بدون Bash، بدون افزونهٔ خاص، بدون توکن**)؛ هدف از `deploy_target.json`
+     (`{"sha":"<40hex>"}`) خوانده می‌شود؛ بعد از موفقیت خط Cron خودش را حذف می‌کند.
+   - `netafraz/deploy/run-release.sh` — ابزار جایگزین/دستی (`PACKAGE=`/`URL=`/`RELEASE=`).
+   هر دو **بخشی از release نیستند** (در مخزن‌اند ولی هنگام swap دست نمی‌خورند).
+2. **جریان اجرا** (هر دو ابزار — همان قواعد):
    - قفل `flock` روی `~/app/var/locks/deploy.lock` (اجرای همزمان → خروج بی‌صدا با
      کد ۷5؛ نسخهٔ جاری دست‌نخورده).
    - دریافت **بستهٔ build‌شدهٔ یک commit تأییدشده**: ورودی `SHA` (۴۰ کاراکتری) +
-     یکی از `PACKAGE=` (فایل آپلودشده توسط مالک) یا `URL=` (آدرس عمومی) +
-     `TAG` فقط برای برچسب؛ **SHA الزامی است** — نصب شاخهٔ متحرک بدون SHA ممنوع.
+     **`RELEASE=owner/repo` (پیشنهادی — GitHub Release عمومی، بدون آپلود دستی؛
+     trust anchor = digest ثبت‌شده در API)** یا `PACKAGE=` (فایل آپلودشده) یا
+     `URL=` (آدرس عمومی)؛ **SHA الزامی است** — نصب شاخهٔ متحرک بدون SHA ممنوع.
      - بسته از `npm run release:package` ساخته می‌شود (typecheck + Vite build؛
        `dist/client` روی `public_html` می‌نشیند). **منبع خام مخزن هرگز قابل نصب نیست.**
      - **اعتبارسنجی رمزنگارانهٔ اتصال به commit** (هر سه لایه — با تست):
@@ -286,7 +292,7 @@ netafraz/
 ├── app/src/               ← backend PHP (bootstrap, http, db, auth, routes, …)
 ├── app/config/config.example.php
 ├── public/                ← api.php، .htaccess، روتر dev
-├── deploy/                ← run-release.sh (Cron bootstrap) + rollback
+├── deploy/                ← deploy_bootstrap.php (ورودی Cron — فرمان DirectAdmin) + run-release.sh (جایگزین) + build-release.sh
 └── docs/                  ← راهنمای نصب/انتقال/backup/restore/rollback (فارسی)
 tests/parity/              ← ماتریس و runner برابری
 ```

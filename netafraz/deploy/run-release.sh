@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # ============================================================
-# hiradbox — run-release.sh (bootstrap ثابت Cron انتشار)
-# بخشی از release نیست: یک‌بار نصب می‌شود و هنگام swap دست نمی‌خورد
-# (طبق docs/NETAFRAZ-ARCHITECTURE.md بخش ۷).
+# hiradbox — run-release.sh (ابزار جایگزین/دستی انتشار)
+# ورودی Cron اصلی: deploy_bootstrap.php (همان پوشه — فرمان DirectAdmin:
+#   /usr/local/bin/php /home/USER/domains/DOMAIN/deploy_bootstrap.php)
+# این اسکریپت برای نصب دستی/جایگزین است؛ بخشی از release نیست: یک‌بار نصب
+# می‌شود و هنگام swap دست نمی‌خورد (طبق docs/NETAFRAZ-ARCHITECTURE.md بخش ۷).
 #
-# مصرف (مالک در DirectAdmin Cron یا دستی):
+# مصرف (دستی/جایگزین):
 #   ~/app/deploy/run-release.sh SHA=<40hex> [TAG=<برچسب>] PACKAGE=/مسیر/بسته.tar.gz
 #   ~/app/deploy/run-release.sh SHA=<40hex> [TAG=release-<40hex>] RELEASE=owner/repo
 #   ~/app/deploy/run-release.sh SHA=<40hex> [TAG=<برچسب>] URL=https://…/بسته.tar.gz

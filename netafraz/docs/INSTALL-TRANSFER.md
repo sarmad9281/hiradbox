@@ -22,8 +22,10 @@
 ### ۱.۱. ساختار پوشه‌ها در هاست
 
 ```
-~/app/
-├── deploy/run-release.sh     ← اسکریپت انتشار (یک‌بار نصب؛ بخشی از release نیست)
+~/app/                        ← در DirectAdmin: /home/USER/domains/DOMAIN (والد public_html)
+├── deploy_bootstrap.php      ← ورودی Cron (فایل پایدار؛ فرمان واقعی در بند ۲.۱)
+├── deploy_target.json        ← هدف انتشار {"sha":"<40hex>"} (شما می‌سازید؛ فقط همین)
+├── deploy/run-release.sh     ← ابزار جایگزین/دستی انتشار (بخشی از release نیست)
 ├── app/
 │   ├── src/                  ← کد PHP (جایگزین‌شدنی هنگام انتشار)
 │   ├── config/
@@ -42,10 +44,13 @@
 
 1. آخرین نسخهٔ تأییدشده را از GitHub دانلود کنید (ZIP یا clone از طریق Terminal).
 2. محتوای `netafraz/app/src` را در `~/app/app/src` و `netafraz/public_html` را در `~/app/public_html` بگذارید.
-3. `netafraz/deploy/run-release.sh` را در `~/app/deploy/` کپی و اجراپذیر کنید:
+3. فایل‌های انتشار را کپی کنید:
    ```bash
+   # ورودی Cron — دقیقاً در ریشهٔ دامنه (فرمان بند ۲.۱):
+   cp netafraz/deploy/deploy_bootstrap.php /home/USER/domains/DOMAIN/deploy_bootstrap.php
+   # ابزار جایگزین/دستی:
    mkdir -p ~/app/deploy
-   cp run-release.sh ~/app/deploy/
+   cp netafraz/deploy/run-release.sh ~/app/deploy/
    chmod +x ~/app/deploy/run-release.sh
    ```
 4. فایل‌هایی که نباید از مخزن بیایند را خودتان می‌سازید: `config.local.php` (بند ۱.۴).
@@ -123,27 +128,102 @@ ls ~/app/public_html/   # فقط api.php، .htaccess، index.html، assets/
 
 - **مخزن عمومی**: دانلود مستقیم ممکن است — اما فقط «بستهٔ build‌شده» پذیرفته می‌شود
   (منبع خام/placeholder رد می‌شود؛ بند ۲.۱).
-- **مخزن خصوصی**: دانلود در کار نیست. راه امن **تنها** روش بند ۲.۳ است:
+- **مخزن خصوصی**: دانلود در کار نیست. راه امن **تنها** روش بند ۲.۴ است:
   بسته را خودتان می‌سازید و روی هاست آپلود می‌کنید و با `PACKAGE=` نصب می‌کنید.
 - **هیچ توکنی** در URL، فرمان Cron، لاگ، فایل مخزن یا چت قرار ندهید و از کسی نخواهید.
 
-فقط در زمان انتشار — نه دائمی — یک خط مثل زیر در DirectAdmin → Cron اضافه کنید و
-**بعد از اجرا حذفش کنید** (بستهٔ از قبل آپلودشده):
+**مدل انتشار: Cron یک‌باره** — فقط در زمان انتشار، یک خط در DirectAdmin → Cron
+اضافه کنید؛ پس از موفقیت **خودِ `deploy_bootstrap.php` خط خودش را حذف می‌کند**
+(در غیر این صورت بعد از دیدن `status=ok` دستی حذفش کنید). فرمان واقعی (بدون آرگومان):
+
+```
+*/5 * * * * /usr/local/bin/php /home/USER/domains/DOMAIN/deploy_bootstrap.php
+```
+
+- هدف انتشار از `deploy_target.json` کنار فایل خوانده می‌شود (بند ۲.۱)؛ SHA **الزامی** است.
+- اجرای تکراری بی‌خطر است: اگر همین SHA نصب شده باشد `already_installed` برمی‌گردد.
+- **Cron دائمیِ هر-دقیقه‌ای نداشته باشید.** جایگزین با بستهٔ از قبل آپلودشده (روش دستی):
 
 ```
 */5 * * * * ~/app/deploy/run-release.sh SHA=<۴۰ کاراکتر hex> TAG=vX.Y PACKAGE=$HOME/app/release.tar.gz >/dev/null 2>&1
 ```
 
-- `SHA` **الزامی** است و باید با نام داخل بسته یکی باشد؛ بدون SHA اجرا نمی‌شود.
-- پس از انتشار موفق: فایل Cron را حذف/غیرفعال کنید. **Cron دائمی هر-دقیقه‌ای نداشته باشید.**
-
 ---
 
 ## ۲. انتشار نسخهٔ جدید
 
-### ۲.۱. ساخت بستهٔ انتشار و نصب با `run-release.sh`
+### ۲.۱. نصب با `deploy_bootstrap.php` — مدل Cron یک‌باره (روش اصلی)
 
-#### روش پیشنهادی — نصب از GitHub Release (بدون آپلود دستی، بدون Node روی هاست)
+یک فایل PHP پایدار در ریشهٔ دامنه؛ **بدون Bash، بدون افزونهٔ خاص، بدون توکن/رمز**
+(مخزن عمومی است). جریان: دریافت بستهٔ Release همان commit از GitHub → اعتبارسنجی →
+استخراج در staging → حفظ config و uploads → انتشار امن → ثبت status → حذف Cron.
+
+**پیش‌نیازها — یک‌بار روی هاست بسنجید:**
+
+```bash
+/usr/local/bin/php /home/USER/domains/DOMAIN/deploy_bootstrap.php --check
+```
+
+| پیش‌نیاز | جزئیات |
+|---|---|
+| PHP ≥ 7.4 (CLI) | همان `/usr/local/bin-php` DirectAdmin (تست‌شده روی 8.3) |
+| `ext-json` + `ext-zlib` | پیش‌فرضِ هر PHP — برای JSON و استخراج tar.gz |
+| دسترسی HTTPS | `ext-curl` **یا** `allow_url_fopen=On` + `ext-openssl` |
+| نوشتن در ریشهٔ دامنه | برای ساخت `var/` (status/لاگ/قفل/staging) |
+
+هیچ فراخوانی shell، هیچ Bash و هیچ توکنی لازم نیست. `--check` با `RESULT: READY`
+خروجی ۰ می‌دهد؛ هر مورد ناموفق را صریح گزارش می‌کند.
+
+**مراحل انتشار (یک‌بار Cron):**
+
+1. فایل را یک‌بار کپی کنید (بند ۱.۲) — در DirectAdmin:
+   `/home/USER/domains/DOMAIN/deploy_bootstrap.php`
+2. هدف انتشار را بنویسید (کنارِ همین فایل):
+   ```bash
+   echo '{"sha":"<40hex>"}' > /home/USER/domains/DOMAIN/deploy_target.json
+   # repo/tag اختیاری — پیش‌فرض: sarmad9281/hiradbox و release-<sha>
+   ```
+3. یک خط Cron موقت در DirectAdmin → Cron (دقیقاً فرمان واقعی، بدون آرگومان):
+   ```
+   */5 * * * * /usr/local/bin/php /home/USER/domains/DOMAIN/deploy_bootstrap.php
+   ```
+4. اجرای بعدی به‌تنهایی: دریافت `release-<sha>` از GitHub API → تأیید `digest`
+   (trust anchor مستقل) → دانلود → استخراج در `var/deploy/staging.*` → اعتبارسنجی
+   (نام ریشه `hiradbox-<sha>`، فایل‌های امضایی، ردِ placeholder، asset واقعی Vite،
+   `MANIFEST.sha256`) → ادغام `public_html/uploads` → swap اتمیک با rollback فوری →
+   ثبت `var/status.json` (**بیرون از `public_html`** — غیرعمومی) → **حذف خط Cron خودش**.
+5. نتیجه را ببینید:
+   ```bash
+   /usr/local/bin/php /home/USER/domains/DOMAIN/deploy_bootstrap.php --status
+   # یا: cat /home/USER/domains/DOMAIN/var/status.json
+   ```
+   `result=ok` = نصب شد؛ `already_installed` = همین SHA از قبل نصب بود (بی‌خطر).
+6. بازگردانی در صورت نیاز:
+   ```bash
+   /usr/local/bin/php /home/USER/domains/DOMAIN/deploy_bootstrap.php --rollback
+   ```
+
+**اگر بعد از `ok` خط Cron ماند** (مثلاً مجوز نوشتن crontab نبود): خط را در DirectAdmin
+حذف کنید — اجرای بعدی `already_installed` است و چیزی را عوض نمی‌کند.
+
+| کد | معنی |
+|---|---|
+| ۰ | موفق / `already_installed` / `--status` / `--check` / `--help` |
+| ۶۴ | ورودی/پیکربندی نامعتبر (SHA غلط، بدون هدف، `deploy_target.json` خراب) |
+| ۶۵ | `release_lookup_failed` (404/قطع) یا `download_failed` |
+| ۶۶ | `release_mismatch`، `asset_missing`، `digest_unavailable`، `checksum_mismatch`، `invalid_archive`، `sha_mismatch`، `missing_signature`، `placeholder_rejected`، `missing_assets`، `missing_manifest`، `manifest_mismatch`، `too_small` |
+| ۶۷ | `swap_failed` — هر دو نسخه برگشت، نسخهٔ جاری دست‌نخورده |
+| ۶۹ | شکست swap در rollback |
+| ۷۵ | اجرای همزمان (بی‌خطر؛ status قبلی دست نمی‌خورد) |
+| ۷۸ | `rollback_failed` — نسخهٔ قبلی (`.prev`) موجود نیست |
+
+همهٔ خطاها = **نسخهٔ جاری دست‌نخورده**؛ لاگ: `var/logs/deploy.log`.
+تست‌ها: `tests/netafraz-release.test.ts` (سناریوهای `bootstrap:*` — e2e نصب/rollback،
+شکست‌های trust anchor، قفل، hook شکست swap، حذف Cron، `--check`) و CI هر push.
+
+### ۲.۲. (جایگزین) ساخت بستهٔ انتشار و نصب با `run-release.sh`
+
+#### جایگزین A — نصب از GitHub Release با `run-release.sh` (بدون آپلود دستی، بدون Node)
 
 بستهٔ هر commit پس از build موفق در CI، به‌عنوان **GitHub Release asset عمومی و
 غیرقابل‌تغییر** با نام `hiradbox-<sha>.tar.gz` و برچسب `release-<sha>` منتشر می‌شود
@@ -151,12 +231,13 @@ ls ~/app/public_html/   # فقط api.php، .htaccess، index.html، assets/
 آپلود دستی:
 
 ```bash
-# نصب (همان مسیر Cron — بدون Node؛ فقط curl + sha256sum + tar):
+# نصب دستی/جایگزین (بدون Node؛ فقط curl + sha256sum + tar):
 ~/app/deploy/run-release.sh SHA=<40hex> RELEASE=sarmad9281/hiradbox
 # برچسب پیش‌فرض release-<sha> است؛ TAG دستی فقط اگر بدهید باید شامل همان SHA باشد.
 
 # بازگردانی:
-~/app/deploy/run-release.sh --rollback
+/usr/local/bin/php /home/USER/domains/DOMAIN/deploy_bootstrap.php --rollback   # روش اصلی (بند ۲.۱)
+~/app/deploy/run-release.sh --rollback                                        # جایگزین
 ```
 
 **trust anchor (لایهٔ اثبات اصالت):** `digest = sha256:` ثبت‌شده توسط **GitHub API** برای
@@ -207,7 +288,7 @@ npm ci && npm run release:package
 - **حفظ می‌شوند**: `config.local.php`، `public_html/uploads/` (در موفقیت، شکست حین swap و rollback)، `var/` (لاگ‌ها و status).
 - **نگه داشته می‌شود**: نسخهٔ قبلی در `app/src.prev` و `public_html.prev`.
 
-### ۲.۲. بازگردانی (rollback)
+### ۲.۳. بازگردانی (rollback)
 
 ```bash
 ~/app/deploy/run-release.sh --rollback
@@ -216,7 +297,7 @@ npm ci && npm run release:package
 دو پوشهٔ فعلی و `.prev` جابه‌جا می‌شوند؛ status در `var/status.json` با `rollback_ok` ثبت می‌شود.
 در صورت نیاز، بعد از rollback دوباره `--rollback` بزنید تا به نسخهٔ منتشرشده برگردید.
 
-### ۲.۳. مخزن خصوصی — روش امن (تنها راه)
+### ۲.۴. مخزن خصوصی — روش امن (تنها راه)
 
 چون اسکریپت احراز هویت ندارد، مخزن خصوصی **پشتیبانی دانلود ندارد**. روش امن:
 
@@ -275,6 +356,7 @@ tar czf ~/backup/uploads-$(date +%F).tar.gz -C ~/app/public_html uploads
 
 - [ ] رمز دیتابیس فقط در `config.local.php` (chmod 640) و جای امن.
 - [ ] secret-scan مخزن (درخت + تاریخچه) تمیز است — `netafraz/docs/SECRET-SCAN.md`.
+- [ ] قبل از هر انتشار: `deploy_bootstrap.php --check` جواب `RESULT: READY` می‌دهد.
 - [ ] `sessionSecret` تصادفی و متفاوت از نمونه.
 - [ ] `public_html` فقط فایل‌های عمومی؛ `app/` و `var/` از وب قابل دسترسی نیستند.
 - [ ] HTTPS فعال (Let's Encrypt از DirectAdmin).

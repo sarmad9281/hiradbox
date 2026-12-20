@@ -25,6 +25,7 @@ netafraz/cron/*.conf
 
 # داده‌های runtime اسکریپت انتشار (قفل/status/لاگ)
 netafraz/var/
+netafraz/deploy/var/
 
 # خروجی ساخت بستهٔ انتشار
 dist-release/
