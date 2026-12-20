@@ -43,7 +43,7 @@ final class AuditRoutes
                 'action' => $row['action'],
                 'entityType' => $row['entity_type'],
                 'entityId' => $row['entity_id'],
-                'details' => !empty($row['details_json']) ? json_decode((string) $row['details_json'], true) : null,
+                'details' => !empty($row['details_json']) ? json_decode((string) $row['details_json']) : null,
                 'createdAt' => $row['created_at'],
             ];
         }
