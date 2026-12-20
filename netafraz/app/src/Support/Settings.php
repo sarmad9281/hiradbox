@@ -1,0 +1,266 @@
+<?php
+/**
+ * تنظیمات برنامه — پورت کامل src/worker/lib/settings.ts
+ * خواندن از app_settings با fallback به پیش‌فرض‌ها، تبدیل ردیف/مقادیر، ثابت‌های فرمول.
+ */
+declare(strict_types=1);
+
+namespace HiradBox\Support;
+
+use HiradBox\Db;
+
+final class Settings
+{
+    public const KEYS = [
+        'board_trim_mm',
+        'lid_clearance_mm',
+        'cover_turn_in_mm',
+        'cover_paper_gsm',
+        'cover_paper_price_per_gram_toman',
+        'cellophane_price_per_cm2_toman',
+        'cover_waste_tiers',
+        'four_color_zinc_price_per_plate_toman',
+        'four_color_print_tiers',
+        'uv_price_per_box_toman',
+        'uv_minimum_quantity',
+        'uv_stencil_cost_toman',
+        'default_profit_percent',
+        'default_tax_percent',
+        'quote_validity_days',
+        'company_name',
+        'company_phone',
+        'company_address',
+        'company_national_id',
+        'company_note',
+    ];
+
+    public const LABELS = [
+        'board_trim_mm' => 'حاشیه برش مقوا (BOARD_TRIM)',
+        'lid_clearance_mm' => 'لقی درب (LID_CLEARANCE)',
+        'cover_turn_in_mm' => 'تا خوردگی روکش (COVER_TURN_IN)',
+        'cover_paper_gsm' => 'گرماژ کاغذ گلاسه',
+        'cover_paper_price_per_gram_toman' => 'نرخ هر گرم کاغذ گلاسه',
+        'cellophane_price_per_cm2_toman' => 'نرخ سلفون هر سانتی‌متر مربع',
+        'cover_waste_tiers' => 'پلکان درصد خرابی/پرت',
+        'four_color_zinc_price_per_plate_toman' => 'قیمت هر زینک چهاررنگ',
+        'four_color_print_tiers' => 'پلکان نرخ چاپ چهاررنگ',
+        'uv_price_per_box_toman' => 'نرخ UV به‌ازای هر جعبه',
+        'uv_minimum_quantity' => 'حداقل تیراژ UV',
+        'uv_stencil_cost_toman' => 'هزینه شابلون UV',
+        'default_profit_percent' => 'درصد سود پیش‌فرض',
+        'default_tax_percent' => 'درصد مالیات پیش‌فرض',
+        'quote_validity_days' => 'مدت اعتبار پیش‌فاکتور (روز)',
+        'company_name' => 'نام شرکت',
+        'company_phone' => 'تلفن شرکت',
+        'company_address' => 'آدرس شرکت',
+        'company_national_id' => 'شناسه ملی',
+        'company_note' => 'توضیح سربرگ',
+    ];
+
+    public const DEFAULT_WASTE_TIERS = [
+        ['minQuantity' => 1, 'percent' => 15],
+        ['minQuantity' => 2000, 'percent' => 8],
+        ['minQuantity' => 3000, 'percent' => 7],
+        ['minQuantity' => 4000, 'percent' => 6],
+    ];
+
+    public const DEFAULT_PRINT_TIERS = [
+        ['minQuantity' => 1, 'ratePerBoxToman' => 0],
+    ];
+
+    public static function defaults(): array
+    {
+        return [
+            'boardTrimMm' => 15.0,
+            'lidClearanceMm' => 5.0,
+            'coverTurnInMm' => 31.0,
+            'coverPaperGsm' => 130.0,
+            'coverPaperPricePerGramToman' => 550.0,
+            'cellophanePricePerCm2Toman' => 4.0,
+            'coverWasteTiers' => self::DEFAULT_WASTE_TIERS,
+            'fourColorZincPricePerPlateToman' => 1700000.0,
+            'fourColorPrintTiers' => self::DEFAULT_PRINT_TIERS,
+            'uvPricePerBoxToman' => 4500.0,
+            'uvMinimumQuantity' => 1000.0,
+            'uvStencilCostToman' => 1000000.0,
+            'defaultProfitPercent' => 0.0,
+            'defaultTaxPercent' => 0.0,
+            'quoteValidityDays' => 7.0,
+            'companyName' => 'هیراد باکس',
+            'companyPhone' => '',
+            'companyAddress' => '',
+            'companyNationalId' => '',
+            'companyNote' => '',
+            'updatedAt' => '1970-01-01T00:00:00.000Z',
+        ];
+    }
+
+    private static function num(mixed $raw, float $fallback): float
+    {
+        if ($raw === null || $raw === '') {
+            // Number(undefined) در منبع: فقط absence
+            if ($raw === null) {
+                return $fallback;
+            }
+        }
+        $value = is_numeric($raw) ? (float) $raw : NAN;
+        return is_finite($value) ? $value : $fallback;
+    }
+
+    /** @return list<array<string,mixed>>|null */
+    private static function parseJsonArray(mixed $raw): ?array
+    {
+        if ($raw === null || $raw === '') {
+            return null;
+        }
+        $value = json_decode((string) $raw, true);
+        return is_array($value) ? $value : null;
+    }
+
+    private static function parseWasteTiers(mixed $raw): array
+    {
+        $parsed = self::parseJsonArray($raw);
+        if ($parsed === null) {
+            return self::DEFAULT_WASTE_TIERS;
+        }
+        $tiers = [];
+        foreach ($parsed as $item) {
+            if (!is_array($item)) {
+                continue;
+            }
+            $min = $item['minQuantity'] ?? null;
+            $percent = $item['percent'] ?? null;
+            if (!is_int($min) || $min < 1 || !is_numeric($percent) || !is_finite((float) $percent) || $percent < 0 || $percent > 100) {
+                continue;
+            }
+            $tiers[] = ['minQuantity' => $min, 'percent' => $percent];
+        }
+        usort($tiers, static fn (array $a, array $b): int => $a['minQuantity'] <=> $b['minQuantity']);
+        $mins = array_map(static fn (array $t) => $t['minQuantity'], $tiers);
+        if ($tiers === [] || $tiers[0]['minQuantity'] !== 1 || count(array_unique($mins)) !== count($mins)) {
+            return self::DEFAULT_WASTE_TIERS;
+        }
+        return $tiers;
+    }
+
+    private static function parsePrintTiers(mixed $raw): array
+    {
+        $parsed = self::parseJsonArray($raw);
+        if ($parsed === null) {
+            return self::DEFAULT_PRINT_TIERS;
+        }
+        $tiers = [];
+        foreach ($parsed as $item) {
+            if (!is_array($item)) {
+                continue;
+            }
+            $min = $item['minQuantity'] ?? null;
+            $rate = $item['ratePerBoxToman'] ?? null;
+            if (!is_int($min) || $min < 1 || !is_int($rate) || $rate < 0) {
+                continue;
+            }
+            $tiers[] = ['minQuantity' => $min, 'ratePerBoxToman' => $rate];
+        }
+        usort($tiers, static fn (array $a, array $b): int => $a['minQuantity'] <=> $b['minQuantity']);
+        $mins = array_map(static fn (array $t) => $t['minQuantity'], $tiers);
+        if ($tiers === [] || $tiers[0]['minQuantity'] !== 1 || count(array_unique($mins)) !== count($mins)) {
+            return self::DEFAULT_PRINT_TIERS;
+        }
+        return $tiers;
+    }
+
+    /** @param list<array{key:string,value:string,updated_at:string}> $rows */
+    public static function fromRows(array $rows): array
+    {
+        $map = [];
+        foreach ($rows as $row) {
+            $map[$row['key']] = $row;
+        }
+        $get = static fn (string $key): ?string => $map[$key]['value'] ?? null;
+        $defaults = self::defaults();
+        $updatedAt = $defaults['updatedAt'];
+        foreach ($rows as $row) {
+            if (isset($row['updated_at']) && $row['updated_at'] > $updatedAt) {
+                $updatedAt = $row['updated_at'];
+            }
+        }
+        return [
+            'boardTrimMm' => self::num($get('board_trim_mm'), $defaults['boardTrimMm']),
+            'lidClearanceMm' => self::num($get('lid_clearance_mm'), $defaults['lidClearanceMm']),
+            'coverTurnInMm' => self::num($get('cover_turn_in_mm'), $defaults['coverTurnInMm']),
+            'coverPaperGsm' => self::num($get('cover_paper_gsm'), $defaults['coverPaperGsm']),
+            'coverPaperPricePerGramToman' => self::num($get('cover_paper_price_per_gram_toman'), $defaults['coverPaperPricePerGramToman']),
+            'cellophanePricePerCm2Toman' => self::num($get('cellophane_price_per_cm2_toman'), $defaults['cellophanePricePerCm2Toman']),
+            'coverWasteTiers' => self::parseWasteTiers($get('cover_waste_tiers')),
+            'fourColorZincPricePerPlateToman' => self::num($get('four_color_zinc_price_per_plate_toman'), $defaults['fourColorZincPricePerPlateToman']),
+            'fourColorPrintTiers' => self::parsePrintTiers($get('four_color_print_tiers')),
+            'uvPricePerBoxToman' => self::num($get('uv_price_per_box_toman'), $defaults['uvPricePerBoxToman']),
+            'uvMinimumQuantity' => self::num($get('uv_minimum_quantity'), $defaults['uvMinimumQuantity']),
+            'uvStencilCostToman' => self::num($get('uv_stencil_cost_toman'), $defaults['uvStencilCostToman']),
+            'defaultProfitPercent' => self::num($get('default_profit_percent'), $defaults['defaultProfitPercent']),
+            'defaultTaxPercent' => self::num($get('default_tax_percent'), $defaults['defaultTaxPercent']),
+            'quoteValidityDays' => self::num($get('quote_validity_days'), $defaults['quoteValidityDays']),
+            'companyName' => $get('company_name') ?? $defaults['companyName'],
+            'companyPhone' => $get('company_phone') ?? $defaults['companyPhone'],
+            'companyAddress' => $get('company_address') ?? $defaults['companyAddress'],
+            'companyNationalId' => $get('company_national_id') ?? $defaults['companyNationalId'],
+            'companyNote' => $get('company_note') ?? $defaults['companyNote'],
+            'updatedAt' => $updatedAt,
+        ];
+    }
+
+    public static function load(Db $db): array
+    {
+        $rows = $db->all('SELECT `key`, value, updated_at FROM app_settings');
+        return self::fromRows($rows);
+    }
+
+    /** @return array<string,string> */
+    public static function toRowValues(array $settings): array
+    {
+        $jsonFlags = JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES;
+        return [
+            'board_trim_mm' => self::jsString($settings['boardTrimMm']),
+            'lid_clearance_mm' => self::jsString($settings['lidClearanceMm']),
+            'cover_turn_in_mm' => self::jsString($settings['coverTurnInMm']),
+            'cover_paper_gsm' => self::jsString($settings['coverPaperGsm']),
+            'cover_paper_price_per_gram_toman' => self::jsString($settings['coverPaperPricePerGramToman']),
+            'cellophane_price_per_cm2_toman' => self::jsString($settings['cellophanePricePerCm2Toman']),
+            'cover_waste_tiers' => (string) json_encode($settings['coverWasteTiers'], $jsonFlags),
+            'four_color_zinc_price_per_plate_toman' => self::jsString($settings['fourColorZincPricePerPlateToman']),
+            'four_color_print_tiers' => (string) json_encode($settings['fourColorPrintTiers'], $jsonFlags),
+            'uv_price_per_box_toman' => self::jsString($settings['uvPricePerBoxToman']),
+            'uv_minimum_quantity' => self::jsString($settings['uvMinimumQuantity']),
+            'uv_stencil_cost_toman' => self::jsString($settings['uvStencilCostToman']),
+            'default_profit_percent' => self::jsString($settings['defaultProfitPercent']),
+            'default_tax_percent' => self::jsString($settings['defaultTaxPercent']),
+            'quote_validity_days' => self::jsString($settings['quoteValidityDays']),
+            'company_name' => (string) $settings['companyName'],
+            'company_phone' => (string) $settings['companyPhone'],
+            'company_address' => (string) $settings['companyAddress'],
+            'company_national_id' => (string) $settings['companyNationalId'],
+            'company_note' => (string) $settings['companyNote'],
+        ];
+    }
+
+    /** String(x) در JS برای اعداد */
+    private static function jsString(float|int $n): string
+    {
+        if (floor((float) $n) === (float) $n && abs((float) $n) < 1e21) {
+            return (string) (int) $n;
+        }
+        // عدد اعشاری: like String(0.1) = '0.1'
+        $s = (string) $n;
+        return $s;
+    }
+
+    /** ثابت‌های فرمول به شکل مورد انتظار موتور محاسبه */
+    public static function formulaConstants(array $settings): array
+    {
+        return [
+            'boardTrimMm' => $settings['boardTrimMm'],
+            'lidClearanceMm' => $settings['lidClearanceMm'],
+            'coverTurnInMm' => $settings['coverTurnInMm'],
+        ];
+    }
+}

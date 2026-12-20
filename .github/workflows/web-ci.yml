@@ -16,6 +16,9 @@ on:
       - 'vite.config.ts'
       - 'vitest.config.ts'
       - 'wrangler.jsonc'
+      - 'netafraz/**'
+      - 'migrations-mariadb/**'
+      - 'docs/**'
   pull_request:
     branches: [main]
     paths:
@@ -32,6 +35,9 @@ on:
       - 'vite.config.ts'
       - 'vitest.config.ts'
       - 'wrangler.jsonc'
+      - 'netafraz/**'
+      - 'migrations-mariadb/**'
+      - 'docs/**'
   workflow_dispatch:
     inputs:
       base_url:
@@ -71,11 +77,25 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Setup PHP (برای تست برابری فرمول‌های قیمت‌گذاری PHP ⇄ TS)
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          coverage: none
+
       - name: Lint
         run: npm run lint
 
       - name: Test
-        run: npm test
+        run: |
+          set +e
+          npm test 2>&1 | tee /tmp/vitest-output.log
+          rc=${PIPESTATUS[0]}
+          if [ $rc -ne 0 ]; then
+            echo "::error title=Tests failed::$(grep -E 'FAIL |AssertionError|Error:|expected ' /tmp/vitest-output.log | head -15 | tr '\n' ' || ' || echo 'no-pattern')"
+            echo "::error title=Test summary::$(grep -E 'Test Files|Tests ' /tmp/vitest-output.log | tail -2 | tr '\n' ' ' || echo 'no-summary')"
+            exit $rc
+          fi
 
       - name: Build
         run: npm run build
@@ -89,6 +109,143 @@ jobs:
           name: dist-client
           path: dist/client
           retention-days: 7
+
+  packaging:
+    name: Build release package (CI asset)
+    needs: quality
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # انتشار GitHub Release (asset عمومیِ غیرقابل‌تغییر برای نصب Cron) نیازمند write روی contents
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build release package for this commit
+        run: npm run release:package "$GITHUB_SHA"
+
+      - name: Verify package checksum and manifest presence
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd dist-release
+          PKG="hiradbox-${GITHUB_SHA}.tar.gz"
+          if [ ! -f "${PKG}" ]; then
+            echo "::error title=Release package missing::${PKG} was not produced by build-release.sh"
+            ls -la
+            exit 1
+          fi
+          if [ ! -f "${PKG}.sha256" ]; then
+            echo "::error title=Checksum file missing::${PKG}.sha256 was not produced"
+            ls -la
+            exit 1
+          fi
+          EXPECTED=$(tr -d '[:space:]' < "${PKG}.sha256")
+          ACTUAL=$(sha256sum "${PKG}" | awk '{print $1}')
+          if [ "${EXPECTED}" != "${ACTUAL}" ]; then
+            echo "::error title=Checksum mismatch::expected ${EXPECTED} got ${ACTUAL}"
+            exit 1
+          fi
+          # گرفتن کامل listing (نه pipe به grep -q که با SIGPIPE باعث خطای دروغین tar می‌شود)
+          LISTING=$(tar -tzf "${PKG}")
+          if ! printf '%s\n' "${LISTING}" | grep -q "MANIFEST.sha256"; then
+            echo "::error title=MANIFEST missing::MANIFEST.sha256 is not inside the package"
+            printf '%s\n' "${LISTING}" | head -20
+            exit 1
+          fi
+          echo "checksum ok (${ACTUAL}) + MANIFEST present"
+
+      - name: Upload release package (downloadable asset for Cron)
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-package-${{ github.sha }}
+          path: |
+            dist-release/*.tar.gz
+            dist-release/*.tar.gz.sha256
+          if-no-files-found: error
+          retention-days: 30
+
+      # ---------- انتشار بسته به‌عنوان GitHub Release asset عمومی و غیرقابل‌تغییر ----------
+      # نام/متادیتا = SHA دقیقِ همین کامیت؛ فقط push به refs/heads/main
+      # (push شاخه‌های کاری و رویدادهای PR هرگز release عمومی نمی‌سازند)
+      - name: Publish package as GitHub Release (immutable asset)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="release-${GITHUB_SHA}"
+          ASSET="dist-release/hiradbox-${GITHUB_SHA}.tar.gz"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "release $TAG already exists — انتشار تکراری انجام نشد (idempotent)"
+          else
+            gh release create "$TAG" "$ASSET" \
+              --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" \
+              --title "hiradbox ${GITHUB_SHA}" \
+              --notes "بستهٔ قابل استقرار hiradbox از commit ${GITHUB_SHA}. نصب توسط Cron با تأیید digest ثبت‌شده در GitHub API (trust anchor مستقل)."
+          fi
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" \
+            --json tagName,assets --jq '.tagName + " | " + (.assets | map(.name) | join(","))'
+
+      # ---------- انتقال آزمایشی end-to-end: دریافت از Release + نصب + rollback ----------
+      # همان مسیر Cron: بدون Node، با trust anchor = digest از GitHub API
+      - name: E2E install from GitHub Release + rollback (transfer rehearsal)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="release-${GITHUB_SHA}"
+          API="https://api.github.com/repos/${GITHUB_REPOSITORY}/releases/tags/${TAG}"
+          echo "waiting for asset digest in GitHub API..."
+          READY=""
+          for i in $(seq 1 20); do
+            if curl -fsSL -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" "$API" \
+                | grep -q '"digest": *"sha256:'; then
+              READY=1; break
+            fi
+            sleep 3
+          done
+          if [ -z "$READY" ]; then
+            echo "::error title=Digest unavailable::digest asset در API گیت‌هاب ظاهر نشد"
+            exit 1
+          fi
+          # APP_ROOT از مکانِ خودِ اسکریپت می‌آید (والدِ deploy/) — پس مثل تست‌ها،
+          # کل netafraz/ (deploy + قالب app/public_html با placeholder) داخل sandbox کپی می‌شود.
+          # GITHUB_API_BASE پیش‌فرضش api.github.com است (اگر لازم شد env است نه آرگومان).
+          E2E="$RUNNER_TEMP/e2e-app"
+          rm -rf "$E2E"
+          mkdir -p "$E2E"
+          cp -a netafraz/. "$E2E/"
+          # ۱) دریافت از GitHub API + تأیید digest مستقل + نصب (بدون Node)
+          bash "$E2E/deploy/run-release.sh" \
+            SHA="$GITHUB_SHA" TAG="$TAG" RELEASE="$GITHUB_REPOSITORY"
+          grep -q '"result":"ok"' "$E2E/var/status.json"
+          # ۲) محتوای نصب‌شده واقعاً همان بسته است (assetهای Vite، نه placeholder)
+          grep -q 'index-.*\.js' "$E2E/public_html/index.html"
+          if grep -q 'HIRADBOX_PLACEHOLDER' "$E2E/public_html/index.html"; then
+            echo "::error title=E2E failed::placeholder روی public_html نشست"
+            exit 1
+          fi
+          # ۳) rollback به نسخهٔ قبلی (placeholder اولیه)
+          bash "$E2E/deploy/run-release.sh" --rollback
+          grep -q '"result":"rollback_ok"' "$E2E/var/status.json"
+          grep -q 'HIRADBOX_PLACEHOLDER' "$E2E/public_html/index.html"
+          echo "e2e: release install + verify + rollback OK"
 
   production-smoke:
     name: Check the deployed production site

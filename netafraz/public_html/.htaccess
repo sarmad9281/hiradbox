@@ -1,0 +1,52 @@
+# ============================================================
+# hiradbox — public_html/.htaccess (DirectAdmin / Apache)
+# قواعد:
+#   1) همهٔ /api/* → api.php (فرانت‌کنترل باریک)
+#   2) فایل‌های موجود (static) مستقیم سرو می‌شوند
+#   3) بقیه → index.html (SPA fallback)
+# هیچ دایرکتوری خارج از این فایل در webroot اجرا نمی‌شود.
+# ============================================================
+
+Options -Indexes -MultiViews
+DirectoryIndex index.html
+
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+
+  # هدرهای امنیتی پایه (علاوه بر هدرهای PHP)
+  Header always set X-Content-Type-Options "nosniff"
+  Header always set X-Frame-Options "DENY"
+  Header always set Referrer-Policy "strict-origin-when-cross-origin"
+
+  # 1) مسیرهای API → فرانت‌کنترل
+  RewriteRule ^api(/.*)?$ api.php [L,QSA]
+
+  # 2) فایل/مسیر موجود → خودش (static: css/js/wasm/آیکون/فونت/manifest/sw)
+  RewriteCond %{REQUEST_FILENAME} -f [OR]
+  RewriteCond %{REQUEST_FILENAME} -d
+  RewriteRule ^ - [L]
+
+  # 3) SPA fallback
+  RewriteRule ^ index.html [L]
+</IfModule>
+
+# جلوگیری از دسترسی مستقیم به فایل‌های حساس اگر روزی به webroot اضافه شدند
+<FilesMatch "^(config\.|.*\.(sql|log|bak|old|ini|sh|lock))$">
+  Require all denied
+</FilesMatch>
+
+# کش‌گذاری امن برای assetهای build (هشدار: index.html هرگز کش نشود)
+<IfModule mod_expires.c>
+  ExpiresActive On
+  ExpiresByType text/css "access plus 1 year"
+  ExpiresByType application/javascript "access plus 1 year"
+  ExpiresByType image/png "access plus 1 year"
+  ExpiresByType image/svg+xml "access plus 1 year"
+  ExpiresByType application/manifest+json "access plus 1 hour"
+</IfModule>
+<FilesMatch "^index\.html$">
+  <IfModule mod_expires.c>
+    ExpiresActive Off
+  </IfModule>
+  Header set Cache-Control "no-store"
+</FilesMatch>

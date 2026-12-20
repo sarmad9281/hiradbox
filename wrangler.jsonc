@@ -22,4 +22,6 @@
       "migrations_dir": "migrations"
     }
   ]
+  // متغیرهای dev فقط در .dev.vars (gitignored) — هرگز در این فایل production:
+  // SESSION_SECRET و هر تنظیم محیطی دیگر با `wrangler secret put SESSION_SECRET` روی deploy واقعی.
 }

@@ -1,0 +1,20 @@
+[
+ {
+  "results": [
+   {
+    "key": "board_trim_mm",
+    "value": "15",
+    "updated_at": "2026-01-01T00:00:00.000Z",
+    "updated_by": null
+   },
+   {
+    "key": "company_name",
+    "value": "هیراد باکس",
+    "updated_at": "2026-01-01T00:00:00.000Z",
+    "updated_by": null
+   }
+  ],
+  "success": true,
+  "meta": {}
+ }
+]

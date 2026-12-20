@@ -1,0 +1,27 @@
+[
+ {
+  "results": [
+   {
+    "id": "11111111-1111-4111-8111-111111111111",
+    "username": "owner_mig",
+    "full_name": "مالک انتقال",
+    "password_hash": "$2y$10$abcdefghijklmnopqrstuv",
+    "password_salt": "saltsalt",
+    "password_iterations": 310000,
+    "role": "admin",
+    "active": 1,
+    "failed_attempts": 0,
+    "locked_until": null,
+    "last_login_at": null,
+    "created_at": "2026-01-01T00:00:00.000Z",
+    "updated_at": "2026-01-01T00:00:00.000Z",
+    "is_primary": 1,
+    "permissions": "[\"manage_users\",\"view_quotes\"]",
+    "primary_set_at": "2026-01-01T00:00:00.000Z",
+    "is_primary_flag": 1
+   }
+  ],
+  "success": true,
+  "meta": {}
+ }
+]
