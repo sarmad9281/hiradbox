@@ -76,7 +76,7 @@ function scrub(value: Json): Json {
         || k === 'csrfToken' || k === 'expiresAt' || k === 'time' || k === 'token'
         || k === 'actorId' || k === 'actorName' || k === 'userId' || k === 'revisionOf'
         || k === 'entityId' || k === 'customerId' || k === 'boardRateId' || k === 'coverRateId'
-        || k === 'createdBy' || k === 'finalizedBy' || k === 'primaryUserId') {
+        || k === 'createdBy' || k === 'finalizedBy' || k === 'primaryUserId' || k === 'previousId') {
         continue;
       }
       out[k] = scrub(v);

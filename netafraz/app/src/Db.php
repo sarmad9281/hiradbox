@@ -150,7 +150,10 @@ final class Db
                 $entry['entityType'],
                 $entry['entityId'] ?? null,
                 array_key_exists('details', $entry) && $entry['details'] !== null
-                    ? json_encode($entry['details'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)
+                    ? json_encode(
+                        $entry['details'] === [] ? (object) [] : $entry['details'],
+                        JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES,
+                    )
                     : null,
                 $entry['ip'] ?? null,
                 Support\Util::nowIso(),

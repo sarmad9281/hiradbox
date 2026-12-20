@@ -148,6 +148,9 @@ jobs:
           extensions: pdo_mysql
           coverage: none
 
+      - name: Syntax-check PHP sources
+        run: find netafraz -name '*.php' -print0 | xargs -0 -n1 php -l
+
       - name: Test MariaDB migration and import safety
         env:
           MIGRATE_TEST: '1'
