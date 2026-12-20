@@ -1,3 +1,5 @@
+/* eslint-disable @typescript-eslint/no-require-imports, no-undef */
+// اسکریپت node مستقل (CommonJS) — با `node tests/fixtures/mock-release-server.cjs <port>` اجرا می‌شود
 // سرور mock برای تست‌های دانلود release (پروسهٔ جدا — تا spawnSync مسدودش نکند)
 const http = require('http');
 const shaC = 'c'.repeat(40), shaD = 'd'.repeat(40);
