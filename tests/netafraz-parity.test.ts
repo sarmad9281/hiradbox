@@ -76,7 +76,8 @@ function scrub(value: Json): Json {
         || k === 'csrfToken' || k === 'expiresAt' || k === 'time' || k === 'token'
         || k === 'actorId' || k === 'actorName' || k === 'userId' || k === 'revisionOf'
         || k === 'entityId' || k === 'customerId' || k === 'boardRateId' || k === 'coverRateId'
-        || k === 'createdBy' || k === 'finalizedBy' || k === 'primaryUserId' || k === 'previousId') {
+        || k === 'createdBy' || k === 'finalizedBy' || k === 'primaryUserId' || k === 'previousId'
+        || k === 'previousPrimaryId') {
         continue;
       }
       out[k] = scrub(v);
@@ -492,5 +493,51 @@ d('parity: D1 (wrangler) vs PHP (MariaDB)', () => {
     // ۷) چاپ مشتری + پرینت بعد از نهایی + audit (اسکراب actor/id)
     await expectPair('customer-print', ...(await pair('GET', `/api/quotes/${idA}/customer-print`, `/api/quotes/${idB}/customer-print`)));
     await expectPair('audit', ...(await pair('GET', '/api/audit', '/api/audit')));
+  });
+
+  it('انتقال حساب اصلی و وضعیت دسترسی پس از انتقال در هر دو backend یکسان است', async () => {
+    const userBody = {
+      fullName: 'مدیر جدید parity', username: 'parity_next_primary',
+      password: 'ParityNext1234!', role: 'admin',
+    };
+    const [createdD1, createdPhp] = await Promise.all([
+      call(D1_BASE, 'POST', '/api/users', { body: userBody, cookie: d1.cookie, csrf: d1.csrf }),
+      call(PHP_BASE, 'POST', '/api/users', { body: userBody, cookie: php.cookie, csrf: php.csrf }),
+    ]);
+    expect(createdD1.status).toBe(201);
+    expect(createdPhp.status).toBe(201);
+    expect(scrub(createdD1.body)).toEqual(scrub(createdPhp.body));
+    const targetD1 = dataString(createdD1.body, 'id');
+    const targetPhp = dataString(createdPhp.body, 'id');
+    const transferBody = { userId: targetD1, password: 'ParityTest1234!', acknowledged: true };
+    const transferBodyPhp = { userId: targetPhp, password: 'ParityTest1234!', acknowledged: true };
+    const [transferD1, transferPhp] = await Promise.all([
+      call(D1_BASE, 'POST', '/api/access/primary', { body: transferBody, cookie: d1.cookie, csrf: d1.csrf }),
+      call(PHP_BASE, 'POST', '/api/access/primary', { body: transferBodyPhp, cookie: php.cookie, csrf: php.csrf }),
+    ]);
+    expect(transferD1.status).toBe(200);
+    expect(transferPhp.status).toBe(200);
+    expect(scrub(transferD1.body)).toEqual(scrub(transferPhp.body));
+
+    const [newLoginD1, newLoginPhp] = await Promise.all([
+      call(D1_BASE, 'POST', '/api/auth/login', { body: { username: 'parity_next_primary', password: 'ParityNext1234!' } }),
+      call(PHP_BASE, 'POST', '/api/auth/login', { body: { username: 'parity_next_primary', password: 'ParityNext1234!' } }),
+    ]);
+    const newSessionD1 = sessionFromResponse(newLoginD1);
+    const newSessionPhp = sessionFromResponse(newLoginPhp);
+    const [oldStatusD1, oldStatusPhp, newStatusD1, newStatusPhp] = await Promise.all([
+      call(D1_BASE, 'GET', '/api/access/status', { cookie: d1.cookie }),
+      call(PHP_BASE, 'GET', '/api/access/status', { cookie: php.cookie }),
+      call(D1_BASE, 'GET', '/api/access/status', { cookie: newSessionD1.cookie }),
+      call(PHP_BASE, 'GET', '/api/access/status', { cookie: newSessionPhp.cookie }),
+    ]);
+    expect(oldStatusD1.status).toBe(200);
+    expect(oldStatusPhp.status).toBe(200);
+    expect(scrub(oldStatusD1.body)).toEqual(scrub(oldStatusPhp.body));
+    expect(scrub(newStatusD1.body)).toEqual(scrub(newStatusPhp.body));
+    const oldStatus = dataOf(oldStatusD1.body) as { isPrimary?: Json };
+    const newStatus = dataOf(newStatusD1.body) as { isPrimary?: Json };
+    expect(oldStatus.isPrimary).toBe(false);
+    expect(newStatus.isPrimary).toBe(true);
   });
 });
