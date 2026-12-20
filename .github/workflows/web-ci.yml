@@ -115,6 +115,9 @@ jobs:
     needs: quality
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # انتشار GitHub Release (asset عمومیِ غیرقابل‌تغییر برای نصب Cron) نیازمند write روی contents
+    permissions:
+      contents: write
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -171,6 +174,69 @@ jobs:
             dist-release/*.tar.gz.sha256
           if-no-files-found: error
           retention-days: 30
+
+      # ---------- انتشار بسته به‌عنوان GitHub Release asset عمومی و غیرقابل‌تغییر ----------
+      # نام/متادیتا = SHA دقیقِ همین کامیت؛ فقط روی push (PR هرگز release نسازد)
+      - name: Publish package as GitHub Release (immutable asset)
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="release-${GITHUB_SHA}"
+          ASSET="dist-release/hiradbox-${GITHUB_SHA}.tar.gz"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "release $TAG already exists — انتشار تکراری انجام نشد (idempotent)"
+          else
+            gh release create "$TAG" "$ASSET" \
+              --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" \
+              --title "hiradbox ${GITHUB_SHA}" \
+              --notes "بستهٔ قابل استقرار hiradbox از commit ${GITHUB_SHA}. نصب توسط Cron با تأیید digest ثبت‌شده در GitHub API (trust anchor مستقل)."
+          fi
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" \
+            --json tagName,assets --jq '.tagName + " | " + (.assets | map(.name) | join(","))'
+
+      # ---------- انتقال آزمایشی end-to-end: دریافت از Release + نصب + rollback ----------
+      # همان مسیر Cron: بدون Node، با trust anchor = digest از GitHub API
+      - name: E2E install from GitHub Release + rollback (transfer rehearsal)
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="release-${GITHUB_SHA}"
+          API="https://api.github.com/repos/${GITHUB_REPOSITORY}/releases/tags/${TAG}"
+          echo "waiting for asset digest in GitHub API..."
+          READY=""
+          for i in $(seq 1 20); do
+            if curl -fsSL -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" "$API" \
+                | grep -q '"digest": *"sha256:'; then
+              READY=1; break
+            fi
+            sleep 3
+          done
+          if [ -z "$READY" ]; then
+            echo "::error title=Digest unavailable::digest asset در API گیت‌هاب ظاهر نشد"
+            exit 1
+          fi
+          export HOME="$RUNNER_TEMP/e2e-home"
+          export APP_ROOT="$RUNNER_TEMP/e2e-app"
+          mkdir -p "$HOME" "$APP_ROOT"
+          # ۱) دریافت + تأیید digest API + نصب (بدون Node)
+          bash netafraz/deploy/run-release.sh \
+            SHA="$GITHUB_SHA" TAG="$TAG" RELEASE="$GITHUB_REPOSITORY" GITHUB_API_BASE=https://api.github.com
+          grep -q '"result":"ok"' "$APP_ROOT/var/logs/deploy-status.json"
+          # ۲) محتوای نصب‌شده واقعاً همان بسته است (assetهای Vite)
+          grep -q 'index-.*\.js' "$APP_ROOT/public_html/index.html"
+          # ۳) rollback به نسخهٔ قبلی
+          bash netafraz/deploy/run-release.sh --rollback
+          grep -q '"result":"rollback_ok"' "$APP_ROOT/var/logs/deploy-status.json"
+          grep -q 'HIRADBOX_PLACEHOLDER' "$APP_ROOT/public_html/index.html"
+          echo "e2e: release install + verify + rollback OK"
 
   production-smoke:
     name: Check the deployed production site

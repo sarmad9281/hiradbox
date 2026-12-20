@@ -115,6 +115,25 @@ function readIfExists(p: string): string {
   return fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : '';
 }
 
+let tarballs: { built: string; placeholder: string; corrupt: string; wrongSha: string; missing: string };
+
+/** فایل‌های «میزبان» mock: بسته + sidecar (برای دانلود URL و حالت RELEASE) */
+function ensureHostFiles(): string {
+  const hostDir = path.join(REPO_ROOT, 'tmp/release-mock-files');
+  fs.rmSync(hostDir, { recursive: true, force: true });
+  fs.mkdirSync(hostDir, { recursive: true });
+  fs.copyFileSync(tarballs.built, path.join(hostDir, `hiradbox-${SHA}.tar.gz`));
+  fs.copyFileSync(`${tarballs.built}.sha256`, path.join(hostDir, `hiradbox-${SHA}.tar.gz.sha256`));
+  return hostDir;
+}
+
+/** کنترل رفتار mock-GitHub-API (فایل override داخل دایرکتوری میزبان) */
+function setApiOverride(hostDir: string, obj: Record<string, unknown> | null): void {
+  const f = path.join(hostDir, 'mock-override.json');
+  if (obj === null) fs.rmSync(f, { force: true });
+  else fs.writeFileSync(f, JSON.stringify(obj));
+}
+
 /** sidecar سالم برای بستهٔ دست‌کاری‌شده — تا اعتبارسنجی checksum رد شود و تست، لایهٔ خودش را بسنجد */
 function writeSidecar(tarPath: string): void {
   const hash = execFileSync('sha256sum', [tarPath], { encoding: 'utf8' }).split(/\s+/)[0];
@@ -122,7 +141,6 @@ function writeSidecar(tarPath: string): void {
 }
 
 describe('release installer: failure injection + build واقعی/حفظ uploads/rollback', () => {
-  let tarballs: { built: string; placeholder: string; corrupt: string; wrongSha: string; missing: string };
   let mockServer: ChildProcess;
   let baseUrl: string;
 
@@ -356,13 +374,82 @@ describe('release installer: failure injection + build واقعی/حفظ uploads
     expect(readIfExists(path.join(SANDBOX, 'app/config/config.local.php'))).toContain('local');
   });
 
+  it('e2e Release: دریافت از GitHub API + تأیید digest مستقل + نصب موفق (بدون Node)', () => {
+    const hostDir = ensureHostFiles();
+    const r = run([`SHA=${SHA}`, 'RELEASE=sarmad9281/hiradbox', `TAG=release-${SHA}`], {
+      GITHUB_API_BASE: baseUrl,
+    });
+    expect(r.code, `exit=${r.code}`).toBe(0);
+    expect(r.status?.result).toBe('ok');
+    expect(r.status?.sha).toBe(SHA);
+    expect(readIfExists(path.join(SANDBOX, 'public_html/index.html'))).not.toContain('HIRADBOX_PLACEHOLDER');
+    expect(readIfExists(path.join(SANDBOX, 'public_html/uploads/user-upload.txt'))).toBe('keep-me');
+    const log = readIfExists(path.join(SANDBOX, 'var/logs/deploy.log'));
+    expect(log).toContain('verified against GitHub API digest');
+    expect(log).toContain('manifest ok');
+    setApiOverride(hostDir, null);
+  });
+
+  it('Release: digest ناهماهنگ با API (trust anchor) → کد ۶۶ + نسخه دست‌نخورده', () => {
+    const hostDir = ensureHostFiles();
+    setApiOverride(hostDir, { digest: 'sha256:' + '0'.repeat(64) });
+    const r = run([`SHA=${SHA}`, 'RELEASE=sarmad9281/hiradbox', 'TAG=release-' + SHA], {
+      GITHUB_API_BASE: baseUrl,
+    });
+    expect(r.code).toBe(66);
+    expect(r.status?.result).toBe('checksum_mismatch');
+    // نصب قبلی (e2e بالا) دست‌نخورده ماند
+    expect(readIfExists(path.join(SANDBOX, 'public_html/index.html'))).not.toContain('HIRADBOX_PLACEHOLDER');
+    setApiOverride(hostDir, null);
+  });
+
+  it('Release: TAG بدون SHA / tag_name ناهماهنگ → کد ۶۶', () => {
+    const hostDir = ensureHostFiles();
+    // TAG بدون SHA: همان ابتدا رد می‌شود
+    expect(run([`SHA=${SHA}`, 'RELEASE=sarmad9281/hiradbox', 'TAG=v1.0']).code).toBe(66);
+    // tag_name پاسخ API با TAG نمی‌خواند
+    setApiOverride(hostDir, { tag_name: 'release-' + 'e'.repeat(40) });
+    const r = run([`SHA=${SHA}`, 'RELEASE=sarmad9281/hiradbox', 'TAG=release-' + SHA], {
+      GITHUB_API_BASE: baseUrl,
+    });
+    expect(r.code).toBe(66);
+    expect(r.status?.result).toBe('release_mismatch');
+    setApiOverride(hostDir, null);
+  });
+
+  it('Release: digest در API نیست → کد ۶۶ (بدون trust anchor نصب نمی‌شود)', () => {
+    const hostDir = ensureHostFiles();
+    setApiOverride(hostDir, { omit_digest: true });
+    const r = run([`SHA=${SHA}`, 'RELEASE=sarmad9281/hiradbox', 'TAG=release-' + SHA], {
+      GITHUB_API_BASE: baseUrl,
+    });
+    expect(r.code).toBe(66);
+    expect(r.status?.result).toBe('digest_unavailable');
+    setApiOverride(hostDir, null);
+  });
+
+  it('Release: asset غایب در release → کد ۶۶', () => {
+    const hostDir = ensureHostFiles();
+    setApiOverride(hostDir, { omit_asset: true });
+    const r = run([`SHA=${SHA}`, 'RELEASE=sarmad9281/hiradbox', 'TAG=release-' + SHA], {
+      GITHUB_API_BASE: baseUrl,
+    });
+    expect(r.code).toBe(66);
+    expect(r.status?.result).toBe('asset_missing');
+    setApiOverride(hostDir, null);
+  });
+
+  it('Release: rollback پس از نصب release → برگشت نسخهٔ قبلی', () => {
+    const r = run(['--rollback']);
+    expect(r.code).toBe(0);
+    expect(r.status?.result).toBe('rollback_ok');
+    // نسخهٔ قبل از اولین نصب release (placeholder) برگشت
+    expect(readIfExists(path.join(SANDBOX, 'public_html/index.html'))).toContain('HIRADBOX_PLACEHOLDER');
+  });
+
   it('e2e Cron: دانلود از URL + تأیید .sha256 مستقل + نصب موفق', () => {
     // شبیه‌سازی جریان واقعی: بسته + sidecar روی «میزبان» (mock با آرگومان دایرکتوری)
-    const hostDir = path.join(REPO_ROOT, 'tmp/release-mock-files');
-    fs.rmSync(hostDir, { recursive: true, force: true });
-    fs.mkdirSync(hostDir, { recursive: true });
-    fs.copyFileSync(tarballs.built, path.join(hostDir, `hiradbox-${SHA}.tar.gz`));
-    fs.copyFileSync(`${tarballs.built}.sha256`, path.join(hostDir, `hiradbox-${SHA}.tar.gz.sha256`));
+    ensureHostFiles();
 
     const r = run([`SHA=${SHA}`, `URL=RELEASE_BASE/files/hiradbox-${SHA}.tar.gz`, 'TAG=v-url'], {
       RELEASE_BASE: baseUrl,

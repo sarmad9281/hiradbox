@@ -141,7 +141,39 @@ ls ~/app/public_html/   # فقط api.php، .htaccess، index.html، assets/
 
 ## ۲. انتشار نسخهٔ جدید
 
-### ۲.۱. ساخت بستهٔ انتشار و نصب با `run-release.sh` (روش معمول)
+### ۲.۱. ساخت بستهٔ انتشار و نصب با `run-release.sh`
+
+#### روش پیشنهادی — نصب از GitHub Release (بدون آپلود دستی، بدون Node روی هاست)
+
+بستهٔ هر commit پس از build موفق در CI، به‌عنوان **GitHub Release asset عمومی و
+غیرقابل‌تغییر** با نام `hiradbox-<sha>.tar.gz` و برچسب `release-<sha>` منتشر می‌شود
+( job `packaging` فقط روی push؛ PR هرگز release نمی‌سازد). سپس Cron/مالک بدون هیچ
+آپلود دستی:
+
+```bash
+# نصب (همان مسیر Cron — بدون Node؛ فقط curl + sha256sum + tar):
+~/app/deploy/run-release.sh SHA=<40hex> RELEASE=sarmad9281/hiradbox
+# برچسب پیش‌فرض release-<sha> است؛ TAG دستی فقط اگر بدهید باید شامل همان SHA باشد.
+
+# بازگردانی:
+~/app/deploy/run-release.sh --rollback
+```
+
+**trust anchor (لایهٔ اثبات اصالت):** `digest = sha256:` ثبت‌شده توسط **GitHub API** برای
+همان asset — کانالی کاملاً جدا از خودِ فایل دانلودی (فایل `.sha256` کنارِ همان بسته به
+تنهایی اثبات اصالت نیست). نصب بدون digest معتبر از API متوقف می‌شود (`digest_unavailable`).
+
+| کد | نتیجه (زیرمجموعهٔ ۶۴/۶۵/۶۶) |
+|---|---|
+| ۶۴ | `RELEASE` بدون `owner/repo` یا ترکیب ناسازگار با `PACKAGE`/`URL` |
+| ۶۵ | `release_lookup_failed` — پاسخ API (404/قطع) یا `download_failed` |
+| ۶۶ | `release_mismatch` (TAG بدون SHA یا tag_name ناهماهنگ)، `asset_missing`، `digest_unavailable`، `checksum_mismatch` |
+
+همهٔ این خطاها = **نسخهٔ جاری دست‌نخورده**. جریان کامل (دانلود → تأیید digest → نصب →
+rollback با artifact واقعی) در CI روی هر push با `E2E install from GitHub Release + rollback`
+تمرین می‌شود و به‌صورت محلی با mock-GitHub-API تست می‌شود (`tests/netafraz-release.test.ts`).
+
+#### روش جایگزین — دستی با `PACKAGE=` / `URL=`
 
 **گام A — دریافت بستهٔ تأییدشدهٔ همان commit (بدون نیاز به Node روی هاست):**
 
@@ -242,6 +274,7 @@ tar czf ~/backup/uploads-$(date +%F).tar.gz -C ~/app/public_html uploads
 ## ۵. چک‌لیست امنیتی
 
 - [ ] رمز دیتابیس فقط در `config.local.php` (chmod 640) و جای امن.
+- [ ] secret-scan مخزن (درخت + تاریخچه) تمیز است — `netafraz/docs/SECRET-SCAN.md`.
 - [ ] `sessionSecret` تصادفی و متفاوت از نمونه.
 - [ ] `public_html` فقط فایل‌های عمومی؛ `app/` و `var/` از وب قابل دسترسی نیستند.
 - [ ] HTTPS فعال (Let's Encrypt از DirectAdmin).

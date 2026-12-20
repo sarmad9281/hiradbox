@@ -258,6 +258,122 @@ function nonEmptyTables(PDO $pdo): array
     return $bad;
 }
 
+/**
+ * دریافت همهٔ تعریف‌های FK از information_schema (ستون‌ها + ON DELETE/UPDATE).
+ * دلیل: CREATE TABLE ... LIKE کلیدهای خارجی را کپی نمی‌کند (فقط indexها) و RENAME TABLE
+ * هنگام swap، FKهای مرجع را به‌طرف *_premig می‌چسباند — پس باید قبل از swap ذخیره و
+ * بعد از swap بازسازی شوند.
+ */
+function captureFks(PDO $pdo): array
+{
+    $rows = $pdo->query(
+        "SELECT kcu.TABLE_NAME, kcu.CONSTRAINT_NAME, kcu.COLUMN_NAME, kcu.ORDINAL_POSITION,
+                kcu.REFERENCED_TABLE_NAME, kcu.REFERENCED_COLUMN_NAME,
+                rc.DELETE_RULE, rc.UPDATE_RULE
+         FROM information_schema.KEY_COLUMN_USAGE kcu
+         JOIN information_schema.REFERENTIAL_CONSTRAINTS rc
+           ON rc.CONSTRAINT_SCHEMA = kcu.CONSTRAINT_SCHEMA
+          AND rc.TABLE_NAME = kcu.TABLE_NAME
+          AND rc.CONSTRAINT_NAME = kcu.CONSTRAINT_NAME
+         WHERE kcu.TABLE_SCHEMA = DATABASE() AND kcu.REFERENCED_TABLE_NAME IS NOT NULL
+         ORDER BY kcu.TABLE_NAME, kcu.CONSTRAINT_NAME, kcu.ORDINAL_POSITION"
+    )->fetchAll();
+    $grouped = [];
+    foreach ($rows as $r) {
+        $key = $r['TABLE_NAME'] . "\x00" . $r['CONSTRAINT_NAME'];
+        if (!isset($grouped[$key])) {
+            $grouped[$key] = [
+                'table' => $r['TABLE_NAME'], 'name' => $r['CONSTRAINT_NAME'],
+                'ref' => $r['REFERENCED_TABLE_NAME'], 'del' => $r['DELETE_RULE'], 'upd' => $r['UPDATE_RULE'],
+                'cols' => [], 'refcols' => [],
+            ];
+        }
+        $grouped[$key]['cols'][] = $r['COLUMN_NAME'];
+        $grouped[$key]['refcols'][] = $r['REFERENCED_COLUMN_NAME'];
+    }
+    $out = ['out' => [], 'in' => []];
+    foreach ($grouped as $c) {
+        if (in_array($c['table'], ORDER, true)) {
+            $out['out'][$c['table']][$c['name']] = $c;      // خروجی: جدول‌های ما → والد
+        } elseif (in_array($c['ref'], ORDER, true)) {
+            $out['in'][] = $c;                              // ورودی: جدول غیرمنتقل‌شده (مثل sessions) → جدول ما
+        }
+    }
+    return $out;
+}
+
+function fkAddSql(string $table, array $c): string
+{
+    return sprintf(
+        'ALTER TABLE `%s` ADD CONSTRAINT `%s` FOREIGN KEY (`%s`) REFERENCES `%s` (`%s`) ON DELETE %s ON UPDATE %s',
+        $table,
+        $c['name'],
+        implode('`,`', $c['cols']),
+        $c['ref'],
+        implode('`,`', $c['refcols']),
+        $c['del'],
+        $c['upd']
+    );
+}
+
+/**
+ * نام FK در MariaDB «در سراسر schema» یکتا است (errno 121) — پس جدول‌های پشتیبان (*_premig)
+ * نمی‌توانند همزمان همان نام‌ها را داشته باشند. پشتیبان = داده + index (بدون محدودیت خارجی).
+ */
+function dropFksOn(PDO $pdo, string $table, array $names): void
+{
+    foreach ($names as $name) {
+        try {
+            $pdo->exec("ALTER TABLE `$table` DROP FOREIGN KEY `$name`");
+        } catch (Throwable $e) {
+            // نام وجود ندارد — بی‌خطر (idempotent)
+        }
+    }
+}
+
+function addFksOn(PDO $pdo, string $table, array $cons): void
+{
+    foreach ($cons as $c) {
+        $pdo->exec(fkAddSql($table, $c));
+    }
+}
+
+/** FKهای ورودی جدول‌های غیرمنتقل‌شده (مثل sessions→users): RENAME آن‌ها را به premig چسبانده — drop+add برمی‌گرداند */
+function repairInboundFks(PDO $pdo, array $in): int
+{
+    $n = 0;
+    foreach ($in as $c) {
+        try {
+            $pdo->exec("ALTER TABLE `{$c['table']}` DROP FOREIGN KEY `{$c['name']}`");
+        } catch (Throwable $e) {
+            // ممکن است قبلاً درست شده باشد
+        }
+        $pdo->exec(fkAddSql($c['table'], $c));
+        $n++;
+    }
+    return $n;
+}
+
+/**
+ * بازسازی کامل FKها پس از هر نوع swap (import موفق، بازگردانی، بازیابی شکست):
+ * ۱) آزاد کردن نام‌ها از جدول‌های پشتیبان، ۲) ساخت FKهای خروجی روی جدولِ دادهٔ فعلی،
+ * ۳) ترمیم FKهای ورودی. جدول‌های پشتیبان عمداً بدون FK می‌مانند (فقط داده + index).
+ */
+function restoreFksAfterSwap(PDO $pdo, array $fks): int
+{
+    $n = 0;
+    foreach ($fks['out'] as $t => $cons) {
+        dropFksOn($pdo, $t . BACKUP_SUFFIX, array_keys($cons));
+    }
+    foreach ($fks['out'] as $t => $cons) {
+        dropFksOn($pdo, $t, array_keys($cons));
+        addFksOn($pdo, $t, $cons);
+        $n += count($cons);
+    }
+    $n += repairInboundFks($pdo, $fks['in']);
+    return $n;
+}
+
 function tableCounts(PDO $pdo): array
 {
     $out = [];
@@ -320,6 +436,9 @@ if ($doRollback) {
         fwrite(STDERR, "rollback ممکن نیست؛ پشتیان ندارد: " . implode(', ', $missing) . "\n");
         exit(78);
     }
+    // تعریف FKهای «دادهٔ فعلی» (جدول‌هایی که جایگزین می‌شوند) — قبل از جابه‌جایی
+    $fks = captureFks($pdo);
+
     // یک RENAME اتمی چندجدوله: t <-> t_premig برای همه در یک گزاره
     $stmt = 'RENAME TABLE ' . implode(', ', array_merge(...array_map(
         static function (string $t): array {
@@ -331,6 +450,15 @@ if ($doRollback) {
         $pdo->exec($stmt);
     } catch (Throwable $e) {
         fwrite(STDERR, "rollback ناموفق (داده دست‌نخورده): " . $e->getMessage() . "\n");
+        exit(69);
+    }
+    // پس از swap: دادهٔ قبلی سر جای اصلی (در import، FKهایشان حذف/جابه‌جا شده)؛ نام‌های FK
+    // روی جدول‌های جایگزین‌شده است → آزادسازی + بازسازی + ترمیم FKهای ورودی (sessions→users)
+    try {
+        $restored = restoreFksAfterSwap($pdo, $fks);
+        echo "  ✓ $restored محدودیت خارجی روی دادهٔ برگشته بازسازی شد\n";
+    } catch (Throwable $e) {
+        fwrite(STDERR, "⚠️ داده برگشت ولی بازسازی FK ناقص ماند: " . $e->getMessage() . "\n");
         exit(69);
     }
     echo "OK — وضعیت به قبل از import برگشت (پشتیان‌ها = وضعیت فعلیِ جایگزین‌شده).\n";
@@ -392,6 +520,11 @@ if ($dryRun) {
     echo "\nDRY-RUN ok — هیچ نوشتنی انجام نشد.\n";
     exit(0);
 }
+
+// ---------- فاز ۳٫۵: ذخیرهٔ تعریف FKها (پیش از هر جابه‌جایی — فقط خواندن) ----------
+$fks = captureFks($pdo);
+$fkCount = array_sum(array_map('count', $fks['out'])) + count($fks['in']);
+echo "== فاز ۳٫۵: تعریف $fkCount محدودیت خارجی ذخیره شد\n";
 
 // ---------- فاز ۴: staging ----------
 echo "== فاز ۴: ساخت staging و درج (شکست اینجا = دادهٔ قبلی دست‌نخورده)\n";
@@ -461,6 +594,49 @@ try {
         $pdo->exec('SET FOREIGN_KEY_CHECKS=1');
     } catch (Throwable) { /* بی‌خطر */ }
     fwrite(STDERR, "شکست در swap (دادهٔ قبلی حفظ شد): " . $e->getMessage() . "\n");
+    exit(69);
+}
+
+// ---------- فاز ۵٫۵: بازسازی Foreign Keyها ----------
+// CREATE TABLE ... LIKE کلیدهای خارجی را کپی نمی‌کند (فقط indexها را)؛ RENAME فاز ۵ هم
+// FKهای مرجع را به‌طرف *_premig می‌چسباند؛ و نام FK در سراسر schema یکتا است (errno 121).
+// پس: نام‌ها اول از پشتیبان‌ها آزاد می‌شوند، بعد روی جدول‌های جدید ساخته می‌شوند و
+// FKهای ورودیِ جدول‌های غیرمنتقل‌شده (sessions→users) ترمیم می‌شوند.
+// شکست در هر مرحله = بازیابی کامل (swap معکوس + بازسازی FK روی دادهٔ قبلی) و خروج ۶۹.
+echo "== فاز ۵٫۵: بازسازی Foreign Keyها\n";
+try {
+    $restored = restoreFksAfterSwap($pdo, $fks);
+    $stray = (int) $pdo->query(
+        "SELECT COUNT(*) FROM information_schema.REFERENTIAL_CONSTRAINTS
+         WHERE CONSTRAINT_SCHEMA = DATABASE()
+           AND REFERENCED_TABLE_NAME LIKE '%\\_premig'
+           AND TABLE_NAME NOT LIKE '%\\_premig'"
+    )->fetchColumn();
+    if ($stray > 0) {
+        throw new RuntimeException("$stray محدودیت خارجی هنوز به جدول‌های پشتیبان اشاره می‌کند");
+    }
+    echo "  ✓ $restored محدودیت خارجی بازسازی و تأیید شد (پشتیبان‌ها: داده + index، بدون FK)\n";
+} catch (Throwable $e) {
+    // بازیابی: حذف FKهای نیمه‌ساختهٔ جدول‌های جدید → swap معکوس → بازسازی روی دادهٔ قبلی
+    fwrite(STDERR, "شکست در بازسازی FK: " . $e->getMessage() . "\n");
+    foreach ($fks['out'] as $t => $cons) {
+        dropFksOn($pdo, $t, array_keys($cons));
+    }
+    repairInboundFks($pdo, $fks['in']);
+    try {
+        $back = [];
+        foreach (ORDER as $t) {
+            $back[] = "`$t` TO `{$t}__rb_tmp`";
+            $back[] = "`{$t}" . BACKUP_SUFFIX . "` TO `$t`";
+            $back[] = "`{$t}__rb_tmp` TO `{$t}" . BACKUP_SUFFIX . "`";
+        }
+        $pdo->exec('RENAME TABLE ' . implode(', ', $back));
+        $restoredBack = restoreFksAfterSwap($pdo, $fks);
+        echo "  ✓ وضعیت قبل از import برگشت و $restoredBack محدودیت خارجی روی دادهٔ قبلی بازسازی شد\n";
+    } catch (Throwable $er) {
+        fwrite(STDERR, "⚠️ بازیابی پس از شکست ناقص ماند (داده در جای خود است؛ FK را دستی بررسی کنید): " . $er->getMessage() . "\n");
+    }
+    fwrite(STDERR, "شکست در بازسازی FK — دادهٔ قبلی حفظ شد (کد ۶۹)\n");
     exit(69);
 }
 

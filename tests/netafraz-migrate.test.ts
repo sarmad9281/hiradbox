@@ -113,6 +113,47 @@ function seedMarker(db: string): void {
   sql(db, `INSERT INTO app_settings (\`key\`, value, updated_at) VALUES ('preexisting_marker', 'قبلی', '2020-01-01T00:00:00.000Z')`);
 }
 
+/** جدول‌هایی که اثرانگشت schema باید شامل شود (۹ جدول مهاجرت + sessions که FK به users دارد) */
+const SCHEMA_TABLES = [...TABLES, 'sessions'];
+/**
+ * اثرانگشت schema بدون خطوط FK: ستون‌ها/نوع/CHECK/index/PK/UNIQUE عیناً مقایسه می‌شوند.
+ * خطوط `CONSTRAINT fk_* FOREIGN KEY` حذف می‌شوند چون ترتیب افزودنِ مجددشان پس از
+ * بازسازی ممکن است با ترتیب فایل مهاجرت فرق کند — جزئیات خودِ FKها با fkFingerprint جدا مقایسه می‌شود.
+ */
+function schemaFingerprint(db: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const t of SCHEMA_TABLES) {
+    // خروجی mysql حروف \n لترال دارد (نه newline واقعی) — اول تبدیل
+    const create = (sql(db, `SHOW CREATE TABLE \`${t}\``).split('\t').pop() ?? '').replace(/\\n/g, '\n');
+    const rest: string[] = [];
+    const indexes: string[] = [];
+    for (const line of create.split('\n')) {
+      // خطوط FK حذف (ترتیب افزودن ممکن است فرق کند — جزئیات با fkFingerprint)؛
+      // خطوط index جدا و مرتب می‌شوند (ترتیب نمایش تضمین نیست، مجموعه باید برابر باشد)
+      if (/^\s+CONSTRAINT `fk_/.test(line)) continue;
+      if (/^\s+(PRIMARY KEY|UNIQUE KEY|KEY) /.test(line)) indexes.push(line.trim().replace(/,$/, ''));
+      else rest.push(line.replace(/,\s*$/, ''));
+    }
+    out[t] = `${rest.join('\n')}\n-- indexes --\n${indexes.sort().join('\n')}`;
+  }
+  return out;
+}
+
+/** اثرانگشت دقیق FKها (نام، ستون‌ها، والد، ON DELETE/UPDATE) — برای پیام خطای شفاف‌تر */
+function fkFingerprint(db: string): string {
+  return sql(
+    db,
+    `SELECT kcu.TABLE_NAME, kcu.CONSTRAINT_NAME, kcu.COLUMN_NAME, kcu.REFERENCED_TABLE_NAME,
+            kcu.REFERENCED_COLUMN_NAME, rc.DELETE_RULE, rc.UPDATE_RULE
+     FROM information_schema.KEY_COLUMN_USAGE kcu
+     JOIN information_schema.REFERENTIAL_CONSTRAINTS rc
+       ON rc.CONSTRAINT_SCHEMA=kcu.CONSTRAINT_SCHEMA AND rc.TABLE_NAME=kcu.TABLE_NAME AND rc.CONSTRAINT_NAME=kcu.CONSTRAINT_NAME
+     WHERE kcu.TABLE_SCHEMA='${db}' AND kcu.REFERENCED_TABLE_NAME IS NOT NULL
+       AND kcu.TABLE_NAME IN (${SCHEMA_TABLES.map((t) => `'${t}'`).join(',')})
+     ORDER BY kcu.TABLE_NAME, kcu.CONSTRAINT_NAME, kcu.ORDINAL_POSITION`,
+  );
+}
+
 function markerIntact(db: string): boolean {
   return (
     sql(db, `SELECT COUNT(*) FROM counters WHERE name='preexisting_marker'`) === '1' &&
@@ -147,9 +188,11 @@ d('انتقال ایمن D1 → MariaDB (import-d1.php)', () => {
     fs.mkdirSync(WORK, { recursive: true });
   }, 60_000);
 
-  it('مسیر سالم: تعداد برابر + شناسه‌ها + فارسی + ستون generated', () => {
+  it('مسیر سالم: تعداد برابر + شناسه‌ها + فارسی + ستون generated + schema/FK دست‌نخورده', () => {
     const db = 'migtest_happy';
     createCaseDb(db);
+    const baseSchema = schemaFingerprint(db); // اثرانگشت schema قبل از import (شامل sessions→users)
+    const baseFks = fkFingerprint(db);
     const dir = freshFixtureDir('happy');
     const r = importInto(db, dir);
     expect(r.code, r.out).toBe(0);
@@ -168,11 +211,63 @@ d('انتقال ایمن D1 → MariaDB (import-d1.php)', () => {
     expect(sql(db, `SELECT is_primary_flag FROM users`)).toBe('1');
     // گزارش: پشتیبان premig ساخته شد
     expect(r.out).toContain('_premig');
+    expect(r.out).toContain('بازسازی');
     expect(noLeftoverTables(db)).toBe(false); // premig عمداً باقی است (backup)
-    // cleanup
+
+    // --- قرارداد FK (بازبینی ۲): schema بعد از import باید عین قبل باشد ---
+    // (SHOW CREATE شامل CHECKها، indexها، PK/UNIQUE و متن FKهاست؛ sessions هم عمداً
+    //  کنترل می‌شود چون RENAME معمولاً FK آن را به users_premig می‌چسباند)
+    const afterSchema = schemaFingerprint(db);
+    expect(afterSchema).toEqual(baseSchema);
+    expect(fkFingerprint(db)).toEqual(baseFks);
+    expect(r.out).toContain('محدودیت خارجی');
+
+    // --- رفتار ON DELETE پس از import ---
+    // RESTRICT: حذف مشتریِ دارای سفارش باید خطای FK بدهد و سفارش بماند
+    let restrictFired = false;
+    try {
+      sql(db, `DELETE FROM customers WHERE id='22222222-2222-4222-8222-222222222222'`);
+    } catch {
+      restrictFired = true;
+    }
+    expect(restrictFired).toBe(true);
+    expect(sql(db, `SELECT COUNT(*) FROM quotes`)).toBe('1');
+    // RESTRICT (ورودی): حذف کاربرِ سازندهٔ سفارش باید با FK متوقف شود (سفارش هنوز هست)
+    let userRestrict = false;
+    try {
+      sql(db, `DELETE FROM users WHERE id='11111111-1111-4111-8111-111111111111'`);
+    } catch {
+      userRestrict = true;
+    }
+    expect(userRestrict).toBe(true);
+    expect(sql(db, `SELECT COUNT(*) FROM users`)).toBe('1');
+    // CASCADE: حذف سفارش → snapshotهایش پاک شوند
+    sql(db, `DELETE FROM quotes WHERE id='66666666-6666-4666-8666-666666666666'`);
+    expect(sql(db, `SELECT COUNT(*) FROM quote_snapshots`)).toBe('0');
+    // SET NULL: حذف کاربرِ فقط‌لاگ → actor_id در audit_logs صفر نشود، NULL شود
+    sql(
+      db,
+      `INSERT INTO users (id, username, full_name, password_hash, password_salt, password_iterations, role, active,
+        failed_attempts, created_at, updated_at, is_primary, permissions)
+       VALUES ('99999999-9999-4999-8999-999999999999', 'audit_only_user', 'کاربر فقط لاگ',
+         'h', 's', 1000, 'staff', 1, 0, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z', 0, '[]')`,
+    );
+    sql(
+      db,
+      `INSERT INTO audit_logs (id, actor_id, actor_name, action, entity_type, entity_id, created_at)
+       VALUES ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', '99999999-9999-4999-8999-999999999999',
+         'کاربر فقط لاگ', 'test.action', 'user', '99999999-9999-4999-8999-999999999999', '2026-01-01T00:00:00.000Z')`,
+    );
+    sql(db, `DELETE FROM users WHERE id='99999999-9999-4999-8999-999999999999'`);
+    expect(sql(db, `SELECT actor_id FROM audit_logs WHERE id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'`)).toBe('NULL');
+
+    // cleanup پشتیبان‌ها (اگر FK به premig چسبیده بود، اینجا شکست می‌خورد)
     expect(runImport([`--config=${writeConfig(db)}`, '--cleanup-backup']).code).toBe(0);
     expect(noLeftoverTables(db)).toBe(true);
-  }, 120_000);
+    // sessions بعد از حذف پشتیبان هم باید به users اشاره کند
+    expect(fkFingerprint(db)).toContain('sessions\tfk_sessions_user');
+    expect(fkFingerprint(db)).not.toContain('_premig');
+  }, 180_000);
 
   it('فایل مفقود → توقف (نه جدول خالی) + دادهٔ قبلی حفظ', () => {
     const db = 'migtest_missing';

@@ -6,6 +6,7 @@
 #
 # مصرف (مالک در DirectAdmin Cron یا دستی):
 #   ~/app/deploy/run-release.sh SHA=<40hex> [TAG=<برچسب>] PACKAGE=/مسیر/بسته.tar.gz
+#   ~/app/deploy/run-release.sh SHA=<40hex> [TAG=release-<40hex>] RELEASE=owner/repo
 #   ~/app/deploy/run-release.sh SHA=<40hex> [TAG=<برچسب>] URL=https://…/بسته.tar.gz
 #   ~/app/deploy/run-release.sh --rollback
 #
@@ -18,9 +19,11 @@
 #     هیچ توکنی در URL، فرمان، لاگ یا فایل مخزن نگرفته و ذخیره نمی‌شود.
 #   - قفل flock: اجرای همزمان → خروج بی‌صدا با کد ۷5.
 #   - دانلود/استخراج/اعتبارسنجی خراب → حذف staging، خروج غیرصفر، نسخهٔ جاری دست‌نخورده.
-#   - تأیید رمزنگارانهٔ اتصال به commit: (۱) .sha256 جداگانه از کانال مستقل + (۲) نام ریشه
-#     دقیقاً hiradbox-<SHA> + (۳) MANIFEST.sha256 داخل بسته (hash همهٔ فایل‌ها پس از استخراج).
-#     بدون فایل .sha256 نصب متوقف می‌شود (missing_checksum).
+#   - تأیید رمزنگارانهٔ اتصال به commit (سه لایه + trust anchor):
+#     حالت RELEASE: (۱) «digest» ثبت‌شده در API گیت‌هاب (کانال مستقل از فایل دانلودی) +
+#     (۲) نام asset و TAG شامل SHA دقیق + (۳) نام ریشه hiradbox-<SHA> و MANIFEST داخل بسته.
+#     حالت PACKAGE/URL: (۱) فایل .sha256 جداگانه (بدون آن = missing_checksum) + (۲)+(۳) مثل بالا.
+#     checksum کنارِ همان بسته به‌تنهایی اثبات اصالت نیست.
 #   - swap اتمیک با mv + rollback فوری؛ config.local.php و var/ جایگزین نمی‌شوند؛
 #     public_html/uploads در هر سه حالت (موفق/شکست/rollback) حفظ می‌شود.
 #   - وضعیت: var/status.json (غیرعمومی)؛ لاگ: var/logs/deploy.log.
@@ -102,7 +105,7 @@ if [[ "$MODE" == "--rollback" ]]; then
   exit 0
 fi
 
-SHA=""; TAG=""; PACKAGE=""; URL=""
+SHA=""; TAG=""; PACKAGE=""; URL=""; RELEASE=""
 for arg in "$@"; do
   case "$arg" in
     SHA=*)    SHA="${arg#SHA=}" ;;
@@ -110,14 +113,21 @@ for arg in "$@"; do
     PACKAGE=*) PACKAGE="${arg#PACKAGE=}" ;;
     TARBALL=*) PACKAGE="${arg#TARBALL=}" ;;   # نام سابق — همچنان پشتیبانی می‌شود
     URL=*)    URL="${arg#URL=}" ;;
+    RELEASE=*) RELEASE="${arg#RELEASE=}" ;;   # owner/repo — نصب از GitHub Release (بدون توکن، مخزن عمومی)
     REPO=*)   ;;                              # برای سازگاری بی‌صدا پذیرفته می‌شود (دانلود با URL/PACKAGE)
     *) die 64 "usage" "آرگومان نامعتبر: $arg" ;;   # EX_USAGE
   esac
 done
 
 [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || die 64 "usage" "SHA باید 40 کاراکتر hex باشد (شاخهٔ متحرک بدون SHA ممنوع)"
-if [[ -z "$PACKAGE" && -z "$URL" ]]; then
-  die 64 "usage" "منبع بسته لازم است: PACKAGE=/مسیر/بسته.tar.gz یا URL=https://…/بسته.tar.gz (ساخت بسته: npm run release:package)"
+if [[ -n "$RELEASE" ]]; then
+  [[ -z "$PACKAGE" && -z "$URL" ]] || die 64 "usage" "RELEASE با PACKAGE/URL هم‌زمان معنا ندارد"
+  [[ "$RELEASE" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || die 64 "usage" "RELEASE باید به شکل owner/repo باشد"
+  # برچسب release باید commit دقیق را مشخص کند (پیش‌فرض CI: release-<SHA>)
+  TAG="${TAG:-release-$SHA}"
+  [[ "$TAG" == *"$SHA"* ]] || die 66 "release_mismatch" "TAG باید شامل SHA دقیق ($SHA) باشد — metadata اصالت commit را مشخص نمی‌کند"
+elif [[ -z "$PACKAGE" && -z "$URL" ]]; then
+  die 64 "usage" "منبع بسته لازم است: RELEASE=owner/repo | PACKAGE=/مسیر/بسته.tar.gz | URL=https://…/بسته.tar.gz"
 fi
 
 log "START sha=$SHA tag=$TAG src=${PACKAGE:-$URL}"
@@ -138,7 +148,58 @@ if [[ -n "$URL" ]]; then
 fi
 
 TARBALL_PATH="$PACKAGE"
-if [[ -z "$TARBALL_PATH" ]]; then
+if [[ -n "$RELEASE" ]]; then
+  # ---------- حالت RELEASE: دریافت از GitHub Release + تأیید با trust anchor مستقل ----------
+  # trust anchor = «digest» ثبت‌شده توسط API گیت‌هاب برای asset (کانالی جدا از خودِ فایل دانلودی).
+  # checksum کنارِ همان بسته به‌تنهایی اثبات اصالت نیست — پس اینجا از API خوانده می‌شود.
+  TARBALL_PATH="$STAGING/release.tar.gz"
+  mkdir -p "$STAGING"
+  API_BASE="${GITHUB_API_BASE:-https://api.github.com}"
+  API_URL="$API_BASE/repos/$RELEASE/releases/tags/$TAG"
+  CURL_AUTH=()
+  if [[ -n "${GITHUB_TOKEN:-}" ]]; then
+    CURL_AUTH=(-H "Authorization: Bearer ${GITHUB_TOKEN}")   # فقط env؛ هرگز در آرگومان/لاگ
+  fi
+  log "release lookup $API_URL"
+  if ! RELEASE_JSON="$(curl -fsSL --max-time 60 ${CURL_AUTH[@]+"${CURL_AUTH[@]}"} -H "Accept: application/vnd.github+json" "$API_URL" 9>&-)"; then
+    die 65 "release_lookup_failed" "دریافت اطلاعات release از API ممکن نشد (404/قطع/محدودیت): $API_URL" "$SHA" "$TAG"
+  fi
+  # الگوها باید نسبت به فاصله/نبود فاصله بعد از ':' در JSON (فشرده یا pretty) بی‌تفاوت باشند
+  if ! printf '%s' "$RELEASE_JSON" | grep -qE "\"tag_name\"[[:space:]]*:[[:space:]]*\"$TAG\"" ; then
+    die 66 "release_mismatch" "tag_name پاسخ API با TAG درخواستی نمی‌خواند ($TAG)" "$SHA" "$TAG"
+  fi
+  PKG_NAME="hiradbox-$SHA.tar.gz"
+  if ! printf '%s' "$RELEASE_JSON" | grep -qE "\"name\"[[:space:]]*:[[:space:]]*\"$PKG_NAME\"" ; then
+    die 66 "asset_missing" "asset با نام $PKG_NAME در release $TAG نیست (نام بسته باید SHA دقیق را داشته باشد)" "$SHA" "$TAG"
+  fi
+  # بُعدِ بعد از نام asset: digest و browser_download_url همان asset
+  TAIL_JSON="$(printf '%s' "$RELEASE_JSON" | tr -d '\n' | sed -E "s/.*\"name\"[[:space:]]*:[[:space:]]*\"$PKG_NAME\"//")"
+  # «|| true» لازم است: pipefail + نبودِ match (مثلاً digest: null) نباید اسکریپت را بکشد
+  DIGEST="$(printf '%s' "$TAIL_JSON" | grep -oE "\"digest\"[[:space:]]*:[[:space:]]*\"[^\"]*\"" | head -1 | cut -d'"' -f4 || true)"
+  DL_URL="$(printf '%s' "$TAIL_JSON" | grep -oE "\"browser_download_url\"[[:space:]]*:[[:space:]]*\"[^\"]*\"" | head -1 | cut -d'"' -f4 || true)"
+  if [[ ! "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+    die 66 "digest_unavailable" "digest معتبر (sha256) در پاسخ API نیست — تأیید اصالت ممکن نشد؛ نصب متوقف" "$SHA" "$TAG"
+  fi
+  if [[ -z "$DL_URL" ]]; then
+    die 66 "asset_missing" "browser_download_url در پاسخ API نیست" "$SHA" "$TAG"
+  fi
+  log "release asset: $PKG_NAME digest=$DIGEST"
+  if ! curl -fsSL --max-time 300 --retry 2 -o "$TARBALL_PATH.part" "$DL_URL" 9>&-; then
+    rm -f "$TARBALL_PATH.part"
+    die 65 "download_failed" "دانلود asset از GitHub ناموفق (قطع/404) — نسخهٔ جاری دست‌نخورده" "$SHA" "$TAG"
+  fi
+  size_kb=$(du -k "$TARBALL_PATH.part" | cut -f1)
+  if [[ "$size_kb" -lt 10 ]]; then
+    rm -f "$TARBALL_PATH.part"
+    die 65 "download_failed" "فایل دانلودشده خیلی کوچک است (قطع دانلود)" "$SHA" "$TAG"
+  fi
+  mv "$TARBALL_PATH.part" "$TARBALL_PATH"
+  ACTUAL_DIGEST="sha256:$(sha256sum "$TARBALL_PATH" | awk '{print $1}')"
+  if [[ "$ACTUAL_DIGEST" != "$DIGEST" ]]; then
+    die 66 "checksum_mismatch" "sha256 دانلود با digest ثبت‌شده در API گیت‌هاب (trust anchor مستقل) نمی‌خواند" "$SHA" "$TAG"
+  fi
+  log "checksum ok (verified against GitHub API digest)"
+elif [[ -z "$TARBALL_PATH" ]]; then
   TARBALL_PATH="$STAGING/release.tar.gz"
   mkdir -p "$STAGING"
   log "download $FULL_URL"
@@ -157,8 +218,12 @@ fi
 
 [[ -f "$TARBALL_PATH" ]] || die 65 "download_failed" "فایل بسته یافت نشد: $TARBALL_PATH" "$SHA" "$TAG"
 
-# ---------- checksum مستقل (کانال جدا از خودِ بسته) ----------
+# ---------- checksum مستقل (کانال جدا از خودِ بسته) — حالت PACKAGE/URL ----------
+# در حالت RELEASE، تأیید اصالت قبلاً با digest ثبت‌شده در API گیت‌هاب انجام شد.
 # سازندهٔ بسته، فایل .sha256 (فقط hash) کنار tar.gz می‌سازد؛ نصب بدون آن پذیرفته نمی‌شود.
+if [[ -n "$RELEASE" ]]; then
+  :   # trust anchor قبلاً (digest API) تأیید شد — فایل sidecar لازم نیست
+else
 CHECKSUM_FILE="$TARBALL_PATH.sha256"
 if [[ -n "$URL" ]]; then
   # دانلود جداگانهٔ .sha256 از همان میزبان — نه از داخل خودِ بسته
@@ -178,6 +243,7 @@ if [[ "$ACTUAL_SHA256" != "$EXPECTED_SHA256" ]]; then
   die 66 "checksum_mismatch" "sha256 بسته با .sha256 (کانال مستقل) نمی‌خواند — دانلود خراب/جایگزین‌شده" "$SHA" "$TAG"
 fi
 log "checksum ok sha256=$ACTUAL_SHA256"
+fi   # پایان حالت PACKAGE/URL (غیر از RELEASE)
 
 # ---------- اعتبارسنجی ----------
 if ! tar -tzf "$TARBALL_PATH" >/dev/null 2>&1; then
