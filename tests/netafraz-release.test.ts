@@ -115,7 +115,7 @@ describe('release installer: failure injection + build واقعی/حفظ uploads
     tarballs = makeTarballs();
     // سرور mock در پروسهٔ جدا (spawnSync حلقهٔ رویداد vitest را مسدود می‌کند)
     const port = 18101 + (process.pid % 500);
-    mockServer = spawn('node', [path.join(REPO_ROOT, 'tmp/mock-release-server.cjs'), String(port)], {
+    mockServer = spawn('node', [path.join(REPO_ROOT, 'tests/fixtures/mock-release-server.cjs'), String(port)], {
       stdio: ['ignore', 'pipe', 'inherit'],
     });
     await new Promise<void>((resolve, reject) => {
