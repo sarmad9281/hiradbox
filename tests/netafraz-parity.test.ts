@@ -5,8 +5,8 @@
  *
  * ۱) سه مسیر health: وضعیت و بدنه (به‌جز `time`) باید یکسان باشند.
  * ۲) ماتریس خطاها: وضعیت + کل بدنه (کد، پیام فارسی، fields) باید یکسان باشند — بدون scrub.
- * ۳) پیش‌نمایش استعلام با دادهٔ seed ثابت: عمیق‌مقایسه (فقط updatedAt تنظیمات scrub می‌شود
- *    چون زمان اجرای migration دو سیستم متفاوت است).
+ * ۳) پیش‌نمایش استعلام با دادهٔ fixture مستقل در هر backend: عمیق‌مقایسهٔ قرارداد و نتیجه؛
+ *    شناسه‌های مستقل و timestampهای ساخت/اجرای هر سرور scrub می‌شوند.
  * ۴) توالی stateful مشترک (login → create → finalize → list → … → cancel): با scrub
  *    فیلدهای متغیر (id های uuid، زمان‌ها، توکن‌ها)؛ شماره سفارش، مبالغ، خطاها و ساختار
  *    باید دقیقاً یکسان باشند.
@@ -65,7 +65,8 @@ function scrub(value: Json): Json {
       if (k === 'id' || k === 'createdAt' || k === 'updatedAt' || k === 'finalizedAt'
         || k === 'csrfToken' || k === 'expiresAt' || k === 'time' || k === 'token'
         || k === 'actorId' || k === 'actorName' || k === 'userId' || k === 'revisionOf'
-        || k === 'entityId') {
+        || k === 'entityId' || k === 'customerId' || k === 'boardRateId' || k === 'coverRateId'
+        || k === 'createdBy' || k === 'finalizedBy') {
         continue;
       }
       out[k] = scrub(v);
@@ -257,13 +258,8 @@ d('parity: D1 (wrangler) vs PHP (MariaDB)', () => {
     ]);
     expect(a.status).toBe(200);
     expect(b.status).toBe(200);
-    type PreviewShape = { data?: { analysis?: { settings?: { updatedAt?: Json } } } };
-    const strip = (x: Json): Json => {
-      const clone = structuredClone(x) as unknown as PreviewShape;
-      if (clone.data?.analysis?.settings) clone.data.analysis.settings.updatedAt = null;
-      return clone as Json;
-    };
-    expect(strip(a.body)).toEqual(strip(b.body));
+    // هر backend شناسه و زمان ساخت fixture متفاوت دارد؛ قرارداد و مقادیر محاسبه باید برابر بمانند.
+    expect(scrub(a.body)).toEqual(scrub(b.body));
   });
 
   it('توالی stateful: خطاها، شماره‌ها و مبالغ یکسان (id هر سرور جدا، scrub متغیرها)', async () => {
