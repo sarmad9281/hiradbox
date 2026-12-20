@@ -153,8 +153,11 @@ jobs:
             echo "::error title=Checksum mismatch::expected ${EXPECTED} got ${ACTUAL}"
             exit 1
           fi
-          if ! tar -tzf "${PKG}" | grep -q "MANIFEST.sha256"; then
+          # گرفتن کامل listing (نه pipe به grep -q که با SIGPIPE باعث خطای دروغین tar می‌شود)
+          LISTING=$(tar -tzf "${PKG}")
+          if ! printf '%s\n' "${LISTING}" | grep -q "MANIFEST.sha256"; then
             echo "::error title=MANIFEST missing::MANIFEST.sha256 is not inside the package"
+            printf '%s\n' "${LISTING}" | head -20
             exit 1
           fi
           echo "checksum ok (${ACTUAL}) + MANIFEST present"
