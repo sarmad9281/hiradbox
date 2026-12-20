@@ -14,6 +14,12 @@ fi
 
 mkdir -p netafraz/app/config
 cleanup() {
+  local result=$?
+  if (( result != 0 )); then
+    echo "Parity harness failed (exit ${result}); service logs follow:" >&2
+    [[ -f "${RUNNER_TEMP:-/tmp}/wrangler-parity.log" ]] && cat "${RUNNER_TEMP:-/tmp}/wrangler-parity.log" >&2 || true
+    [[ -f "${RUNNER_TEMP:-/tmp}/php-parity.log" ]] && cat "${RUNNER_TEMP:-/tmp}/php-parity.log" >&2 || true
+  fi
   [[ -n "${WRANGLER_PID:-}" ]] && kill "$WRANGLER_PID" 2>/dev/null || true
   [[ -n "${PHP_PID:-}" ]] && kill "$PHP_PID" 2>/dev/null || true
   wait "${WRANGLER_PID:-}" 2>/dev/null || true
