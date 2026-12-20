@@ -11,6 +11,13 @@ declare(strict_types=1);
 
 $path = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
 
+// php -S routes existing directories itself before invoking this router;
+// /api/ is a directory-like path so explicitly dispatch it to the API front controller.
+if ($path === '/api/') {
+    require __DIR__ . '/api.php';
+    return true;
+}
+
 if (str_starts_with($path, '/api')) {
     require __DIR__ . '/api.php';
     return true;
