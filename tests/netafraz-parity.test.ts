@@ -406,6 +406,51 @@ d('parity: D1 (wrangler) vs PHP (MariaDB)', () => {
       expect(a.status, `${method} ${d1Path}`).toBe(b.status);
       expect(scrub(a.body), `${method} ${d1Path}`).toEqual(scrub(b.body));
     }
+    const [changedD1, changedPhp] = await Promise.all([
+      call(D1_BASE, 'POST', '/api/auth/change-password', {
+        body: { currentPassword: 'ParityStaff1234!', newPassword: 'ParityStaff4567!' }, cookie: sessionD1.cookie, csrf: sessionD1.csrf,
+      }),
+      call(PHP_BASE, 'POST', '/api/auth/change-password', {
+        body: { currentPassword: 'ParityStaff1234!', newPassword: 'ParityStaff4567!' }, cookie: sessionPhp.cookie, csrf: sessionPhp.csrf,
+      }),
+    ]);
+    expect(changedD1.status).toBe(200);
+    expect(changedPhp.status).toBe(200);
+    expect(scrub(changedD1.body)).toEqual(scrub(changedPhp.body));
+    const [oldLoginD1, oldLoginPhp] = await Promise.all([
+      call(D1_BASE, 'POST', '/api/auth/login', { body: { username: 'parity_staff', password: 'ParityStaff1234!' } }),
+      call(PHP_BASE, 'POST', '/api/auth/login', { body: { username: 'parity_staff', password: 'ParityStaff1234!' } }),
+    ]);
+    expect(oldLoginD1.status).toBe(401);
+    expect(oldLoginPhp.status).toBe(401);
+    expect(oldLoginD1.body).toEqual(oldLoginPhp.body);
+
+    const [newLoginD1, newLoginPhp] = await Promise.all([
+      call(D1_BASE, 'POST', '/api/auth/login', { body: { username: 'parity_staff', password: 'ParityStaff4567!' } }),
+      call(PHP_BASE, 'POST', '/api/auth/login', { body: { username: 'parity_staff', password: 'ParityStaff4567!' } }),
+    ]);
+    const newSessionD1 = sessionFromResponse(newLoginD1);
+    const newSessionPhp = sessionFromResponse(newLoginPhp);
+    const [logoutD1, logoutPhp] = await Promise.all([
+      call(D1_BASE, 'POST', '/api/auth/logout', { body: {}, cookie: newSessionD1.cookie, csrf: newSessionD1.csrf }),
+      call(PHP_BASE, 'POST', '/api/auth/logout', { body: {}, cookie: newSessionPhp.cookie, csrf: newSessionPhp.csrf }),
+    ]);
+    expect(logoutD1.status).toBe(logoutPhp.status);
+    expect(scrub(logoutD1.body)).toEqual(scrub(logoutPhp.body));
+    const [afterLogoutD1, afterLogoutPhp] = await Promise.all([
+      call(D1_BASE, 'GET', '/api/auth/me', { cookie: newSessionD1.cookie }),
+      call(PHP_BASE, 'GET', '/api/auth/me', { cookie: newSessionPhp.cookie }),
+    ]);
+    expect(afterLogoutD1.status).toBe(401);
+    expect(afterLogoutPhp.status).toBe(401);
+    expect(afterLogoutD1.body).toEqual(afterLogoutPhp.body);
+
+    const [revokeLoginD1, revokeLoginPhp] = await Promise.all([
+      call(D1_BASE, 'POST', '/api/auth/login', { body: { username: 'parity_staff', password: 'ParityStaff4567!' } }),
+      call(PHP_BASE, 'POST', '/api/auth/login', { body: { username: 'parity_staff', password: 'ParityStaff4567!' } }),
+    ]);
+    const revokeSessionD1 = sessionFromResponse(revokeLoginD1);
+    const revokeSessionPhp = sessionFromResponse(revokeLoginPhp);
     const [revokeD1, revokePhp] = await Promise.all([
       call(D1_BASE, 'POST', `/api/users/${staffIdD1}/revoke-sessions`, { body: {}, cookie: d1.cookie, csrf: d1.csrf }),
       call(PHP_BASE, 'POST', `/api/users/${staffIdPhp}/revoke-sessions`, { body: {}, cookie: php.cookie, csrf: php.csrf }),
@@ -413,8 +458,8 @@ d('parity: D1 (wrangler) vs PHP (MariaDB)', () => {
     expect(revokeD1.status).toBe(revokePhp.status);
     expect(scrub(revokeD1.body)).toEqual(scrub(revokePhp.body));
     const [afterRevokeD1, afterRevokePhp] = await Promise.all([
-      call(D1_BASE, 'GET', '/api/customers', { cookie: sessionD1.cookie }),
-      call(PHP_BASE, 'GET', '/api/customers', { cookie: sessionPhp.cookie }),
+      call(D1_BASE, 'GET', '/api/customers', { cookie: revokeSessionD1.cookie }),
+      call(PHP_BASE, 'GET', '/api/customers', { cookie: revokeSessionPhp.cookie }),
     ]);
     expect(afterRevokeD1.status).toBe(401);
     expect(afterRevokePhp.status).toBe(401);
