@@ -223,20 +223,27 @@ jobs:
             echo "::error title=Digest unavailable::digest asset در API گیت‌هاب ظاهر نشد"
             exit 1
           fi
-          export HOME="$RUNNER_TEMP/e2e-home"
-          export APP_ROOT="$RUNNER_TEMP/e2e-app"
-          mkdir -p "$HOME" "$APP_ROOT"
-          # ۱) دریافت + تأیید digest API + نصب (بدون Node)
-          # GITHUB_API_BASE پیش‌فرضش api.github.com است — اگر لازم شد باید env باشد نه آرگومان
-          bash netafraz/deploy/run-release.sh \
+          # APP_ROOT از مکانِ خودِ اسکریپت می‌آید (والدِ deploy/) — پس مثل تست‌ها،
+          # کل netafraz/ (deploy + قالب app/public_html با placeholder) داخل sandbox کپی می‌شود.
+          # GITHUB_API_BASE پیش‌فرضش api.github.com است (اگر لازم شد env است نه آرگومان).
+          E2E="$RUNNER_TEMP/e2e-app"
+          rm -rf "$E2E"
+          mkdir -p "$E2E"
+          cp -a netafraz/. "$E2E/"
+          # ۱) دریافت از GitHub API + تأیید digest مستقل + نصب (بدون Node)
+          bash "$E2E/deploy/run-release.sh" \
             SHA="$GITHUB_SHA" TAG="$TAG" RELEASE="$GITHUB_REPOSITORY"
-          grep -q '"result":"ok"' "$APP_ROOT/var/logs/deploy-status.json"
-          # ۲) محتوای نصب‌شده واقعاً همان بسته است (assetهای Vite)
-          grep -q 'index-.*\.js' "$APP_ROOT/public_html/index.html"
-          # ۳) rollback به نسخهٔ قبلی
-          bash netafraz/deploy/run-release.sh --rollback
-          grep -q '"result":"rollback_ok"' "$APP_ROOT/var/logs/deploy-status.json"
-          grep -q 'HIRADBOX_PLACEHOLDER' "$APP_ROOT/public_html/index.html"
+          grep -q '"result":"ok"' "$E2E/var/status.json"
+          # ۲) محتوای نصب‌شده واقعاً همان بسته است (assetهای Vite، نه placeholder)
+          grep -q 'index-.*\.js' "$E2E/public_html/index.html"
+          if grep -q 'HIRADBOX_PLACEHOLDER' "$E2E/public_html/index.html"; then
+            echo "::error title=E2E failed::placeholder روی public_html نشست"
+            exit 1
+          fi
+          # ۳) rollback به نسخهٔ قبلی (placeholder اولیه)
+          bash "$E2E/deploy/run-release.sh" --rollback
+          grep -q '"result":"rollback_ok"' "$E2E/var/status.json"
+          grep -q 'HIRADBOX_PLACEHOLDER' "$E2E/public_html/index.html"
           echo "e2e: release install + verify + rollback OK"
 
   production-smoke:
