@@ -276,6 +276,7 @@ d('parity: D1 (wrangler) vs PHP (MariaDB)', () => {
       ['/api/users', '/api/users'],
       [`/api/users/${d1.userId}`, `/api/users/${php.userId}`],
       ['/api/customers', '/api/customers'],
+      ['/api/customers?q=آزمایشی', '/api/customers?q=آزمایشی'],
       [`/api/customers/${d1Ids.customerId}`, `/api/customers/${phpIds.customerId}`],
       ['/api/rates/board', '/api/rates/board'],
       [`/api/rates/board/${d1Ids.boardRateId}`, `/api/rates/board/${phpIds.boardRateId}`],
@@ -352,6 +353,25 @@ d('parity: D1 (wrangler) vs PHP (MariaDB)', () => {
       defaultProfitPercent: 0, defaultTaxPercent: 0, quoteValidityDays: 7,
       companyName: 'هیراد باکس', companyPhone: '', companyAddress: '', companyNationalId: '', companyNote: '',
     });
+
+    const temporaryBoard = await compareWrite('POST', '/api/rates/board', '/api/rates/board', {
+      title: 'نرخ موقت parity', thicknessMm: 2, sheetWidthMm: 600, sheetLengthMm: 800,
+      pricePerKgToman: 1000, sheetWeightKg: 2, effectiveFrom: '2026-01-01T00:00:00.000Z', active: true,
+    });
+    await compareWrite('DELETE', `/api/rates/board/${dataString(temporaryBoard[0].body, 'id')}`, `/api/rates/board/${dataString(temporaryBoard[1].body, 'id')}`, undefined);
+    const temporaryCover = await compareWrite('POST', '/api/rates/cover', '/api/rates/cover', {
+      title: 'روکش موقت parity', kind: 'custom', sheetWidthMm: 600, sheetLengthMm: 800,
+      pricePerSheetToman: 1000, effectiveFrom: '2026-01-01T00:00:00.000Z', active: true,
+    });
+    await compareWrite('DELETE', `/api/rates/cover/${dataString(temporaryCover[0].body, 'id')}`, `/api/rates/cover/${dataString(temporaryCover[1].body, 'id')}`, undefined);
+
+    const [claimD1, claimPhp] = await Promise.all([
+      call(D1_BASE, 'POST', '/api/access/claim', { body: { password: 'ParityTest1234!' }, cookie: d1.cookie, csrf: d1.csrf }),
+      call(PHP_BASE, 'POST', '/api/access/claim', { body: { password: 'ParityTest1234!' }, cookie: php.cookie, csrf: php.csrf }),
+    ]);
+    expect(claimD1.status).toBe(409);
+    expect(claimPhp.status).toBe(409);
+    expect(claimD1.body).toEqual(claimPhp.body);
   });
 
   it('ایجاد کاربر و مرز مجوزهای اپراتور در هر دو backend یکسان است', async () => {
