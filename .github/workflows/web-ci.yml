@@ -55,6 +55,11 @@ on:
         required: false
         type: string
         default: '10'
+      publish_netafraz_release:
+        description: Publish this branch's tested PHP/MariaDB package for the Netafraz one-time Cron installer (does not deploy Cloudflare)
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -228,11 +233,12 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      # ---------- انتشار بسته به‌عنوان GitHub Release asset عمومی و غیرقابل‌تغییر ----------
-      # نام/متادیتا = SHA دقیقِ همین کامیت؛ فقط push به refs/heads/main
-      # (push شاخه‌های کاری و رویدادهای PR هرگز release عمومی نمی‌سازند)
+      # ---------- انتشار بستهٔ عمومی فقط پس از مسیر مجاز ----------
+      # پیش‌فرض: فقط push به main. یک استثنای دستی و محدود برای شاخهٔ انتقال فعال:
+      # workflow_dispatch + publish_netafraz_release=true؛ این فقط asset قابل نصب می‌سازد
+      # و هیچ Deploy به Cloudflare انجام نمی‌دهد.
       - name: Publish package as GitHub Release (immutable asset)
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/arena/64101369-hiradbox' && inputs.publish_netafraz_release)
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
@@ -255,7 +261,7 @@ jobs:
       # ---------- انتقال آزمایشی end-to-end: دریافت از Release + نصب + rollback ----------
       # همان مسیر Cron: بدون Node، با trust anchor = digest از GitHub API
       - name: E2E install from GitHub Release + rollback (transfer rehearsal)
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/arena/64101369-hiradbox' && inputs.publish_netafraz_release)
         env:
           GH_TOKEN: ${{ github.token }}
           GITHUB_TOKEN: ${{ github.token }}
