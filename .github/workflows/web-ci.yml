@@ -178,7 +178,7 @@ jobs:
       # ---------- انتشار بسته به‌عنوان GitHub Release asset عمومی و غیرقابل‌تغییر ----------
       # نام/متادیتا = SHA دقیقِ همین کامیت؛ فقط روی push (PR هرگز release نسازد)
       - name: Publish package as GitHub Release (immutable asset)
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
@@ -201,7 +201,7 @@ jobs:
       # ---------- انتقال آزمایشی end-to-end: دریافت از Release + نصب + rollback ----------
       # همان مسیر Cron: بدون Node، با trust anchor = digest از GitHub API
       - name: E2E install from GitHub Release + rollback (transfer rehearsal)
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
           GITHUB_TOKEN: ${{ github.token }}
