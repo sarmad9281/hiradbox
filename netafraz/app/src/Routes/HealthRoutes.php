@@ -22,6 +22,12 @@ final class HealthRoutes
             return self::readiness($app);
         };
 
+        // ریشهٔ API (همان api.get('/') در Worker)
+        $apiInfo = static fn (App $app, Request $r, array $p) =>
+            Response::json(['ok' => true, 'data' => ['name' => 'HiradBox API', 'version' => '1.0.0']]);
+        $router->get('/api', $apiInfo);
+        $router->get('/api/', $apiInfo);
+
         // Liveness: فقط زنده بودن فرایند
         $router->get('/api/health/live', static fn (App $app, Request $r, array $p) =>
             Response::json(['ok' => true, 'data' => ['status' => 'alive']]));
