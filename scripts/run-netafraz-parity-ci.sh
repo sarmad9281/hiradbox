@@ -17,8 +17,14 @@ cleanup() {
   local result=$?
   if (( result != 0 )); then
     echo "Parity harness failed (exit ${result}); service logs follow:" >&2
-    [[ -f "${RUNNER_TEMP:-/tmp}/wrangler-parity.log" ]] && cat "${RUNNER_TEMP:-/tmp}/wrangler-parity.log" >&2 || true
-    [[ -f "${RUNNER_TEMP:-/tmp}/php-parity.log" ]] && cat "${RUNNER_TEMP:-/tmp}/php-parity.log" >&2 || true
+    for log in "${RUNNER_TEMP:-/tmp}/wrangler-parity.log" "${RUNNER_TEMP:-/tmp}/php-parity.log"; do
+      if [[ -f "$log" ]]; then
+        local details
+        details="$(tail -c 6000 "$log" | tr '\n' ' ' | sed 's/%/%25/g; s/\r/%0D/g')"
+        echo "::error title=Parity service log::${details}"
+        cat "$log" >&2
+      fi
+    done
   fi
   [[ -n "${WRANGLER_PID:-}" ]] && kill "$WRANGLER_PID" 2>/dev/null || true
   [[ -n "${PHP_PID:-}" ]] && kill "$PHP_PID" 2>/dev/null || true
