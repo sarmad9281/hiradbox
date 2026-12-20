@@ -13,6 +13,7 @@ export default function LoginPage() {
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (pending) return;
     setError(null);
     setPending(true);
     try {
@@ -36,7 +37,15 @@ export default function LoginPage() {
         {connectionError ? (
           <Alert kind="error" title={connectionError.title}>
             {connectionError.detail}
-            <button type="button" className="btn btn--ghost btn--sm mt-1" onClick={() => void refresh()}>
+            <button type="button" className="btn btn--ghost btn--sm mt-1" disabled={pending}
+              onClick={async () => {
+                setPending(true);
+                try {
+                  await refresh();
+                } finally {
+                  setPending(false);
+                }
+              }}>
               تلاش دوباره
             </button>
           </Alert>

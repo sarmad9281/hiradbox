@@ -1,3 +1,4 @@
+import { sessionRequest } from './session-request';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { SessionUser } from '../../shared/types';
@@ -21,17 +22,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const load = useCallback(async (initial = true) => {
     if (initial) setLoading(true);
     setConnectionError(null);
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), 12_000);
-
     try {
-      const me = await apiRequest<MeResponse>('/auth/me', {
-        signal: controller.signal,
-        onUnauthorized: () => {
-          setUser(null);
-          setCsrfToken(null);
-        },
-      });
+      const me = await sessionRequest<MeResponse>('/auth/me');
       setUser(me.user);
       setCsrfToken(me.csrfToken);
       setSetupRequired(false);
@@ -39,10 +31,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (error instanceof ApiError && error.code === 'UNAUTHORIZED') {
         setUser(null);
         setCsrfToken(null);
+        setUser(null);
+        setCsrfToken(null);
         try {
-          const status = await apiRequest<{ setupRequired: boolean }>('/auth/setup/status', {
-            signal: controller.signal,
-          });
+          const status = await sessionRequest<{ setupRequired: boolean }>('/auth/setup/status');
           setSetupRequired(status.setupRequired);
         } catch {
           setSetupRequired(false);
@@ -51,10 +43,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
       } else {
         // Do not leave users staring at an endless spinner when the network or API stalls.
-        setConnectionError(classifyLoadError(error, controller.signal.aborted));
+        setConnectionError(classifyLoadError(error, error instanceof DOMException && error.name === 'TimeoutError'));
       }
     } finally {
-      window.clearTimeout(timer);
       setLoading(false);
     }
   }, []);
