@@ -13,14 +13,16 @@
 | هر ۱۱ خانوادهٔ مسیر | ✅ کامل + smoke | health/auth/users/access/customers/rates/settings/audit/dashboard/project-progress/quotes |
 | ۷. انتشار Cron | ✅ `netafraz/deploy/{deploy_bootstrap.php,run-release.sh,build-release.sh}` — ورودی Cron = `deploy_bootstrap.php` (PHP خالص، بدون Bash/توکن، فرمان DirectAdmin) با همان قواعد: قفل flock، SHA الزامی، بستهٔ build‌شده، trust anchor = digest API، رد placeholder، asset واقعی، swap اتمیک، حفظ `public_html/uploads` در موفق/شکست/rollback، status/log غیرعمومی، **عدم دستکاری crontab** (حذف job فقط دستی توسط مالک از پنل DirectAdmin + فلگ `cronRemovalRequired` در status) | `tests/netafraz-release.test.ts` — **۳۵ سناریو** (۲۳ run-release + ۱۲ bootstrap با failure injection: قفل، ورودی خراب، دانلود قطع/404/نیمه‌کاره، archive خراب، SHA غلط، فایل امضایی غایب، placeholder، MANIFEST، شکست حین swap، موفقیت + asset واقعی + uploads، rollback، idempotency، **حفظ crontab (اثبات byte-to-byte + بررسی ایستای سورس)**، `--check`) |
 | انتقال دادهٔ D1 → MariaDB | ✅ `netafraz/tools/{export-d1.sh,import-d1.php}` — حفظ uuid و فارسی، گزارش قبل/بعد، سیاست نشست = ورود مجدد | راهنما: `netafraz/docs/D1-TO-MARIADB.md` + اجرای دموی محلی با «شکست: 0» |
-| ۸. parity | ✅ `tests/netafraz-parity.test.ts` با `npm run test:parity` (سرورها لازم است: `wrangler dev` + `php -S`) | **۵/۵ سبز**: health، ماتریس ۱۹خطای خطاها (بدون scrub)، CSRF، پیش‌نمایش عمیق، توالی stateful — دو اجرا یکسان |
+| ۸. parity | ⚠️ پیاده‌سازی تست محدود است؛ هنوز گیت پذیرش parity نیست | فایل `tests/netafraz-parity.test.ts` پنج سناریوی گروهی دارد، اما فقط با `HIRADBOX_PARITY=1` اجرا می‌شود؛ در `npm test` عادی هر ۵ سناریو skip می‌شوند. پوشش CRUD/مجوزها و همهٔ مسیرهای ۱۱ خانواده کامل نیست؛ تا اجرای مستقلِ تست گسترده، برابری کامل تأییدنشده است |
 | برابری فرمول‌ها | ✅ | `tests/netafraz-pricing-parity.test.ts` ۳/۳ + suite سراسری **۱۹۸ passed** |
 | راهنمای مالک | ✅ | `netafraz/docs/INSTALL-TRANSFER.md` (نصب/انتقال/پشتیبان/rollback/عیب‌یابی/چک‌لیست امنیتی) |
 | موانع تولید (بخش ۹) | ⏳ باقی‌مانده — به تأیید مالک نیاز دارد | نسخهٔ PHP دامنه، زیردامنهٔ staging، دسترسی ZIP، اجرای SQL توسط مالک |
 
-نکته‌های اجرایی:
-- ساختار parity در عمل `tests/netafraz-parity.test.ts` (یک فایل vitest) است، نه `tests/parity/`؛
-  پیش‌نیاز: `bash tmp/parity/reset.sh` سپس `npm run test:parity` (بدون سرورها skip صادقانه، نه سبزِ کاذب).
+نکته‌های اجرایی و محدودیت‌های ممیزی:
+- `npm test` معمولی، گروه تست `tests/netafraz-parity.test.ts` را skip می‌کند مگر `HIRADBOX_PARITY=1` تنظیم شود. workflow فعلی این متغیر یا دو سرور لازم را تنظیم نمی‌کند؛ بنابراین سبز بودن آن workflow شاهد اجرای parity API نیست.
+- مستندات قبلی به `bash tmp/parity/reset.sh` ارجاع می‌دادند، اما این اسکریپت در مخزن نسخه‌گذاری نشده است؛ اجرای parity از checkout تمیز، بدون آماده‌سازی اضافی مستند و قابل تکرار نیست.
+- تست parity فعلی پنج سناریوی گروهی دارد و پوشش کاملِ همهٔ endpointها، متدها، سطح‌های مجوز و جریان‌های CRUD را اثبات نمی‌کند. تا ساخت و اجرای harness تکرارپذیر با دو backend و گسترش ماتریس، parity کامل **تأیید نشده** است.
+- `npm test` در محیط ممیزی نیز به علت نبود PHP CLI با خطای `spawnSync php ENOENT` متوقف شد؛ تست PHP را در این محیط نتوانستم بازتولید کنم.
 - `wrangler.jsonc` برای dev محلی به `[vars]` (`SESSION_SECRET`, `HIRADBOX_DEV_MODE`) نیاز دارد؛
   در production از `wrangler secret` استفاده شود.
 
