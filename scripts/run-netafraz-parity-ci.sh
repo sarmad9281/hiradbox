@@ -81,7 +81,16 @@ wait_for_url() {
 wait_for_url http://127.0.0.1:8787/api/health/live
 wait_for_url http://127.0.0.1:8090/api/health/live
 
+set +e
 HIRADBOX_PARITY=1 \
 PARITY_D1_BASE=http://127.0.0.1:8787 \
 PARITY_PHP_BASE=http://127.0.0.1:8090 \
-npm run test:parity
+npm run test:parity > "$RUNNER_TEMP/parity-test.log" 2>&1
+parity_status=$?
+set -e
+cat "$RUNNER_TEMP/parity-test.log"
+if (( parity_status != 0 )); then
+  details="$(tail -c 6000 "$RUNNER_TEMP/parity-test.log" | tr '\n' ' ' | sed 's/%/%25/g; s/\r/%0D/g')"
+  echo "::error title=API parity assertion details::${details}"
+  exit "$parity_status"
+fi
