@@ -32,7 +32,6 @@ final class HealthRoutes
             Response::json(['ok' => true, 'data' => ['status' => 'alive']]));
 
         $router->get('/api/health', $readiness);
-        $router->get('/api/health/', $readiness);
         $router->get('/api/health/ready', $readiness);
     }
 
