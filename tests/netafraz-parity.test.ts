@@ -374,6 +374,47 @@ d('parity: D1 (wrangler) vs PHP (MariaDB)', () => {
     };
     const staffIdD1 = staffId(createdD1.body);
     const staffIdPhp = staffId(createdPhp.body);
+
+    const managerBody = {
+      fullName: 'مدیر محدود parity', username: 'parity_limited_admin',
+      password: 'ParityManager1234!', role: 'admin',
+    };
+    const [managerD1, managerPhp] = await Promise.all([
+      call(D1_BASE, 'POST', '/api/users', { body: managerBody, cookie: d1.cookie, csrf: d1.csrf }),
+      call(PHP_BASE, 'POST', '/api/users', { body: managerBody, cookie: php.cookie, csrf: php.csrf }),
+    ]);
+    expect(managerD1.status).toBe(201);
+    expect(managerPhp.status).toBe(201);
+    expect(scrub(managerD1.body)).toEqual(scrub(managerPhp.body));
+    const managerIdD1 = staffId(managerD1.body);
+    const managerIdPhp = staffId(managerPhp.body);
+    const permissionBody = { permissions: ['view_customers', 'view_quotes'] };
+    const [permissionsD1, permissionsPhp] = await Promise.all([
+      call(D1_BASE, 'PUT', `/api/access/managers/${managerIdD1}/permissions`, { body: permissionBody, cookie: d1.cookie, csrf: d1.csrf }),
+      call(PHP_BASE, 'PUT', `/api/access/managers/${managerIdPhp}/permissions`, { body: permissionBody, cookie: php.cookie, csrf: php.csrf }),
+    ]);
+    expect(permissionsD1.status).toBe(200);
+    expect(permissionsPhp.status).toBe(200);
+    expect(scrub(permissionsD1.body)).toEqual(scrub(permissionsPhp.body));
+    const [limitedLoginD1, limitedLoginPhp] = await Promise.all([
+      call(D1_BASE, 'POST', '/api/auth/login', { body: { username: 'parity_limited_admin', password: 'ParityManager1234!' } }),
+      call(PHP_BASE, 'POST', '/api/auth/login', { body: { username: 'parity_limited_admin', password: 'ParityManager1234!' } }),
+    ]);
+    const limitedSessionD1 = sessionFromResponse(limitedLoginD1);
+    const limitedSessionPhp = sessionFromResponse(limitedLoginPhp);
+    const [limitedUsersD1, limitedUsersPhp, limitedCustomersD1, limitedCustomersPhp] = await Promise.all([
+      call(D1_BASE, 'GET', '/api/users', { cookie: limitedSessionD1.cookie }),
+      call(PHP_BASE, 'GET', '/api/users', { cookie: limitedSessionPhp.cookie }),
+      call(D1_BASE, 'GET', '/api/customers', { cookie: limitedSessionD1.cookie }),
+      call(PHP_BASE, 'GET', '/api/customers', { cookie: limitedSessionPhp.cookie }),
+    ]);
+    expect(limitedUsersD1.status).toBe(403);
+    expect(limitedUsersPhp.status).toBe(403);
+    expect(limitedUsersD1.body).toEqual(limitedUsersPhp.body);
+    expect(limitedCustomersD1.status).toBe(200);
+    expect(limitedCustomersPhp.status).toBe(200);
+    expect(scrub(limitedCustomersD1.body)).toEqual(scrub(limitedCustomersPhp.body));
+
     const [patchedD1, patchedPhp] = await Promise.all([
       call(D1_BASE, 'PATCH', `/api/users/${staffIdD1}`, { body: { fullName: 'اپراتور ویرایش‌شده parity' }, cookie: d1.cookie, csrf: d1.csrf }),
       call(PHP_BASE, 'PATCH', `/api/users/${staffIdPhp}`, { body: { fullName: 'اپراتور ویرایش‌شده parity' }, cookie: php.cookie, csrf: php.csrf }),
