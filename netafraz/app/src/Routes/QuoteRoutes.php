@@ -211,7 +211,7 @@ final class QuoteRoutes
         $manualCostsConfirmed = $v->boolean('manualCostsConfirmed');
         $internalNote = $v->string('internalNote', 'توضیحات داخلی', ['max' => 2000]);
         $customerNote = $v->string('customerNote', 'توضیحات قابل نمایش', ['max' => 2000]);
-        if ($uvEnabled === true && ($uvFilmCostToman === null || $uvFilmCostToman <= 0)) {
+        if ($uvEnabled === true && $uvFilmCostToman === null) {
             $v->failPublic('uvFilmCostToman', 'برای چاپ UV مبلغ واقعی فیلم را وارد کنید.');
         }
         $v->throwIfInvalid();

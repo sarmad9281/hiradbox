@@ -678,6 +678,30 @@ describe('چرخه استعلام', () => {
     expect(snapshot.data.data.result.totals.finalTotalToman).toBe(previewResult.totals.finalTotalToman);
   });
 
+  it('UV بدون مبلغ فیلم (فیلم صفر) هم معتبر است — هزینه فقط نرخ هر جعبه + شابلون', async () => {
+    const admin = await client.setupAdmin();
+    const rates = await seedRates(client, admin.cookie, admin.csrfToken);
+    const body = {
+      ...referenceQuoteBody(rates.customerId, rates.boardRateId, rates.coverRateId),
+      uvEnabled: true,
+      uvAreaWidthCm: 10,
+      uvAreaHeightCm: 10,
+      uvFilmCostToman: 0,
+      pricingOverrides: { uvPricePerBoxToman: 4000, uvStencilCostToman: 1_000_000 },
+    };
+    const preview = await client.request('/api/quotes/preview', {
+      method: 'POST',
+      cookie: admin.cookie,
+      csrf: admin.csrfToken,
+      body,
+    });
+    expect(preview.status).toBe(200);
+    const result = preview.data.data.analysis.result;
+    expect(result.pricing.uvProductionCostToman).toBe(4_000_000);
+    expect(result.pricing.uvStencilCostToman).toBe(1_000_000);
+    expect(result.pricing.uvFilmCostToman).toBe(0);
+  });
+
   it('سفارش نهایی قابل ویرایش مستقیم نیست', async () => {
     const admin = await client.setupAdmin();
     const rates = await seedRates(client, admin.cookie, admin.csrfToken);
