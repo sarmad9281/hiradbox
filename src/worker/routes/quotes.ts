@@ -195,7 +195,7 @@ function parseQuoteFields(body: Record<string, unknown>, settings: AppSettings):
   const manualCostsConfirmed = v.boolean('manualCostsConfirmed');
   const internalNote = v.string('internalNote', 'توضیحات داخلی', { max: 2000 });
   const customerNote = v.string('customerNote', 'توضیحات قابل نمایش', { max: 2000 });
-  if (uvEnabled && (uvFilmCostToman === undefined || uvFilmCostToman <= 0)) {
+  if (uvEnabled && uvFilmCostToman === undefined) {
     v.fail('uvFilmCostToman', 'برای چاپ UV مبلغ واقعی فیلم را وارد کنید.');
   }
   v.throwIfInvalid();

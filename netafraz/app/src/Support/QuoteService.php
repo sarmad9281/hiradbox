@@ -191,8 +191,8 @@ final class QuoteService
         if (!empty($input['uvEnabled']) && ($input['uvAreaHeightCm'] ?? 0) <= 0) {
             $fields['uvAreaHeightCm'] = 'طول سطح UV باید بیشتر از صفر باشد.';
         }
-        if (!empty($input['uvEnabled']) && ($input['uvFilmCostToman'] ?? 0) <= 0) {
-            $fields['uvFilmCostToman'] = 'برای چاپ UV مبلغ واقعی فیلم را وارد کنید.';
+        if (!isset($input['uvFilmCostToman']) || !is_numeric($input['uvFilmCostToman']) || (float) $input['uvFilmCostToman'] < 0) {
+            $fields['uvFilmCostToman'] = 'مبلغ فیلم UV معتبر نیست.';
         }
         foreach ([
             'servicesCostToman',

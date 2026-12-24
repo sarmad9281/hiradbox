@@ -149,7 +149,7 @@ export function validateQuoteInput(input: QuoteCalculationInput): void {
   if (!Number.isFinite(input.uvAreaHeightCm) || input.uvAreaHeightCm < 0) fields.uvAreaHeightCm = 'طول سطح UV معتبر نیست.';
   if (input.uvEnabled && input.uvAreaWidthCm <= 0) fields.uvAreaWidthCm = 'عرض سطح UV باید بیشتر از صفر باشد.';
   if (input.uvEnabled && input.uvAreaHeightCm <= 0) fields.uvAreaHeightCm = 'طول سطح UV باید بیشتر از صفر باشد.';
-  if (input.uvEnabled && input.uvFilmCostToman <= 0) fields.uvFilmCostToman = 'برای چاپ UV مبلغ واقعی فیلم را وارد کنید.';
+  if (!Number.isFinite(input.uvFilmCostToman) || input.uvFilmCostToman < 0) fields.uvFilmCostToman = 'مبلغ فیلم UV معتبر نیست.';
   for (const key of [
     'servicesCostToman',
     'printCostToman',

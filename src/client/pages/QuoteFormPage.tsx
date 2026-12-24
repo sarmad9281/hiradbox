@@ -224,7 +224,7 @@ export default function QuoteFormPage() {
     if (form.uvEnabled) {
       if (form.uvAreaWidthCm === '' || form.uvAreaWidthCm <= 0) errors.uvAreaWidthCm = 'عرض سطح UV باید مثبت باشد.';
       if (form.uvAreaHeightCm === '' || form.uvAreaHeightCm <= 0) errors.uvAreaHeightCm = 'طول سطح UV باید مثبت باشد.';
-      if (form.uvFilmCostToman === '' || form.uvFilmCostToman <= 0) {
+      if (form.uvFilmCostToman === '') {
         errors.uvFilmCostToman = 'مبلغ واقعی فیلم UV را وارد کنید.';
       }
     }
