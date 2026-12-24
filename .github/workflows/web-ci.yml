@@ -55,6 +55,11 @@ on:
         required: false
         type: string
         default: '10'
+      publish_netafraz_release:
+        description: Publish this branch's tested PHP/MariaDB package for the Netafraz one-time Cron installer (does not deploy Cloudflare)
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -110,9 +115,62 @@ jobs:
           path: dist/client
           retention-days: 7
 
+  api-parity:
+    name: D1 ⇄ PHP/MariaDB API parity
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      mariadb:
+        image: mariadb:10.11
+        env:
+          MARIADB_ROOT_PASSWORD: parity-ci-root-pass
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+    env:
+      MARIADB_ROOT_PASSWORD: parity-ci-root-pass
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Setup PHP with PDO MySQL
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: pdo_mysql
+          coverage: none
+
+      - name: Syntax-check PHP sources
+        run: find netafraz -name '*.php' -print0 | xargs -0 -n1 php -l
+
+      - name: Test MariaDB migration and import safety
+        env:
+          MIGRATE_TEST: '1'
+          MIGRATE_DB_HOST: 127.0.0.1
+          MIGRATE_DB_PORT: '3306'
+          MIGRATE_DB_USER: root
+          MIGRATE_DB_PASS: ${{ env.MARIADB_ROOT_PASSWORD }}
+        run: npm test -- tests/netafraz-migrate.test.ts
+
+      - name: Run live API parity against disposable D1 and MariaDB
+        run: bash scripts/run-netafraz-parity-ci.sh
+
   packaging:
     name: Build release package (CI asset)
-    needs: quality
+    needs: [quality, api-parity]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     # انتشار GitHub Release (asset عمومیِ غیرقابل‌تغییر برای نصب Cron) نیازمند write روی contents
@@ -131,15 +189,24 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Build release package for this commit
-        run: npm run release:package "$GITHUB_SHA"
+      - name: Build release package and Cron bootstrap kit for this commit
+        run: |
+          npm run release:package "$GITHUB_SHA"
+          bash scripts/build-netafraz-bootstrap-kit.sh "$GITHUB_SHA"
 
-      - name: Verify package checksum and manifest presence
+      - name: Verify package checksum, manifest and bootstrap kit
         shell: bash
         run: |
           set -euo pipefail
           cd dist-release
           PKG="hiradbox-${GITHUB_SHA}.tar.gz"
+          KIT="hiradbox-netafraz-bootstrap-${GITHUB_SHA}.zip"
+          if [ ! -f "${KIT}" ]; then
+            echo "::error title=Cron bootstrap kit missing::${KIT} was not produced"
+            ls -la
+            exit 1
+          fi
+          unzip -t "${KIT}"
           if [ ! -f "${PKG}" ]; then
             echo "::error title=Release package missing::${PKG} was not produced by build-release.sh"
             ls -la
@@ -172,14 +239,16 @@ jobs:
           path: |
             dist-release/*.tar.gz
             dist-release/*.tar.gz.sha256
+            dist-release/*.zip
           if-no-files-found: error
           retention-days: 30
 
-      # ---------- انتشار بسته به‌عنوان GitHub Release asset عمومی و غیرقابل‌تغییر ----------
-      # نام/متادیتا = SHA دقیقِ همین کامیت؛ فقط push به refs/heads/main
-      # (push شاخه‌های کاری و رویدادهای PR هرگز release عمومی نمی‌سازند)
+      # ---------- انتشار بستهٔ عمومی فقط پس از مسیر مجاز ----------
+      # پیش‌فرض: فقط push به main. استثناهای محدود برای شاخهٔ انتقال فعال:
+      # workflow_dispatch با input صریح، یا commit message با marker صریح.
+      # این فقط asset قابل نصب می‌سازد و هیچ Deploy به Cloudflare انجام نمی‌دهد.
       - name: Publish package as GitHub Release (immutable asset)
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/arena/64101369-hiradbox' && inputs.publish_netafraz_release) || (github.event_name == 'push' && github.ref == 'refs/heads/arena/64101369-hiradbox' && contains(github.event.head_commit.message, '[publish-netafraz-release]'))
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
@@ -187,14 +256,15 @@ jobs:
           set -euo pipefail
           TAG="release-${GITHUB_SHA}"
           ASSET="dist-release/hiradbox-${GITHUB_SHA}.tar.gz"
+          BOOTSTRAP="dist-release/hiradbox-netafraz-bootstrap-${GITHUB_SHA}.zip"
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "release $TAG already exists — انتشار تکراری انجام نشد (idempotent)"
           else
-            gh release create "$TAG" "$ASSET" \
+            gh release create "$TAG" "$ASSET" "$BOOTSTRAP" \
               --repo "$GITHUB_REPOSITORY" \
               --target "$GITHUB_SHA" \
               --title "hiradbox ${GITHUB_SHA}" \
-              --notes "بستهٔ قابل استقرار hiradbox از commit ${GITHUB_SHA}. نصب توسط Cron با تأیید digest ثبت‌شده در GitHub API (trust anchor مستقل)."
+              --notes "بستهٔ برنامه و bootstrap Cron برای نت‌افراز از commit ${GITHUB_SHA}. digest بسته در GitHub API منتشر شده؛ هیچ Deploy به Cloudflare انجام نمی‌شود."
           fi
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" \
             --json tagName,assets --jq '.tagName + " | " + (.assets | map(.name) | join(","))'
@@ -202,7 +272,7 @@ jobs:
       # ---------- انتقال آزمایشی end-to-end: دریافت از Release + نصب + rollback ----------
       # همان مسیر Cron: بدون Node، با trust anchor = digest از GitHub API
       - name: E2E install from GitHub Release + rollback (transfer rehearsal)
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/arena/64101369-hiradbox' && inputs.publish_netafraz_release) || (github.event_name == 'push' && github.ref == 'refs/heads/arena/64101369-hiradbox' && contains(github.event.head_commit.message, '[publish-netafraz-release]'))
         env:
           GH_TOKEN: ${{ github.token }}
           GITHUB_TOKEN: ${{ github.token }}

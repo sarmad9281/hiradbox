@@ -238,7 +238,7 @@ const SEED_SETTING_KEYS = [
     'default_tax_percent', 'quote_validity_days', 'company_name', 'company_phone',
     'company_address', 'company_national_id', 'company_note',
     'cover_paper_gsm', 'cover_paper_price_per_gram_toman', 'cellophane_price_per_cm2_toman',
-    'cover_waste_tiers', 'four_color_zinc_price_per_plate_toman', 'four_color_print_tiers',
+    'board_waste_tiers', 'cover_waste_tiers', 'four_color_zinc_price_per_plate_toman', 'four_color_print_tiers',
     'uv_price_per_box_toman', 'uv_minimum_quantity', 'uv_stencil_cost_toman',
 ];
 

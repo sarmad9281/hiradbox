@@ -48,6 +48,7 @@ final class QuoteEngine
         $warnings = [];
         $quantity = (int) $input['quantity'];
         $wastePercent = self::wastePercentForQuantity($quantity, $settings['coverWasteTiers']);
+        $boardWastePercent = self::wastePercentForQuantity($quantity, $settings['boardWasteTiers'] ?? $settings['coverWasteTiers']);
 
         $dimensions = Pricing::computeExpandedDimensions(
             [
@@ -59,13 +60,50 @@ final class QuoteEngine
             $constants,
         );
 
-        $boardPlan = Pricing::planBoardCutting([
-            'board' => $dimensions['board'],
-            'sheetWidthMm' => $materials['board']['sheetWidthMm'],
-            'sheetLengthMm' => $materials['board']['sheetLengthMm'],
-            'quantity' => $quantity,
-            'wastePercent' => $wastePercent,
-        ]);
+        $baseBoard = $materials['baseBoard'] ?? $materials['board'];
+        $lidBoard = $materials['lidBoard'] ?? $materials['board'];
+        $sameBoardRate = ($baseBoard['id'] ?? null) === ($lidBoard['id'] ?? null);
+        if ($sameBoardRate) {
+            $boardPlan = Pricing::planBoardCutting([
+                'board' => $dimensions['board'],
+                'sheetWidthMm' => $baseBoard['sheetWidthMm'],
+                'sheetLengthMm' => $baseBoard['sheetLengthMm'],
+                'quantity' => $quantity,
+                'wastePercent' => $boardWastePercent,
+                'allowRotation' => $settings['allowBoardRotation'] ?? true,
+            ]);
+            $baseSheetsNeeded = $boardPlan['chosen']['baseSheetsNeeded'] ?? $boardPlan['boardSheets'];
+            $lidSheetsNeeded = $boardPlan['chosen']['lidSheetsNeeded'] ?? $boardPlan['boardSheets'];
+        } else {
+            $baseLayout = Pricing::layoutSinglePiece(
+                ['w' => $dimensions['board']['baseWidthMm'], 'h' => $dimensions['board']['baseLengthMm']],
+                (float) $baseBoard['sheetWidthMm'], (float) $baseBoard['sheetLengthMm'], 'base', $settings['allowBoardRotation'] ?? true,
+            );
+            $lidLayout = Pricing::layoutSinglePiece(
+                ['w' => $dimensions['board']['lidWidthMm'], 'h' => $dimensions['board']['lidLengthMm']],
+                (float) $lidBoard['sheetWidthMm'], (float) $lidBoard['sheetLengthMm'], 'lid', $settings['allowBoardRotation'] ?? true,
+            );
+            $setsWithWaste = (int) ceil($quantity * (1 + $boardWastePercent / 100));
+            $baseSheetsNeeded = $baseLayout ? (int) ceil($setsWithWaste / $baseLayout['baseCount']) : 0;
+            $lidSheetsNeeded = $lidLayout ? (int) ceil($setsWithWaste / $lidLayout['lidCount']) : 0;
+            $boardSheets = $baseSheetsNeeded + $lidSheetsNeeded;
+            $boardError = !$baseLayout || !$lidLayout
+                ? 'قطعات مقوا روی ورق انتخابی کفی یا در جا نمی‌شوند. اندازه ورق یا ابعاد جعبه را بررسی کنید.'
+                : null;
+            $chosen = $boardError ? null : [
+                'pattern' => 'separate-sheets', 'label' => 'ورق‌های جداگانه کفی و در',
+                'basePerSheet' => $baseLayout['baseCount'], 'lidPerSheet' => $lidLayout['lidCount'],
+                'setsPerSheet' => min($baseLayout['baseCount'], $lidLayout['lidCount']),
+                'layouts' => [$baseLayout, $lidLayout],
+                'sheetWidthMm' => $baseBoard['sheetWidthMm'], 'sheetLengthMm' => $baseBoard['sheetLengthMm'],
+                'wastePercent' => max($baseLayout['wastePercent'], $lidLayout['wastePercent']),
+                'sheetsNeeded' => $boardSheets, 'baseSheetsNeeded' => $baseSheetsNeeded, 'lidSheetsNeeded' => $lidSheetsNeeded,
+            ];
+            $boardPlan = [
+                'chosen' => $chosen, 'alternatives' => [], 'setsWithWaste' => $setsWithWaste,
+                'boardSheets' => $boardSheets, 'error' => $boardError,
+            ];
+        }
 
         $coverPlan = Pricing::planCoverCutting([
             'cover' => $dimensions['cover'],
@@ -87,10 +125,11 @@ final class QuoteEngine
             ? 0
             : $coverPlan['sheetsNeeded'] + $extraCoverSheets;
 
-        $boardPricePerSheetToman = Pricing::boardSheetPrice(
-            (float) $materials['board']['pricePerKgToman'],
-            (float) $materials['board']['sheetWeightKg'],
-        );
+        $baseBoardPricePerSheetToman = Pricing::boardSheetPrice((float) $baseBoard['pricePerKgToman'], (float) $baseBoard['sheetWeightKg']);
+        $lidBoardPricePerSheetToman = Pricing::boardSheetPrice((float) $lidBoard['pricePerKgToman'], (float) $lidBoard['sheetWeightKg']);
+        $boardCostToman = $sameBoardRate
+            ? Pricing::jsRound($baseBoardPricePerSheetToman * $boardSheets)
+            : Pricing::jsRound($baseBoardPricePerSheetToman * $baseSheetsNeeded + $lidBoardPricePerSheetToman * $lidSheetsNeeded);
         $coverSheetBaseCosts = $materials['cover']['kind'] === 'glossy'
             ? self::calculateGlossyCoverSheetCosts(
                 (float) $materials['cover']['sheetWidthMm'],
@@ -139,8 +178,9 @@ final class QuoteEngine
         }
 
         $pricing = Pricing::computePricing([
-            'boardPricePerSheetToman' => $boardPricePerSheetToman,
+            'boardPricePerSheetToman' => $baseBoardPricePerSheetToman,
             'boardSheets' => $boardSheets,
+            'boardCostToman' => $boardCostToman,
             'coverPricePerSheetToman' => $materials['cover']['pricePerSheetToman'],
             'coverSheets' => $coverSheets,
             'coverPaperCostToman' => $coverPaperCostToman,
@@ -185,6 +225,7 @@ final class QuoteEngine
             'quantities' => [
                 'quantity' => $quantity,
                 'wastePercent' => $wastePercent,
+                'boardWastePercent' => $boardWastePercent,
                 'piecesWithWaste' => $boardPlan['setsWithWaste'],
                 'boardSheets' => $boardSheets,
                 'coverSheets' => $coverSheets,

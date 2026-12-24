@@ -59,6 +59,7 @@ final class SettingsRoutes
         }
 
         $body = Util::parseBody($request->json());
+        $previous = Settings::load($app->db);
         $v = new Validation($body);
         $boardTrim = $v->number('boardTrimMm', 'حاشیه برش مقوا', ['required' => true, 'min' => 0, 'max' => 200]);
         $lidClearance = $v->number('lidClearanceMm', 'لقی درب', ['required' => true, 'min' => 0, 'max' => 200]);
@@ -66,7 +67,9 @@ final class SettingsRoutes
         $coverPaperGsm = $v->number('coverPaperGsm', 'گرماژ کاغذ گلاسه', ['required' => true, 'min' => 1, 'max' => 1000]);
         $coverPaperPricePerGram = $v->number('coverPaperPricePerGramToman', 'نرخ هر گرم کاغذ گلاسه', ['required' => true, 'min' => 0, 'max' => 1000000000]);
         $cellophanePricePerCm2 = $v->number('cellophanePricePerCm2Toman', 'نرخ سلفون هر سانتی‌متر مربع', ['required' => true, 'min' => 0, 'max' => 1000000]);
-        $coverWasteTiers = self::parseWasteTiers($v, $body['coverWasteTiers'] ?? null);
+        $boardWasteTiers = self::parseWasteTiers($v, $body['boardWasteTiers'] ?? $previous['boardWasteTiers'], 'boardWasteTiers');
+        $allowBoardRotation = $v->boolean('allowBoardRotation', ['required' => true]);
+        $coverWasteTiers = self::parseWasteTiers($v, $body['coverWasteTiers'] ?? null, 'coverWasteTiers');
         $fourColorZincPrice = $v->number('fourColorZincPricePerPlateToman', 'قیمت هر زینک چهاررنگ', ['required' => true, 'min' => 0, 'max' => 1000000000, 'integer' => true]);
         $fourColorPrintTiers = self::parseFourColorTiers($v, $body['fourColorPrintTiers'] ?? null);
         $uvPricePerBox = $v->number('uvPricePerBoxToman', 'نرخ UV به‌ازای هر جعبه', ['required' => true, 'min' => 0, 'max' => 1000000000, 'integer' => true]);
@@ -89,6 +92,8 @@ final class SettingsRoutes
             'coverPaperGsm' => $coverPaperGsm,
             'coverPaperPricePerGramToman' => $coverPaperPricePerGram,
             'cellophanePricePerCm2Toman' => $cellophanePricePerCm2,
+            'boardWasteTiers' => $boardWasteTiers,
+            'allowBoardRotation' => $allowBoardRotation,
             'coverWasteTiers' => $coverWasteTiers,
             'fourColorZincPricePerPlateToman' => $fourColorZincPrice,
             'fourColorPrintTiers' => $fourColorPrintTiers,
@@ -106,7 +111,6 @@ final class SettingsRoutes
             'updatedAt' => Util::nowIso(),
         ];
 
-        $previous = Settings::load($app->db);
         $values = Settings::toRowValues($next);
         $timestamp = Util::nowIso();
 
@@ -142,17 +146,17 @@ final class SettingsRoutes
     }
 
     /** پلکان خرابی — با fail از Validator (مثل منبع v.fail) */
-    private static function parseWasteTiers(Validation $v, mixed $raw): array
+    private static function parseWasteTiers(Validation $v, mixed $raw, string $field = 'coverWasteTiers'): array
     {
         if (!is_array($raw) || $raw === [] || count($raw) > 20) {
-            $v->failPublic('coverWasteTiers', 'پلکان خرابی باید فهرستی با ۱ تا ۲۰ بازه باشد.');
+            $v->failPublic($field, 'پلکان خرابی باید فهرستی با ۱ تا ۲۰ بازه باشد.');
             return Settings::DEFAULT_WASTE_TIERS;
         }
         $tiers = [];
         foreach (array_values($raw) as $index => $item) {
             $rowNo = $index + 1;
             if (!is_array($item) || array_is_list($item)) {
-                $v->failPublic('coverWasteTiers', "ردیف {$rowNo} پلکان خرابی معتبر نیست.");
+                $v->failPublic($field, "ردیف {$rowNo} پلکان خرابی معتبر نیست.");
                 continue;
             }
             $min = $item['minQuantity'] ?? null;
@@ -161,10 +165,10 @@ final class SettingsRoutes
             $percentOk = is_int($percent) || is_float($percent);
             $percentOk = $percentOk && is_finite((float) $percent) && $percent >= 0 && $percent <= 100;
             if (!$minOk) {
-                $v->failPublic('coverWasteTiers', "حداقل تیراژ ردیف {$rowNo} باید عدد صحیح بین ۱ تا ۱٬۰۰۰٬۰۰۰ باشد.");
+                $v->failPublic($field, "حداقل تیراژ ردیف {$rowNo} باید عدد صحیح بین ۱ تا ۱٬۰۰۰٬۰۰۰ باشد.");
             }
             if (!$percentOk) {
-                $v->failPublic('coverWasteTiers', "درصد خرابی ردیف {$rowNo} باید بین صفر تا ۱۰۰ باشد.");
+                $v->failPublic($field, "درصد خرابی ردیف {$rowNo} باید بین صفر تا ۱۰۰ باشد.");
             }
             if ($minOk && $percentOk) {
                 $tiers[] = ['minQuantity' => $min, 'percent' => $percent];
@@ -172,11 +176,11 @@ final class SettingsRoutes
         }
         usort($tiers, static fn (array $a, array $b): int => $a['minQuantity'] <=> $b['minQuantity']);
         if (($tiers[0]['minQuantity'] ?? null) !== 1) {
-            $v->failPublic('coverWasteTiers', 'اولین بازه خرابی باید از تیراژ ۱ شروع شود.');
+            $v->failPublic($field, 'اولین بازه خرابی باید از تیراژ ۱ شروع شود.');
         }
         $mins = array_map(static fn (array $t) => $t['minQuantity'], $tiers);
         if (count(array_unique($mins)) !== count($mins)) {
-            $v->failPublic('coverWasteTiers', 'حداقل تیراژ در پلکان خرابی نباید تکراری باشد.');
+            $v->failPublic($field, 'حداقل تیراژ در پلکان خرابی نباید تکراری باشد.');
         }
         return $tiers;
     }

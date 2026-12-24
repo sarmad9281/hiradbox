@@ -21,6 +21,7 @@ export default function PrintAnalysisPage() {
   if (!data) return null;
 
   const { quote, customer, result, boardRate, coverRate, settings, constants, createdByName, finalizedByName } = data;
+  const lidBoardRate = data.lidBoardRate ?? boardRate;
   const boardPlan = result.chosenBoardPlan;
   const costLines = pricingLineItems(result.pricing);
 
@@ -87,8 +88,8 @@ export default function PrintAnalysisPage() {
                 <td className="num">{formatNumber(quote.input.lidHeightMm)} mm</td>
               </tr>
               <tr>
-                <th>درصد خرابی پلکانی</th>
-                <td className="num">{formatPercent(quote.input.wastePercent)}</td>
+                <th>پرت پلکانی مقوا / روکش</th>
+                <td className="num">{formatPercent(result.quantities.boardWastePercent)} / {formatPercent(result.quantities.wastePercent)}</td>
                 <th>شیت اضافه روکش</th>
                 <td className="num">{formatNumber(quote.input.extraCoverSheets)}</td>
               </tr>
@@ -162,6 +163,15 @@ export default function PrintAnalysisPage() {
                 <td className="num">
                   {formatToman(boardRate?.pricePerKgToman ?? 0)} / {formatNumber(boardRate?.sheetWeightKg ?? 0, 2)} kg
                 </td>
+              </tr>
+              <tr>
+                <th>مقوای در</th>
+                <td>
+                  {lidBoardRate?.title ?? '—'} — {formatNumber(lidBoardRate?.thicknessMm ?? 0, 1)} mm —{' '}
+                  {formatNumber(lidBoardRate?.sheetWidthMm ?? 0)}×{formatNumber(lidBoardRate?.sheetLengthMm ?? 0)} mm
+                </td>
+                <th>قیمت کیلو / وزن ورق</th>
+                <td className="num">{formatToman(lidBoardRate?.pricePerKgToman ?? 0)} / {formatNumber(lidBoardRate?.sheetWeightKg ?? 0, 2)} kg</td>
               </tr>
               <tr>
                 <th>روکش</th>

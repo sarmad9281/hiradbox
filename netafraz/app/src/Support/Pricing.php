@@ -105,19 +105,17 @@ final class Pricing
     /* ---------------------------- چیدمان روی ورق ---------------------------- */
 
     /** @param array{w:float,h:float} $piece @param array{w:float,h:float} $sheet */
-    private static function generateRowPatterns(array $base, array $lid, float $sheetWidthMm): array
+    private static function generateRowPatterns(array $base, array $lid, float $sheetWidthMm, bool $allowRotation = true): array
     {
         $patterns = [];
         $seen = [];
 
-        $baseOrientations = [
-            ['w' => $base['w'], 'h' => $base['h'], 'rotated' => false],
-            ['w' => $base['h'], 'h' => $base['w'], 'rotated' => true],
-        ];
-        $lidOrientations = [
-            ['w' => $lid['w'], 'h' => $lid['h'], 'rotated' => false],
-            ['w' => $lid['h'], 'h' => $lid['w'], 'rotated' => true],
-        ];
+        $baseOrientations = [['w' => $base['w'], 'h' => $base['h'], 'rotated' => false]];
+        $lidOrientations = [['w' => $lid['w'], 'h' => $lid['h'], 'rotated' => false]];
+        if ($allowRotation) {
+            $baseOrientations[] = ['w' => $base['h'], 'h' => $base['w'], 'rotated' => true];
+            $lidOrientations[] = ['w' => $lid['h'], 'h' => $lid['w'], 'rotated' => true];
+        }
 
         foreach ($baseOrientations as $bo) {
             foreach ($lidOrientations as $lo) {
@@ -209,9 +207,9 @@ final class Pricing
      * بهترین چیدمان روی یک ورق — معادل packSheet (DP روی ارتفاع با حالت‌های غیرمغلوب)
      * @return array<string,mixed>|null
      */
-    public static function packSheet(array $base, array $lid, float $sheetWidthMm, float $sheetLengthMm): ?array
+    public static function packSheet(array $base, array $lid, float $sheetWidthMm, float $sheetLengthMm, bool $allowRotation = true): ?array
     {
-        $all = self::generateRowPatterns($base, $lid, $sheetWidthMm);
+        $all = self::generateRowPatterns($base, $lid, $sheetWidthMm, $allowRotation);
         $patterns = array_values(array_filter(
             $all,
             static fn (array $p): bool => $p['height'] <= $sheetLengthMm + self::EPS,
@@ -337,12 +335,12 @@ final class Pricing
     }
 
     /** چیدمان شبکه‌ای یک نوع قطعه — معادل layoutSinglePiece */
-    public static function layoutSinglePiece(array $piece, float $sheetWidthMm, float $sheetLengthMm, string $kind = 'base'): ?array
+    public static function layoutSinglePiece(array $piece, float $sheetWidthMm, float $sheetLengthMm, string $kind = 'base', bool $allowRotation = true): ?array
     {
-        $variants = [
-            ['w' => $piece['w'], 'h' => $piece['h'], 'rotated' => false],
-            ['w' => $piece['h'], 'h' => $piece['w'], 'rotated' => true],
-        ];
+        $variants = [['w' => $piece['w'], 'h' => $piece['h'], 'rotated' => false]];
+        if ($allowRotation) {
+            $variants[] = ['w' => $piece['h'], 'h' => $piece['w'], 'rotated' => true];
+        }
         $best = null;
         foreach ($variants as $v) {
             if ($v['w'] > $sheetWidthMm + self::EPS || $v['h'] > $sheetLengthMm + self::EPS) {
@@ -513,9 +511,10 @@ final class Pricing
 
         $setsWithWaste = self::ceilSafe($quantity * (1 + max(0.0, $wastePercent) / 100));
 
-        $combinedLayout = self::packSheet($base, $lid, $sheetWidthMm, $sheetLengthMm);
-        $baseOnlyLayout = self::layoutSinglePiece($base, $sheetWidthMm, $sheetLengthMm, 'base');
-        $lidOnlyLayout = self::layoutSinglePiece($lid, $sheetWidthMm, $sheetLengthMm, 'lid');
+        $allowRotation = $input['allowRotation'] ?? true;
+        $combinedLayout = self::packSheet($base, $lid, $sheetWidthMm, $sheetLengthMm, $allowRotation);
+        $baseOnlyLayout = self::layoutSinglePiece($base, $sheetWidthMm, $sheetLengthMm, 'base', $allowRotation);
+        $lidOnlyLayout = self::layoutSinglePiece($lid, $sheetWidthMm, $sheetLengthMm, 'lid', $allowRotation);
 
         $alternatives = [];
 
@@ -599,7 +598,7 @@ final class Pricing
      */
     public static function computePricing(array $input): array
     {
-        $boardCostToman = self::jsRound($input['boardPricePerSheetToman'] * $input['boardSheets']);
+        $boardCostToman = self::jsRound($input['boardCostToman'] ?? ($input['boardPricePerSheetToman'] * $input['boardSheets']));
         // در منبع: !== undefined یعنی کلید وجود دارد (null هم !== undefined است)
         $hasDetailedCoverCosts = array_key_exists('coverPaperCostToman', $input)
             || array_key_exists('cellophaneCostToman', $input)

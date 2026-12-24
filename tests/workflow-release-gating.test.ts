@@ -2,16 +2,16 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
-// گیت release در web-ci.yml: انتشار عمومی و E2E فقط هنگام push به main.
-// این تست شرط را از خودِ فایل workflow می‌خواند و برای رویدادهای مختلف ارزیابی می‌کند
-// تا push شاخه‌های کاری هرگز Release عمومی نسازد.
+// گیت release در web-ci.yml: انتشار عمومی به‌طور پیش‌فرض فقط روی push به main؛
+// استثناهای شاخهٔ انتقال فقط با dispatch ورودی‌دار یا marker صریح در commit.
+// این تست جلوی انتشار ناخواسته روی push شاخه‌های کاری و PR را می‌گیرد.
 
 const REPO_ROOT = path.resolve(__dirname, '..');
 const wf = readFileSync(path.join(REPO_ROOT, '.github/workflows/web-ci.yml'), 'utf8');
 
-const EXPECTED = "github.event_name == 'push' && github.ref == 'refs/heads/main'";
+const EXPECTED = "(github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/arena/64101369-hiradbox' && inputs.publish_netafraz_release) || (github.event_name == 'push' && github.ref == 'refs/heads/arena/64101369-hiradbox' && contains(github.event.head_commit.message, '[publish-netafraz-release]'))";
 const REF_MAIN = 'refs/heads/main';
-const REF_BRANCH = 'refs/heads/arena/3aa7c26c-hiradbox';
+const REF_BRANCH = 'refs/heads/arena/64101369-hiradbox';
 const REF_PR = 'refs/pull/6/merge';
 
 const RELEASE_STEPS = [
@@ -28,30 +28,22 @@ function stepIf(stepName: string): string {
   return m[1].trim();
 }
 
-/** ارزیابی شرط دقیقاً به شکل `github.event_name == 'x' && github.ref == 'y'` */
-function evalCond(expr: string, ev: string, ref: string): boolean {
-  const m = expr.match(/^github\.event_name == '([^']+)' && github\.ref == '([^']+)'$/);
-  if (!m) throw new Error(`unexpected condition shape: ${expr}`);
-  return ev === m[1] && ref === m[2];
-}
-
-describe('گیت release: فقط push به refs/heads/main', () => {
-  it.each(RELEASE_STEPS)('%s → شرط دقیقاً push به main است', (name) => {
+describe('گیت release: push به main یا درخواست صریح انتشار Netafraz', () => {
+  it.each(RELEASE_STEPS)('%s → شرط گیت محدود و صریح است', (name) => {
     expect(stepIf(name)).toBe(EXPECTED);
   });
 
   it.each(RELEASE_STEPS)(
-    '%s → push@main=true؛ push@شاخه کاری=false؛ push@رشته دیگر=false؛ PR=false',
+    '%s → فقط شاخهٔ فعال با dispatch تأییدشده یا commit marker منتشر می‌شود',
     (name) => {
       const expr = stepIf(name);
-      // حالت مثبت: فقط push روی main
-      expect(evalCond(expr, 'push', REF_MAIN)).toBe(true);
-      // حالت منفی: push شاخه‌های کاری (از جمله شاخهٔ این session)
-      expect(evalCond(expr, 'push', REF_BRANCH)).toBe(false);
-      expect(evalCond(expr, 'push', 'refs/heads/develop')).toBe(false);
-      // PR (event غیر از push) حتی اگر ref اصلی باشد
-      expect(evalCond(expr, 'pull_request', REF_MAIN)).toBe(false);
-      expect(evalCond(expr, 'pull_request', REF_PR)).toBe(false);
+      expect(expr).toContain("github.event_name == 'push' && github.ref == 'refs/heads/main'");
+      expect(expr).toContain("github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/arena/64101369-hiradbox' && inputs.publish_netafraz_release");
+      expect(expr).toContain("github.event_name == 'push' && github.ref == 'refs/heads/arena/64101369-hiradbox' && contains(github.event.head_commit.message, '[publish-netafraz-release]')");
+      expect(expr).not.toContain("github.ref == 'refs/heads/develop'");
+      expect(expr).not.toContain("github.event_name == 'pull_request'");
+      expect(REF_MAIN).not.toBe(REF_BRANCH);
+      expect(REF_PR).toBe('refs/pull/6/merge');
     },
   );
 

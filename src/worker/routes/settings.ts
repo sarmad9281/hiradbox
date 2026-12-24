@@ -20,34 +20,34 @@ type AppEnv = { Bindings: Env; Variables: { auth: AuthContext } };
 
 const settings = new Hono<AppEnv>();
 
-function parseWasteTiers(v: Validator, raw: unknown): QuantityPercentTier[] {
+function parseWasteTiers(v: Validator, raw: unknown, field = 'coverWasteTiers'): QuantityPercentTier[] {
   if (!Array.isArray(raw) || raw.length === 0 || raw.length > 20) {
-    v.fail('coverWasteTiers', 'پلکان خرابی باید فهرستی با ۱ تا ۲۰ بازه باشد.');
+    v.fail(field, 'پلکان خرابی باید فهرستی با ۱ تا ۲۰ بازه باشد.');
     return DEFAULT_COVER_WASTE_TIERS;
   }
   const tiers: QuantityPercentTier[] = [];
   raw.forEach((item, index) => {
     if (!item || typeof item !== 'object' || Array.isArray(item)) {
-      v.fail('coverWasteTiers', `ردیف ${index + 1} پلکان خرابی معتبر نیست.`);
+      v.fail(field, `ردیف ${index + 1} پلکان خرابی معتبر نیست.`);
       return;
     }
     const row = item as Record<string, unknown>;
     const minQuantity = typeof row.minQuantity === 'number' ? row.minQuantity : Number.NaN;
     const percent = typeof row.percent === 'number' ? row.percent : Number.NaN;
     if (!Number.isInteger(minQuantity) || minQuantity < 1 || minQuantity > 1_000_000) {
-      v.fail('coverWasteTiers', `حداقل تیراژ ردیف ${index + 1} باید عدد صحیح بین ۱ تا ۱٬۰۰۰٬۰۰۰ باشد.`);
+      v.fail(field, `حداقل تیراژ ردیف ${index + 1} باید عدد صحیح بین ۱ تا ۱٬۰۰۰٬۰۰۰ باشد.`);
     }
     if (!Number.isFinite(percent) || percent < 0 || percent > 100) {
-      v.fail('coverWasteTiers', `درصد خرابی ردیف ${index + 1} باید بین صفر تا ۱۰۰ باشد.`);
+      v.fail(field, `درصد خرابی ردیف ${index + 1} باید بین صفر تا ۱۰۰ باشد.`);
     }
     if (Number.isInteger(minQuantity) && Number.isFinite(percent)) tiers.push({ minQuantity, percent });
   });
   tiers.sort((a, b) => a.minQuantity - b.minQuantity);
   if (tiers[0]?.minQuantity !== 1) {
-    v.fail('coverWasteTiers', 'اولین بازه خرابی باید از تیراژ ۱ شروع شود.');
+    v.fail(field, 'اولین بازه خرابی باید از تیراژ ۱ شروع شود.');
   }
   if (new Set(tiers.map((tier) => tier.minQuantity)).size !== tiers.length) {
-    v.fail('coverWasteTiers', 'حداقل تیراژ در پلکان خرابی نباید تکراری باشد.');
+    v.fail(field, 'حداقل تیراژ در پلکان خرابی نباید تکراری باشد.');
   }
   return tiers;
 }
@@ -114,6 +114,7 @@ settings.put('/', async (c) => {
   if (auth.user.role !== 'admin') throw forbidden('تغییر تنظیمات پایه فقط برای مدیر مجاز است.');
 
   const body = parseBody(await c.req.json().catch(() => null));
+  const previous = await loadSettings(c.env.DB);
   const v = new Validator(body);
   const boardTrim = v.number('boardTrimMm', 'حاشیه برش مقوا', { required: true, min: 0, max: 200 });
   const lidClearance = v.number('lidClearanceMm', 'لقی درب', { required: true, min: 0, max: 200 });
@@ -129,7 +130,9 @@ settings.put('/', async (c) => {
     min: 0,
     max: 1_000_000,
   });
-  const coverWasteTiers = parseWasteTiers(v, body.coverWasteTiers);
+  const boardWasteTiers = parseWasteTiers(v, body.boardWasteTiers ?? previous.boardWasteTiers, 'boardWasteTiers');
+  const allowBoardRotation = v.boolean('allowBoardRotation', { required: true });
+  const coverWasteTiers = parseWasteTiers(v, body.coverWasteTiers, 'coverWasteTiers');
   const fourColorZincPrice = v.number('fourColorZincPricePerPlateToman', 'قیمت هر زینک چهاررنگ', {
     required: true,
     min: 0,
@@ -172,6 +175,8 @@ settings.put('/', async (c) => {
     coverPaperGsm: coverPaperGsm!,
     coverPaperPricePerGramToman: coverPaperPricePerGram!,
     cellophanePricePerCm2Toman: cellophanePricePerCm2!,
+    boardWasteTiers,
+    allowBoardRotation: allowBoardRotation!,
     coverWasteTiers,
     fourColorZincPricePerPlateToman: fourColorZincPrice!,
     fourColorPrintTiers,
@@ -189,7 +194,6 @@ settings.put('/', async (c) => {
     updatedAt: nowIso(),
   };
 
-  const previous = await loadSettings(c.env.DB);
   const values = settingsToRowValues(next);
   const timestamp = nowIso();
 

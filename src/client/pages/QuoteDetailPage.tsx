@@ -115,6 +115,7 @@ export default function QuoteDetailPage() {
   const result = analysis?.result ?? null;
   const boardPlan = result?.chosenBoardPlan ?? null;
   const boardRate = analysis?.boardRate ?? null;
+  const lidBoardRate = analysis?.lidBoardRate ?? boardRate;
   const coverRate = analysis?.coverRate ?? null;
 
   return (
@@ -223,13 +224,15 @@ export default function QuoteDetailPage() {
                   <dd>
                     {boardRate?.title ?? '—'} ({formatNumber(boardRate?.thicknessMm ?? 0, 1)} mm)
                   </dd>
+                  <dt>مقوای در</dt>
+                  <dd>{lidBoardRate?.title ?? boardRate?.title ?? '—'} ({formatNumber(lidBoardRate?.sheetWidthMm ?? 0)}×{formatNumber(lidBoardRate?.sheetLengthMm ?? 0)} mm)</dd>
                   <dt>روکش</dt>
                   <dd>
                     {coverRate?.title ?? '—'}{' '}
                     {coverRate ? `(${COVER_KIND_LABELS[coverRate.kind] ?? coverRate.kind})` : ''}
                   </dd>
-                  <dt>درصد خرابی پلکانی</dt>
-                  <dd className="mono">{formatPercent(analysis.quote.input.wastePercent)}</dd>
+                  <dt>پرت پلکانی مقوا / روکش</dt>
+                  <dd className="mono">{formatPercent(result?.quantities.boardWastePercent ?? 0)} / {formatPercent(result?.quantities.wastePercent ?? analysis.quote.input.wastePercent)}</dd>
                   <dt>شیت اضافه روکش</dt>
                   <dd className="mono">{formatNumber(analysis.quote.input.extraCoverSheets)}</dd>
                   <dt>چاپ چهاررنگ</dt>

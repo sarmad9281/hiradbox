@@ -17,7 +17,7 @@ import {
   type QuoteSnapshotRow,
 } from '../lib/db';
 import { loadSettings } from '../lib/settings';
-import { assertRateUsable, runEngine, validateQuoteInput, type LoadedMaterials } from '../lib/quote-service';
+import { assertDualRatesUsable, runEngine, validateQuoteInput, type LoadedMaterials } from '../lib/quote-service';
 import type { QuoteInput } from '../../shared/api-types';
 import { wastePercentForQuantity, type QuoteEngineInput, type QuoteEngineResult } from '../../shared/quote-engine';
 import type { AppSettings, QuoteStatus } from '../../shared/types';
@@ -73,7 +73,8 @@ function parseQuoteFields(body: Record<string, unknown>, settings: AppSettings):
   const baseHeightMm = v.number('baseHeightMm', 'ارتفاع کفی', { required: true, min: 1, max: 2000 });
   const lidHeightMm = v.number('lidHeightMm', 'ارتفاع درب', { required: true, min: 1, max: 2000 });
   const quantity = v.number('quantity', 'تیراژ', { required: true, min: 1, max: 1_000_000, integer: true });
-  const boardRateId = v.string('boardRateId', 'نرخ مقوا', { required: true, max: 60 });
+  const boardRateId = v.string('boardRateId', 'نرخ مقوای کفی', { required: true, max: 60 });
+  const lidBoardRateId = v.string('lidBoardRateId', 'نرخ مقوای در', { max: 60 });
   const coverRateId = v.string('coverRateId', 'نرخ روکش', { required: true, max: 60 });
   // درصد خرابی از پلکان مدیریتی می‌آید؛ مقدار ارسالی کلاینت نادیده گرفته می‌شود.
   const wastePercent = quantity === undefined ? 0 : wastePercentForQuantity(quantity, settings.coverWasteTiers);
@@ -111,6 +112,7 @@ function parseQuoteFields(body: Record<string, unknown>, settings: AppSettings):
     lidHeightMm: lidHeightMm!,
     quantity: quantity!,
     boardRateId: boardRateId!,
+    lidBoardRateId: lidBoardRateId ?? boardRateId!,
     coverRateId: coverRateId!,
     wastePercent,
     extraCoverSheets: extraCoverSheets ?? 0,
@@ -137,12 +139,13 @@ function parseQuoteFields(body: Record<string, unknown>, settings: AppSettings):
   return { input, engineInput };
 }
 
-async function loadMaterials(db: D1Database, boardRateId: string, coverRateId: string): Promise<LoadedMaterials> {
-  const boardRow = await db.prepare('SELECT * FROM board_rates WHERE id = ?').bind(boardRateId).first<BoardRateRow>();
-  const coverRow = await db.prepare('SELECT * FROM cover_rates WHERE id = ?').bind(coverRateId).first<CoverRateRow>();
-  const board = boardRow ? mapBoardRate(boardRow) : null;
-  const cover = coverRow ? mapCoverRate(coverRow) : null;
-  return assertRateUsable(board, cover);
+async function loadMaterials(db: D1Database, baseBoardRateId: string, lidBoardRateId: string, coverRateId: string): Promise<LoadedMaterials> {
+  const [baseRow, lidRow, coverRow] = await Promise.all([
+    db.prepare('SELECT * FROM board_rates WHERE id = ?').bind(baseBoardRateId).first<BoardRateRow>(),
+    db.prepare('SELECT * FROM board_rates WHERE id = ?').bind(lidBoardRateId).first<BoardRateRow>(),
+    db.prepare('SELECT * FROM cover_rates WHERE id = ?').bind(coverRateId).first<CoverRateRow>(),
+  ]);
+  return assertDualRatesUsable(baseRow ? mapBoardRate(baseRow) : null, lidRow ? mapBoardRate(lidRow) : null, coverRow ? mapCoverRate(coverRow) : null);
 }
 
 async function ensureCustomer(db: D1Database, customerId: string): Promise<CustomerRow> {
@@ -175,7 +178,7 @@ quotes.post('/preview', async (c) => {
   const settings = await loadSettings(c.env.DB);
   const { input, engineInput } = parseQuoteFields(body, settings);
   await ensureCustomer(c.env.DB, input.customerId);
-  const materials = await loadMaterials(c.env.DB, input.boardRateId, input.coverRateId);
+  const materials = await loadMaterials(c.env.DB, input.boardRateId, input.lidBoardRateId ?? input.boardRateId, input.coverRateId);
   const result = runEngine(engineInput, settings, materials);
 
   // داده داخلی پیش‌نمایش فقط با مجوز تحلیل کارگاه؛ مجوز create_quotes به‌تنهایی کافی نیست.
@@ -185,7 +188,8 @@ quotes.post('/preview', async (c) => {
       user: c.get('auth').user,
       result,
       settings,
-      boardRate: materials.board,
+      boardRate: materials.baseBoard,
+      lidBoardRate: materials.lidBoard,
       coverRate: materials.cover,
     }),
   });
@@ -273,6 +277,7 @@ function mapQuoteListItem(row: QuoteFullRow) {
 
 interface SnapshotPayload {
   boardRate: unknown;
+  lidBoardRate?: unknown;
   coverRate: unknown;
   settings: AppSettings;
   constants: { boardTrimMm: number; lidClearanceMm: number; coverTurnInMm: number };
@@ -293,6 +298,7 @@ async function buildQuoteDetail(db: D1Database, row: QuoteFullRow) {
     lidHeightMm: row.lid_height_mm,
     quantity: row.quantity,
     boardRateId: row.board_rate_id,
+    lidBoardRateId: row.lid_board_rate_id ?? row.board_rate_id,
     coverRateId: row.cover_rate_id,
     wastePercent: row.waste_percent,
     extraCoverSheets: row.extra_cover_sheets,
@@ -326,6 +332,7 @@ async function buildQuoteDetail(db: D1Database, row: QuoteFullRow) {
       finalizedByName: row.finalized_by_name,
       constants: snapshot.constants,
       boardRate: snapshot.boardRate,
+      lidBoardRate: snapshot.lidBoardRate ?? snapshot.boardRate,
       coverRate: snapshot.coverRate,
       settings: snapshot.settings,
       result: snapshot.result,
@@ -337,14 +344,17 @@ async function buildQuoteDetail(db: D1Database, row: QuoteFullRow) {
   const settings = await loadSettings(db);
   input.wastePercent = wastePercentForQuantity(input.quantity, settings.coverWasteTiers);
   const boardRow = await db.prepare('SELECT * FROM board_rates WHERE id = ?').bind(row.board_rate_id).first<BoardRateRow>();
+  const lidBoardRow = await db.prepare('SELECT * FROM board_rates WHERE id = ?').bind(row.lid_board_rate_id ?? row.board_rate_id).first<BoardRateRow>();
   const coverRow = await db.prepare('SELECT * FROM cover_rates WHERE id = ?').bind(row.cover_rate_id).first<CoverRateRow>();
   const materials: LoadedMaterials = {
     board: boardRow ? mapBoardRate(boardRow) : ({} as never),
+    baseBoard: boardRow ? mapBoardRate(boardRow) : ({} as never),
+    lidBoard: lidBoardRow ? mapBoardRate(lidBoardRow) : ({} as never),
     cover: coverRow ? mapCoverRate(coverRow) : ({} as never),
   };
 
   let result: QuoteEngineResult;
-  if (boardRow && coverRow) {
+  if (boardRow && lidBoardRow && coverRow) {
     result = runEngine(engineInput, settings, materials);
   } else {
     result = buildUnavailableResult(engineInput);
@@ -361,6 +371,7 @@ async function buildQuoteDetail(db: D1Database, row: QuoteFullRow) {
       coverTurnInMm: settings.coverTurnInMm,
     },
     boardRate: boardRow ? mapBoardRate(boardRow) : null,
+    lidBoardRate: lidBoardRow ? mapBoardRate(lidBoardRow) : null,
     coverRate: coverRow ? mapCoverRate(coverRow) : null,
     settings,
     result,
@@ -413,6 +424,7 @@ function buildUnavailableResult(input: QuoteEngineInput): QuoteEngineResult {
     quantities: {
       quantity: input.quantity,
       wastePercent: 0,
+      boardWastePercent: 0,
       piecesWithWaste: 0,
       boardSheets: 0,
       coverSheets: 0,
@@ -553,12 +565,12 @@ async function insertQuote(
       `INSERT INTO quotes (
          id, number, status, customer_id, created_by, finalized_by,
          width_mm, length_mm, base_height_mm, lid_height_mm, quantity,
-         board_rate_id, cover_rate_id, waste_percent, extra_cover_sheets,
+         board_rate_id, lid_board_rate_id, cover_rate_id, waste_percent, extra_cover_sheets,
          four_color_print_enabled, uv_enabled, uv_area_width_cm, uv_area_height_cm, uv_film_cost_toman,
          services_cost_toman, print_cost_toman, accessories_cost_toman, other_cost_toman,
          discount_toman, profit_percent, tax_enabled, tax_percent, manual_costs_confirmed,
          internal_note, customer_note, final_total_toman, revision_of, created_at, updated_at, finalized_at
-       ) VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
+       ) VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
     )
     .bind(
       id,
@@ -572,6 +584,7 @@ async function insertQuote(
       input.lidHeightMm,
       input.quantity,
       input.boardRateId,
+      input.lidBoardRateId ?? input.boardRateId,
       input.coverRateId,
       input.wastePercent,
       input.extraCoverSheets,
@@ -646,7 +659,7 @@ quotes.put('/:id', async (c) => {
 
   await c.env.DB.prepare(
     `UPDATE quotes SET customer_id = ?, width_mm = ?, length_mm = ?, base_height_mm = ?, lid_height_mm = ?, quantity = ?,
-       board_rate_id = ?, cover_rate_id = ?, waste_percent = ?, extra_cover_sheets = ?,
+       board_rate_id = ?, lid_board_rate_id = ?, cover_rate_id = ?, waste_percent = ?, extra_cover_sheets = ?,
        four_color_print_enabled = ?, uv_enabled = ?, uv_area_width_cm = ?, uv_area_height_cm = ?, uv_film_cost_toman = ?,
        services_cost_toman = ?, print_cost_toman = ?, accessories_cost_toman = ?, other_cost_toman = ?,
        discount_toman = ?, profit_percent = ?, tax_enabled = ?, tax_percent = ?, manual_costs_confirmed = ?,
@@ -661,6 +674,7 @@ quotes.put('/:id', async (c) => {
       input.lidHeightMm,
       input.quantity,
       input.boardRateId,
+      input.lidBoardRateId ?? input.boardRateId,
       input.coverRateId,
       input.wastePercent,
       input.extraCoverSheets,
@@ -722,6 +736,7 @@ quotes.post('/:id/finalize', async (c) => {
     lidHeightMm: existing.lid_height_mm,
     quantity: existing.quantity,
     boardRateId: existing.board_rate_id,
+    lidBoardRateId: existing.lid_board_rate_id ?? existing.board_rate_id,
     coverRateId: existing.cover_rate_id,
     wastePercent: existing.waste_percent,
     extraCoverSheets: existing.extra_cover_sheets,
@@ -746,7 +761,7 @@ quotes.post('/:id/finalize', async (c) => {
   validateQuoteInput(input);
 
   const settings = await loadSettings(c.env.DB);
-  const materials = await loadMaterials(c.env.DB, existing.board_rate_id, existing.cover_rate_id);
+  const materials = await loadMaterials(c.env.DB, existing.board_rate_id, existing.lid_board_rate_id ?? existing.board_rate_id, existing.cover_rate_id);
   const result = runEngine(input, settings, materials);
 
   if (!result.ok) {
@@ -757,7 +772,8 @@ quotes.post('/:id/finalize', async (c) => {
 
   const timestamp = nowIso();
   const snapshotPayload: SnapshotPayload = {
-    boardRate: materials.board,
+    boardRate: materials.baseBoard,
+    lidBoardRate: materials.lidBoard,
     coverRate: materials.cover,
     settings,
     constants: {
@@ -858,6 +874,9 @@ quotes.post('/:id/duplicate', async (c) => {
   const fallbackBoard = await c.env.DB.prepare(
     'SELECT * FROM board_rates WHERE active = 1 ORDER BY effective_from DESC, created_at DESC LIMIT 1',
   ).first<BoardRateRow>();
+  const lidBoardRow = await c.env.DB.prepare('SELECT * FROM board_rates WHERE id = ? AND active = 1')
+    .bind(existing.lid_board_rate_id ?? existing.board_rate_id)
+    .first<BoardRateRow>();
   const coverRow = await c.env.DB.prepare('SELECT * FROM cover_rates WHERE id = ? AND active = 1')
     .bind(existing.cover_rate_id)
     .first<CoverRateRow>();
@@ -866,8 +885,9 @@ quotes.post('/:id/duplicate', async (c) => {
   ).first<CoverRateRow>();
 
   const board = boardRow ?? fallbackBoard;
+  const lidBoard = lidBoardRow ?? fallbackBoard;
   const cover = coverRow ?? fallbackCover;
-  if (!board || !cover) {
+  if (!board || !lidBoard || !cover) {
     throw conflict('برای ساخت پیش‌نویس جدید حداقل یک نرخ فعال مقوا و یک نرخ فعال روکش لازم است.');
   }
 
@@ -880,6 +900,7 @@ quotes.post('/:id/duplicate', async (c) => {
     lidHeightMm: existing.lid_height_mm,
     quantity: existing.quantity,
     boardRateId: board.id,
+    lidBoardRateId: lidBoard.id,
     coverRateId: cover.id,
     wastePercent: wastePercentForQuantity(existing.quantity, settings.coverWasteTiers),
     extraCoverSheets: existing.extra_cover_sheets,

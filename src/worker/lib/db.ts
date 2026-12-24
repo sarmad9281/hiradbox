@@ -172,6 +172,7 @@ export interface QuoteRow {
   lid_height_mm: number;
   quantity: number;
   board_rate_id: string;
+  lid_board_rate_id: string;
   cover_rate_id: string;
   waste_percent: number;
   extra_cover_sheets: number;

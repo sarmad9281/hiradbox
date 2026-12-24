@@ -7,6 +7,8 @@ import { validationError } from '../../shared/errors';
 
 export interface LoadedMaterials {
   board: BoardRate;
+  baseBoard: BoardRate;
+  lidBoard: BoardRate;
   cover: CoverRate;
 }
 
@@ -50,7 +52,13 @@ export function assertRateUsable(board: BoardRate | null, cover: CoverRate | nul
       coverRateId: 'نرخ روکش انتخابی کامل نیست (برای غیرگلاسه قیمت و برای همه انواع ابعاد شیت لازم است).',
     });
   }
-  return { board, cover };
+  return { board, baseBoard: board, lidBoard: board, cover };
+}
+
+export function assertDualRatesUsable(base: BoardRate | null, lid: BoardRate | null, cover: CoverRate | null): LoadedMaterials {
+  const baseMaterials = assertRateUsable(base, cover);
+  const lidMaterials = assertRateUsable(lid, cover);
+  return { board: baseMaterials.board, baseBoard: baseMaterials.board, lidBoard: lidMaterials.board, cover: baseMaterials.cover };
 }
 
 export function materialsForEngine(materials: LoadedMaterials): QuoteEngineMaterials {
@@ -63,6 +71,16 @@ export function materialsForEngine(materials: LoadedMaterials): QuoteEngineMater
       sheetLengthMm: materials.board.sheetLengthMm,
       pricePerKgToman: materials.board.pricePerKgToman,
       sheetWeightKg: materials.board.sheetWeightKg,
+    },
+    baseBoard: { ...{
+      id: materials.baseBoard.id, title: materials.baseBoard.title, thicknessMm: materials.baseBoard.thicknessMm,
+      sheetWidthMm: materials.baseBoard.sheetWidthMm, sheetLengthMm: materials.baseBoard.sheetLengthMm,
+      pricePerKgToman: materials.baseBoard.pricePerKgToman, sheetWeightKg: materials.baseBoard.sheetWeightKg,
+    } },
+    lidBoard: {
+      id: materials.lidBoard.id, title: materials.lidBoard.title, thicknessMm: materials.lidBoard.thicknessMm,
+      sheetWidthMm: materials.lidBoard.sheetWidthMm, sheetLengthMm: materials.lidBoard.sheetLengthMm,
+      pricePerKgToman: materials.lidBoard.pricePerKgToman, sheetWeightKg: materials.lidBoard.sheetWeightKg,
     },
     cover: {
       id: materials.cover.id,

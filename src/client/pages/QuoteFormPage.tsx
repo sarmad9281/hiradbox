@@ -61,6 +61,11 @@ export default function QuoteFormPage() {
     settingsApi.data?.coverWasteTiers ?? [],
   );
   const selectedWastePercent = selectedWasteTier?.percent ?? 0;
+  const selectedBoardWasteTier = tierForQuantity(
+    form.quantity === '' ? 1 : form.quantity,
+    settingsApi.data?.boardWasteTiers ?? [],
+  );
+  const selectedBoardWastePercent = selectedBoardWasteTier?.percent ?? 0;
   // ویرایش پیش‌نویس به ورودی کامل نیاز دارد، پس از مسیر محافظت‌شده تحلیل کارگاه می‌خوانیم
   const canAnalyze = user ? hasPermission(user, 'view_workshop_analysis') : false;
   const quoteApi = useApi<QuoteWorkshopResponse>(
@@ -106,6 +111,10 @@ export default function QuoteFormPage() {
         let changed = false;
         if (!next.boardRateId && firstBoard) {
           next.boardRateId = firstBoard;
+          changed = true;
+        }
+        if (!next.lidBoardRateId && firstBoard) {
+          next.lidBoardRateId = firstBoard;
           changed = true;
         }
         if (!next.coverRateId && firstCover) {
@@ -159,6 +168,7 @@ export default function QuoteFormPage() {
     return Boolean(
       form.customerId &&
         form.boardRateId &&
+        form.lidBoardRateId &&
         form.coverRateId &&
         form.widthMm !== '' &&
         form.lengthMm !== '' &&
@@ -201,7 +211,8 @@ export default function QuoteFormPage() {
   const validateBeforeSave = (): boolean => {
     const errors: Record<string, string> = {};
     if (!form.customerId) errors.customerId = 'مشتری را انتخاب کنید.';
-    if (!form.boardRateId) errors.boardRateId = 'نرخ مقوا را انتخاب کنید.';
+    if (!form.boardRateId) errors.boardRateId = 'نرخ مقوای کفی را انتخاب کنید.';
+    if (!form.lidBoardRateId) errors.lidBoardRateId = 'نرخ مقوای در را انتخاب کنید.';
     if (!form.coverRateId) errors.coverRateId = 'نرخ روکش را انتخاب کنید.';
     if (form.widthMm === '' || form.widthMm <= 0) errors.widthMm = 'عرض داخلی باید مثبت باشد.';
     if (form.lengthMm === '' || form.lengthMm <= 0) errors.lengthMm = 'طول داخلی باید مثبت باشد.';
@@ -411,9 +422,9 @@ export default function QuoteFormPage() {
                 error={fieldErrors.quantity}
               />
               <div className="field">
-                <span className="field__label">درصد خرابی/پرت سفارش</span>
-                <strong className="mono">{formatNumber(selectedWastePercent)}٪</strong>
-                <span className="field__hint">بر اساس تیراژ و پلکان قابل‌تنظیم مدیر</span>
+                <span className="field__label">پرت مقوا / روکش</span>
+                <strong className="mono">{formatNumber(selectedBoardWastePercent)}٪ / {formatNumber(selectedWastePercent)}٪</strong>
+                <span className="field__hint">پلکان‌های مستقل مدیر؛ به‌ترتیب مقوا و روکش</span>
               </div>
             </div>
           </div>
@@ -421,13 +432,22 @@ export default function QuoteFormPage() {
           <div className="card">
             <h2 className="card__title">مواد</h2>
             <SelectField
-              label="نرخ مقوا"
+              label="نرخ مقوای کفی"
               value={form.boardRateId}
               onChange={(value) => update('boardRateId', value)}
               options={boardOptions}
               placeholder={boardApi.loading ? 'در حال دریافت…' : 'انتخاب نرخ مقوا'}
               required
               error={fieldErrors.boardRateId}
+            />
+            <SelectField
+              label="نرخ مقوای در"
+              value={form.lidBoardRateId}
+              onChange={(value) => update('lidBoardRateId', value)}
+              options={boardOptions}
+              placeholder={boardApi.loading ? 'در حال دریافت…' : 'انتخاب نرخ مقوای در'}
+              required
+              error={fieldErrors.lidBoardRateId}
             />
             <SelectField
               label="نرخ روکش کاغذی"
