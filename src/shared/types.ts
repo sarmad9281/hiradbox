@@ -173,6 +173,24 @@ export interface AppSettings {
   companyAddress: string;
   companyNationalId: string;
   companyNote: string;
+  invoiceDetailEnabled: boolean;
+  invoiceShowBoard: boolean;
+  invoiceShowCoverPaper: boolean;
+  invoiceShowCellophane: boolean;
+  invoiceShowCoverWaste: boolean;
+  invoiceShowServices: boolean;
+  invoiceShowFourColorPrint: boolean;
+  invoiceShowZinc: boolean;
+  invoiceShowUvProduction: boolean;
+  invoiceShowUvStencil: boolean;
+  invoiceShowUvFilm: boolean;
+  invoiceShowManualPrint: boolean;
+  invoiceShowMold: boolean;
+  invoiceShowAccessories: boolean;
+  invoiceShowOther: boolean;
+  invoiceShowProfit: boolean;
+  invoiceShowDiscount: boolean;
+  invoiceShowTax: boolean;
   updatedAt: string;
 }
 

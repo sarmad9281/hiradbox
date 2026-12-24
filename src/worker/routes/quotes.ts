@@ -602,7 +602,72 @@ quotes.get('/:id', async (c) => {
   });
 });
 
-/** پیش‌فاکتور مشتری — فقط مبلغ نهایی، بدون هیچ داده داخلی. */
+interface CustomerInvoiceLineDef {
+  key: string;
+  label: string;
+  field: 'boardCostToman' | 'coverPaperCostToman' | 'cellophaneCostToman' | 'coverWasteCostToman' | 'servicesCostToman' | 'fourColorPrintCostToman' | 'fourColorZincCostToman' | 'uvProductionCostToman' | 'uvStencilCostToman' | 'uvFilmCostToman' | 'manualPrintCostToman' | 'moldCostToman' | 'accessoriesCostToman' | 'otherCostToman';
+  toggle: 'invoiceShowBoard' | 'invoiceShowCoverPaper' | 'invoiceShowCellophane' | 'invoiceShowCoverWaste' | 'invoiceShowServices' | 'invoiceShowFourColorPrint' | 'invoiceShowZinc' | 'invoiceShowUvProduction' | 'invoiceShowUvStencil' | 'invoiceShowUvFilm' | 'invoiceShowManualPrint' | 'invoiceShowMold' | 'invoiceShowAccessories' | 'invoiceShowOther';
+}
+
+const CUSTOMER_INVOICE_LINE_DEFS: CustomerInvoiceLineDef[] = [
+  { key: 'board', label: 'مقوا', field: 'boardCostToman', toggle: 'invoiceShowBoard' },
+  { key: 'coverPaper', label: 'کاغذ/روکش', field: 'coverPaperCostToman', toggle: 'invoiceShowCoverPaper' },
+  { key: 'cellophane', label: 'سلفون', field: 'cellophaneCostToman', toggle: 'invoiceShowCellophane' },
+  { key: 'coverWaste', label: 'پرت کاغذ و سلفون', field: 'coverWasteCostToman', toggle: 'invoiceShowCoverWaste' },
+  { key: 'services', label: 'خدمات و اجرت دستی', field: 'servicesCostToman', toggle: 'invoiceShowServices' },
+  { key: 'fourColorPrint', label: 'چاپ چهاررنگ (تیراژی)', field: 'fourColorPrintCostToman', toggle: 'invoiceShowFourColorPrint' },
+  { key: 'zinc', label: 'چهار زینک چاپ', field: 'fourColorZincCostToman', toggle: 'invoiceShowZinc' },
+  { key: 'uvProduction', label: 'چاپ UV (تیراژی)', field: 'uvProductionCostToman', toggle: 'invoiceShowUvProduction' },
+  { key: 'uvStencil', label: 'شابلون UV', field: 'uvStencilCostToman', toggle: 'invoiceShowUvStencil' },
+  { key: 'uvFilm', label: 'فیلم UV (مبلغ دستی سفارش)', field: 'uvFilmCostToman', toggle: 'invoiceShowUvFilm' },
+  { key: 'manualPrint', label: 'چاپ/سلفون دستی اضافی', field: 'manualPrintCostToman', toggle: 'invoiceShowManualPrint' },
+  { key: 'mold', label: 'قالب', field: 'moldCostToman', toggle: 'invoiceShowMold' },
+  { key: 'accessories', label: 'متعلقات دستی', field: 'accessoriesCostToman', toggle: 'invoiceShowAccessories' },
+  { key: 'other', label: 'سایر هزینه‌ها', field: 'otherCostToman', toggle: 'invoiceShowOther' },
+];
+
+async function buildCustomerInvoice(db: D1Database, row: QuoteFullRow, settings: AppSettings) {
+  const empty = {
+    detailEnabled: settings.invoiceDetailEnabled,
+    lines: [] as Array<{ key: string; label: string; amountToman: number }>,
+    baseCostToman: 0,
+    profitToman: 0,
+    discountToman: 0,
+    taxToman: 0,
+    showProfit: settings.invoiceShowProfit,
+    showDiscount: settings.invoiceShowDiscount,
+    showTax: settings.invoiceShowTax,
+  };
+  if (!settings.invoiceDetailEnabled || row.status !== 'final') return empty;
+  const snap = await db
+    .prepare('SELECT result_json FROM quote_snapshots WHERE quote_id = ?')
+    .bind(row.id)
+    .first<{ result_json: string }>();
+  if (!snap?.result_json) return empty;
+  let pricing: QuoteEngineResult['pricing'] | undefined;
+  try {
+    pricing = (JSON.parse(snap.result_json) as { result?: QuoteEngineResult }).result?.pricing;
+  } catch {
+    return empty;
+  }
+  if (!pricing) return empty;
+  const lines = CUSTOMER_INVOICE_LINE_DEFS.filter(
+    (def) => settings[def.toggle] && ((pricing?.[def.field] as number | undefined) ?? 0) !== 0,
+  ).map((def) => ({ key: def.key, label: def.label, amountToman: (pricing?.[def.field] as number | undefined) ?? 0 }));
+  return {
+    detailEnabled: true,
+    lines,
+    baseCostToman: pricing.baseCostToman ?? 0,
+    profitToman: pricing.profitToman ?? 0,
+    discountToman: pricing.discountToman ?? 0,
+    taxToman: pricing.taxToman ?? 0,
+    showProfit: settings.invoiceShowProfit,
+    showDiscount: settings.invoiceShowDiscount,
+    showTax: settings.invoiceShowTax,
+  };
+}
+
+/** پیش‌فاکتور مشتری — مبلغ نهایی؛ جزئیات فقط طبق تنظیمات مدیر (invoiceDetailEnabled) و از snapshot نهایی. */
 quotes.get('/:id/customer-print', async (c) => {
   guard(c, 'print_customer_quote');
   const row = await loadQuoteRow(c.env.DB, c.req.param('id'));
@@ -611,6 +676,7 @@ quotes.get('/:id/customer-print', async (c) => {
     .first<CustomerRow>();
   const settings = await loadSettings(c.env.DB);
   const finalTotalToman = row.final_total_toman ?? 0;
+  const invoice = await buildCustomerInvoice(c.env.DB, row, settings);
   return c.json({
     ok: true,
     data: {
@@ -648,6 +714,7 @@ quotes.get('/:id/customer-print', async (c) => {
         finalTotalToman,
         unitPriceToman: row.quantity > 0 ? Math.round(finalTotalToman / row.quantity) : 0,
       },
+      invoice,
     },
   });
 });

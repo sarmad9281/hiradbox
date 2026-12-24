@@ -222,6 +222,18 @@ export interface QuoteCustomerPrintResponse {
     finalTotalToman: number;
     unitPriceToman: number;
   };
+  /** جزئیات قابل نمایش در پیش‌فاکتور (طبق تنظیمات مدیر)؛ پیش‌فرض خاموش = فقط مبلغ نهایی */
+  invoice: {
+    detailEnabled: boolean;
+    lines: Array<{ key: string; label: string; amountToman: number }>;
+    baseCostToman: number;
+    profitToman: number;
+    discountToman: number;
+    taxToman: number;
+    showProfit: boolean;
+    showDiscount: boolean;
+    showTax: boolean;
+  };
 }
 
 /**
