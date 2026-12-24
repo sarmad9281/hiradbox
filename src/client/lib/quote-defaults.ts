@@ -9,6 +9,7 @@ export interface QuoteFormState {
   lidHeightMm: number | '';
   quantity: number | '';
   boardRateId: string;
+  lidBoardRateId: string;
   coverRateId: string;
   wastePercent: number | '';
   extraCoverSheets: number | '';
@@ -39,6 +40,7 @@ export function emptyQuoteForm(settings: AppSettings | null): QuoteFormState {
     lidHeightMm: '',
     quantity: '',
     boardRateId: '',
+    lidBoardRateId: '',
     coverRateId: '',
     wastePercent: 0,
     extraCoverSheets: 0,
@@ -70,6 +72,7 @@ export function formFromQuoteInput(input: QuoteInput): QuoteFormState {
     lidHeightMm: input.lidHeightMm,
     quantity: input.quantity,
     boardRateId: input.boardRateId,
+    lidBoardRateId: input.lidBoardRateId ?? input.boardRateId,
     coverRateId: input.coverRateId,
     wastePercent: input.wastePercent,
     extraCoverSheets: input.extraCoverSheets,
@@ -105,6 +108,7 @@ export function toApiQuoteInput(form: QuoteFormState): QuoteInput {
     lidHeightMm: num(form.lidHeightMm),
     quantity: num(form.quantity),
     boardRateId: form.boardRateId,
+    lidBoardRateId: form.lidBoardRateId,
     coverRateId: form.coverRateId,
     wastePercent: 0, // مقدار نهایی را Worker از پلکان تنظیمات و تیراژ تعیین می‌کند.
     extraCoverSheets: num(form.extraCoverSheets),

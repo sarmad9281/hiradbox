@@ -24,23 +24,18 @@ export default function SettingsPage() {
   const update = <K extends keyof AppSettings>(key: K, value: AppSettings[K]) =>
     setDraft((prev) => ({ ...(prev ?? data!), [key]: value }));
 
-  const updateWasteTier = (index: number, key: keyof QuantityPercentTier, value: number) => {
-    update(
-      'coverWasteTiers',
-      form.coverWasteTiers.map((tier, itemIndex) => (itemIndex === index ? { ...tier, [key]: value } : tier)),
-    );
+  const updateWasteTier = (tierKey: 'boardWasteTiers' | 'coverWasteTiers', index: number, key: keyof QuantityPercentTier, value: number) => {
+    update(tierKey, form[tierKey].map((tier, itemIndex) => (itemIndex === index ? { ...tier, [key]: value } : tier)));
   };
 
-  const addWasteTier = () => {
-    const last = form.coverWasteTiers[form.coverWasteTiers.length - 1];
-    update('coverWasteTiers', [
-      ...form.coverWasteTiers,
-      { minQuantity: (last?.minQuantity ?? 0) + 1000, percent: last?.percent ?? 0 },
-    ]);
+  const addWasteTier = (tierKey: 'boardWasteTiers' | 'coverWasteTiers') => {
+    const tiers = form[tierKey];
+    const last = tiers[tiers.length - 1];
+    update(tierKey, [...tiers, { minQuantity: (last?.minQuantity ?? 0) + 1000, percent: last?.percent ?? 0 }]);
   };
 
-  const removeWasteTier = (index: number) =>
-    update('coverWasteTiers', form.coverWasteTiers.filter((_, itemIndex) => itemIndex !== index));
+  const removeWasteTier = (tierKey: 'boardWasteTiers' | 'coverWasteTiers', index: number) =>
+    update(tierKey, form[tierKey].filter((_, itemIndex) => itemIndex !== index));
 
   const updatePrintTier = (index: number, key: keyof QuantityRateTier, value: number) => {
     update(
@@ -176,22 +171,22 @@ export default function SettingsPage() {
         <div className="card">
           <div className="card__header">
             <div>
-              <h2 className="card__title">پلکان درصد خرابی/پرت</h2>
-              <p className="card__subtitle">بر اساس تیراژ سفارش؛ برای قیمت روکش و مقدار تولید استفاده می‌شود.</p>
+              <h2 className="card__title">پلکان پرت مقوا</h2>
+              <p className="card__subtitle">بر اساس تیراژ سفارش؛ برای محاسبه تعداد و هزینه ورق‌های مقوا استفاده می‌شود.</p>
             </div>
-            <Button type="button" size="sm" onClick={addWasteTier}>
+            <Button type="button" size="sm" onClick={() => addWasteTier('boardWasteTiers')}>
               ＋ بازه
             </Button>
           </div>
-          {fieldErrors.coverWasteTiers ? <p className="field__error">{fieldErrors.coverWasteTiers}</p> : null}
+          {fieldErrors.boardWasteTiers ? <p className="field__error">{fieldErrors.boardWasteTiers}</p> : null}
           <div className="grid grid--2">
-            {form.coverWasteTiers.map((tier, index) => (
-              <div className="card" key={`waste-${index}`} style={{ marginBottom: 0 }}>
+            {form.boardWasteTiers.map((tier, index) => (
+              <div className="card" key={`board-waste-${index}`} style={{ marginBottom: 0 }}>
                 <div className="grid grid--2">
                   <NumberField
                     label="حداقل تیراژ"
                     value={tier.minQuantity}
-                    onChange={(value) => updateWasteTier(index, 'minQuantity', asNumber(value))}
+                    onChange={(value) => updateWasteTier('boardWasteTiers', index, 'minQuantity', asNumber(value))}
                     suffix="عدد"
                     integer
                     min={1}
@@ -202,13 +197,56 @@ export default function SettingsPage() {
                   <NumberField
                     label="درصد خرابی"
                     value={tier.percent}
-                    onChange={(value) => updateWasteTier(index, 'percent', asNumber(value))}
+                    onChange={(value) => updateWasteTier('boardWasteTiers', index, 'percent', asNumber(value))}
                     suffix="٪"
                     required
                   />
                 </div>
                 {index > 0 ? (
-                  <Button type="button" size="sm" variant="ghost" onClick={() => removeWasteTier(index)}>
+                  <Button type="button" size="sm" variant="ghost" onClick={() => removeWasteTier('boardWasteTiers', index)}>
+                    حذف بازه
+                  </Button>
+                ) : null}
+              </div>
+            ))}
+          </div>
+        </div>
+        <div className="card">
+          <div className="card__header">
+            <div>
+              <h2 className="card__title">پلکان پرت روکش</h2>
+              <p className="card__subtitle">بر اساس تیراژ سفارش؛ برای محاسبه تعداد و هزینه ورق‌های روکش استفاده می‌شود.</p>
+            </div>
+            <Button type="button" size="sm" onClick={() => addWasteTier('coverWasteTiers')}>
+              ＋ بازه
+            </Button>
+          </div>
+          {fieldErrors.coverWasteTiers ? <p className="field__error">{fieldErrors.coverWasteTiers}</p> : null}
+          <div className="grid grid--2">
+            {form.coverWasteTiers.map((tier, index) => (
+              <div className="card" key={`cover-waste-${index}`} style={{ marginBottom: 0 }}>
+                <div className="grid grid--2">
+                  <NumberField
+                    label="حداقل تیراژ"
+                    value={tier.minQuantity}
+                    onChange={(value) => updateWasteTier('coverWasteTiers', index, 'minQuantity', asNumber(value))}
+                    suffix="عدد"
+                    integer
+                    min={1}
+                    required
+                    disabled={index === 0}
+                    hint={index === 0 ? 'آغاز پلکان از ۱' : undefined}
+                  />
+                  <NumberField
+                    label="درصد خرابی"
+                    value={tier.percent}
+                    onChange={(value) => updateWasteTier('coverWasteTiers', index, 'percent', asNumber(value))}
+                    suffix="٪"
+                    required
+                  />
+                </div>
+                {index > 0 ? (
+                  <Button type="button" size="sm" variant="ghost" onClick={() => removeWasteTier('coverWasteTiers', index)}>
                     حذف بازه
                   </Button>
                 ) : null}

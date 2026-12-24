@@ -646,6 +646,8 @@ export function layoutSinglePiece(
 export interface PricingInput {
   boardPricePerSheetToman: number;
   boardSheets: number;
+  /** هزینه تجمیعی وقتی کفی و در از نرخ‌های جداگانه استفاده می‌کنند. */
+  boardCostToman?: number;
   /** legacy/simple cover rate; detailed cover costs override it when supplied */
   coverPricePerSheetToman: number;
   coverSheets: number;
@@ -705,7 +707,7 @@ export interface PricingBreakdown {
  * همه مبالغ به تومان و عدد صحیح گرد می‌شوند.
  */
 export function computePricing(input: PricingInput): PricingBreakdown {
-  const boardCostToman = Math.round(input.boardPricePerSheetToman * input.boardSheets);
+  const boardCostToman = Math.round(input.boardCostToman ?? input.boardPricePerSheetToman * input.boardSheets);
   const hasDetailedCoverCosts =
     input.coverPaperCostToman !== undefined ||
     input.cellophaneCostToman !== undefined ||

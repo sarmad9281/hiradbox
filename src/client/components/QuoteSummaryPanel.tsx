@@ -47,6 +47,7 @@ export function QuoteSummaryPanel({
   }
 
   const { result, constants, boardRate, coverRate } = preview.analysis;
+  const lidBoardRate = preview.analysis.lidBoardRate ?? boardRate;
   const boardPlan = result.chosenBoardPlan;
   const coverLayout = result.coverPlan.layout;
 
@@ -116,10 +117,12 @@ export function QuoteSummaryPanel({
             <dd className="mono">{formatPercent(boardPlan.wastePercent)}</dd>
             <dt>درصد خرابی تیراژ</dt>
             <dd className="mono">{formatPercent(result.quantities.wastePercent)}</dd>
-            <dt>ورق</dt>
-            <dd className="mono">
-              {formatNumber(boardRate.sheetWidthMm)} × {formatNumber(boardRate.sheetLengthMm)} mm
-            </dd>
+            <dt>ورق کفی</dt>
+            <dd className="mono">{boardRate.title} — {formatNumber(boardRate.sheetWidthMm)} × {formatNumber(boardRate.sheetLengthMm)} mm</dd>
+            <dt>ورق در</dt>
+            <dd className="mono">{lidBoardRate.title} — {formatNumber(lidBoardRate.sheetWidthMm)} × {formatNumber(lidBoardRate.sheetLengthMm)} mm</dd>
+            <dt>پرت پلکانی مقوا / روکش</dt>
+            <dd className="mono">{formatPercent(result.quantities.boardWastePercent)} / {formatPercent(result.quantities.wastePercent)}</dd>
           </div>
           <div className="mt-1">
             {boardPlan.layouts.map((layout, index) => (

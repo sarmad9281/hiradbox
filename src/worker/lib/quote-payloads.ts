@@ -81,9 +81,10 @@ export function buildPreviewResponse(params: {
   result: QuoteEngineResult;
   settings: AppSettings;
   boardRate: QuotePreviewAnalysis['boardRate'];
+  lidBoardRate?: QuotePreviewAnalysis['lidBoardRate'];
   coverRate: QuotePreviewAnalysis['coverRate'];
 }): QuotePreviewResponse {
-  const { user, result, settings, boardRate, coverRate } = params;
+  const { user, result, settings, boardRate, lidBoardRate, coverRate } = params;
   const response: QuotePreviewResponse = {
     totals: {
       ok: result.ok,
@@ -105,6 +106,7 @@ export function buildPreviewResponse(params: {
         coverTurnInMm: settings.coverTurnInMm,
       },
       boardRate,
+      lidBoardRate,
       coverRate,
       settings,
     };

@@ -337,6 +337,28 @@ describe('مشتریان و نرخ‌ها', () => {
     expect(response.data.error.message).toContain('نسخه جدید');
   });
 
+  it('پلکان پرت مقوا و روکش مستقل ذخیره می‌شوند', async () => {
+    const admin = await client.setupAdmin();
+    const current = await client.request('/api/settings', { cookie: admin.cookie });
+    const boardWasteTiers = [{ minQuantity: 1, percent: 3 }, { minQuantity: 500, percent: 1 }];
+    const coverWasteTiers = [{ minQuantity: 1, percent: 12 }, { minQuantity: 2000, percent: 4 }];
+    const updated = await client.request('/api/settings', {
+      method: 'PUT', cookie: admin.cookie, csrf: admin.csrfToken,
+      body: { ...current.data.data, boardWasteTiers, coverWasteTiers },
+    });
+    expect(updated.status).toBe(200);
+    expect(updated.data.data.boardWasteTiers).toEqual(boardWasteTiers);
+    expect(updated.data.data.coverWasteTiers).toEqual(coverWasteTiers);
+
+    const legacyPayload = { ...updated.data.data, boardTrimMm: 16 };
+    delete (legacyPayload as Partial<typeof updated.data.data>).boardWasteTiers;
+    const legacyUpdate = await client.request('/api/settings', {
+      method: 'PUT', cookie: admin.cookie, csrf: admin.csrfToken, body: legacyPayload,
+    });
+    expect(legacyUpdate.status).toBe(200);
+    expect(legacyUpdate.data.data.boardWasteTiers).toEqual(boardWasteTiers);
+  });
+
   it('تنظیمات فقط با مدیر تغییر می‌کند و audit می‌شود', async () => {
     const admin = await client.setupAdmin();
     const current = await client.request('/api/settings', { cookie: admin.cookie });
@@ -381,6 +403,27 @@ describe('مشتریان و نرخ‌ها', () => {
 });
 
 describe('چرخه استعلام', () => {
+  it('نرخ مستقل مقوای در را در پیش‌نویس ذخیره و در تحلیل استفاده می‌کند', async () => {
+    const admin = await client.setupAdmin();
+    const rates = await seedRates(client, admin.cookie, admin.csrfToken);
+    const lidRate = await client.request('/api/rates/board', {
+      method: 'POST', cookie: admin.cookie, csrf: admin.csrfToken,
+      body: {
+        title: 'مقوای در متفاوت', thicknessMm: 1.5, sheetWidthMm: 1200, sheetLengthMm: 1000,
+        pricePerKgToman: 70000, sheetWeightKg: 4, effectiveFrom: new Date().toISOString(),
+      },
+    });
+    expect(lidRate.status).toBe(201);
+    const created = await client.request('/api/quotes', {
+      method: 'POST', cookie: admin.cookie, csrf: admin.csrfToken,
+      body: { ...referenceQuoteBody(rates.customerId, rates.boardRateId, rates.coverRateId), lidBoardRateId: lidRate.data.data.id },
+    });
+    expect(created.status).toBe(201);
+    const detail = await client.request(`/api/quotes/${created.data.data.quote.id}/workshop-analysis`, { cookie: admin.cookie });
+    expect(detail.data.data.quote.input.lidBoardRateId).toBe(lidRate.data.data.id);
+    expect(detail.data.data.lidBoardRate.id).toBe(lidRate.data.data.id);
+    expect(detail.data.data.result.pricing.boardCostToman).toBeGreaterThan(0);
+  });
   it('پیش‌نمایش، ایجاد، نهایی‌سازی و snapshot', async () => {
     const admin = await client.setupAdmin();
     const rates = await seedRates(client, admin.cookie, admin.csrfToken);

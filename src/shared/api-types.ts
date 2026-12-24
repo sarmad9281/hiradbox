@@ -92,6 +92,8 @@ export interface QuoteInput {
   lidHeightMm: number;
   quantity: number;
   boardRateId: string;
+  /** نرخ جداگانه‌ی مقوای در؛ در درخواست‌های قدیمی با نرخ کفی برابر است. */
+  lidBoardRateId?: string;
   coverRateId: string;
   /** درصد خرابیِ برگزیده‌شده از پلکان تنظیمات؛ مقدار ورودی کلاینت نادیده گرفته می‌شود. */
   wastePercent: number;
@@ -147,6 +149,7 @@ export interface QuotePreviewAnalysis {
   result: QuoteEngineResult;
   constants: FormulaSnapshot;
   boardRate: BoardRate;
+  lidBoardRate?: BoardRate;
   coverRate: CoverRate;
   settings: AppSettings;
 }
@@ -233,6 +236,7 @@ export interface QuoteWorkshopResponse {
   finalizedByName: string | null;
   constants: FormulaSnapshot;
   boardRate: BoardRate;
+  lidBoardRate?: BoardRate;
   coverRate: CoverRate;
   settings: AppSettings;
   result: QuoteEngineResult;
@@ -264,6 +268,7 @@ export interface QuoteDetailResponse {
   finalizedByName: string | null;
   constants: FormulaSnapshot;
   boardRate: BoardRate;
+  lidBoardRate?: BoardRate;
   coverRate: CoverRate;
   settings: AppSettings;
   /** برای سفارش نهایی: snapshot ثابت؛ برای پیش‌نویس: محاسبه زنده با نرخ‌های فعلی */

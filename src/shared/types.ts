@@ -111,6 +111,7 @@ export interface AppSettings {
   /** نرخ سلفون به‌ازای هر سانتی‌مترمربع */
   cellophanePricePerCm2Toman: number;
   /** درصد خرابی/پرت روکش بر اساس تیراژ */
+  boardWasteTiers: QuantityPercentTier[];
   coverWasteTiers: QuantityPercentTier[];
   /** هزینه یک زینک چاپ چهاررنگ */
   fourColorZincPricePerPlateToman: number;

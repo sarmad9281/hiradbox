@@ -176,11 +176,16 @@ describe('موتور محاسبه استعلام', () => {
   });
 
   it('درصد خرابی پلکانی و تیراژ غیرمضرب را روی مقدار تولید اعمال می‌کند', () => {
-    const settings = { ...quoteSettings, coverWasteTiers: [{ minQuantity: 1, percent: 5 }] };
+    const settings = {
+      ...quoteSettings,
+      boardWasteTiers: [{ minQuantity: 1, percent: 12 }],
+      coverWasteTiers: [{ minQuantity: 1, percent: 5 }],
+    };
     const result = computeQuote({ ...input, quantity: 1001 }, constants, { board, cover }, settings);
     expect(result.quantities.wastePercent).toBe(5);
-    expect(result.quantities.piecesWithWaste).toBe(Math.ceil(1001 * 1.05));
-    expect(result.quantities.boardSheets).toBe(Math.ceil(Math.ceil(1001 * 1.05) / 4));
+    expect(result.quantities.boardWastePercent).toBe(12);
+    expect(result.quantities.piecesWithWaste).toBe(Math.ceil(1001 * 1.12));
+    expect(result.quantities.boardSheets).toBe(Math.ceil(Math.ceil(1001 * 1.12) / 4));
   });
 
   it('وقتی قطعات جا نشوند ok=false و خطای فارسی برمی‌گرداند', () => {

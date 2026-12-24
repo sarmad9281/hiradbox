@@ -6,6 +6,7 @@ import {
   boardSheetPrice,
   computeExpandedDimensions,
   computePricing,
+  layoutSinglePiece,
   planBoardCutting,
   planCoverCutting,
   tierForQuantity,
@@ -32,7 +33,7 @@ export type QuoteEnginePricingSettings = Pick<
   | 'uvPricePerBoxToman'
   | 'uvMinimumQuantity'
   | 'uvStencilCostToman'
->;
+> & Partial<Pick<AppSettings, 'boardWasteTiers'>>;
 
 export interface QuoteEngineBoardRate {
   id: string;
@@ -77,7 +78,10 @@ export interface QuoteEngineInput {
 }
 
 export interface QuoteEngineMaterials {
+  /** نرخ قدیمی؛ تا زمان مهاجرت API به دو انتخاب برای سازگاری نگه داشته می‌شود. */
   board: QuoteEngineBoardRate;
+  baseBoard?: QuoteEngineBoardRate;
+  lidBoard?: QuoteEngineBoardRate;
   cover: QuoteEngineCoverRate;
 }
 
@@ -90,6 +94,7 @@ export interface QuoteEngineResult {
   quantities: {
     quantity: number;
     wastePercent: number;
+    boardWastePercent: number;
     piecesWithWaste: number;
     boardSheets: number;
     coverSheets: number;
@@ -146,6 +151,7 @@ export function computeQuote(
   const errors: string[] = [];
   const warnings: string[] = [];
   const wastePercent = wastePercentForQuantity(input.quantity, settings.coverWasteTiers);
+  const boardWastePercent = wastePercentForQuantity(input.quantity, settings.boardWasteTiers ?? settings.coverWasteTiers);
 
   const dimensions = computeExpandedDimensions(
     {
@@ -157,13 +163,64 @@ export function computeQuote(
     constants,
   );
 
-  const boardPlan = planBoardCutting({
-    board: dimensions.board,
-    sheetWidthMm: materials.board.sheetWidthMm,
-    sheetLengthMm: materials.board.sheetLengthMm,
-    quantity: input.quantity,
-    wastePercent,
-  });
+  const baseBoard = materials.baseBoard ?? materials.board;
+  const lidBoard = materials.lidBoard ?? materials.board;
+  let boardPlan: BoardPlanResult;
+  let baseSheetsNeeded: number;
+  let lidSheetsNeeded: number;
+  const sameBoardRate = baseBoard.id === lidBoard.id;
+  if (sameBoardRate) {
+    boardPlan = planBoardCutting({
+      board: dimensions.board,
+      sheetWidthMm: baseBoard.sheetWidthMm,
+      sheetLengthMm: baseBoard.sheetLengthMm,
+      quantity: input.quantity,
+      wastePercent: boardWastePercent,
+    });
+    baseSheetsNeeded = boardPlan.chosen?.baseSheetsNeeded ?? boardPlan.boardSheets;
+    lidSheetsNeeded = boardPlan.chosen?.lidSheetsNeeded ?? boardPlan.boardSheets;
+  } else {
+    const baseLayout = layoutSinglePiece(
+      { w: dimensions.board.baseWidthMm, h: dimensions.board.baseLengthMm },
+      baseBoard.sheetWidthMm,
+      baseBoard.sheetLengthMm,
+      'base',
+    );
+    const lidLayout = layoutSinglePiece(
+      { w: dimensions.board.lidWidthMm, h: dimensions.board.lidLengthMm },
+      lidBoard.sheetWidthMm,
+      lidBoard.sheetLengthMm,
+      'lid',
+    );
+    const setsWithWaste = Math.ceil(input.quantity * (1 + boardWastePercent / 100));
+    baseSheetsNeeded = baseLayout ? Math.ceil(setsWithWaste / baseLayout.baseCount) : 0;
+    lidSheetsNeeded = lidLayout ? Math.ceil(setsWithWaste / lidLayout.lidCount) : 0;
+    const boardSheets = baseSheetsNeeded + lidSheetsNeeded;
+    const boardError = !baseLayout || !lidLayout
+      ? 'قطعات مقوا روی ورق انتخابی کفی یا در جا نمی‌شوند. اندازه ورق یا ابعاد جعبه را بررسی کنید.'
+      : null;
+    boardPlan = {
+      chosen: boardError ? null : {
+        pattern: 'separate-sheets',
+        label: 'ورق‌های جداگانه کفی و در',
+        basePerSheet: baseLayout!.baseCount,
+        lidPerSheet: lidLayout!.lidCount,
+        setsPerSheet: Math.min(baseLayout!.baseCount, lidLayout!.lidCount),
+        layouts: [baseLayout!, lidLayout!],
+        sheetWidthMm: baseBoard.sheetWidthMm,
+        sheetLengthMm: baseBoard.sheetLengthMm,
+        wastePercent: Math.max(baseLayout!.wastePercent, lidLayout!.wastePercent),
+        sheetsNeeded: boardSheets,
+        baseSheetsNeeded,
+        lidSheetsNeeded,
+      },
+      alternatives: [],
+      setsWithWaste,
+      boardSheets,
+      error: boardError,
+    };
+  }
+  const boardSheets = boardPlan.boardSheets;
 
   const coverPlan = planCoverCutting({
     cover: dimensions.cover,
@@ -175,12 +232,15 @@ export function computeQuote(
   if (boardPlan.error) errors.push(boardPlan.error);
   if (coverPlan.error) errors.push(coverPlan.error);
 
-  const boardSheets = boardPlan.boardSheets;
   const coverSheets = coverPlan.error
     ? 0
     : coverPlan.sheetsNeeded + Math.max(0, Math.trunc(input.extraCoverSheets));
 
-  const boardPricePerSheetToman = boardSheetPrice(materials.board.pricePerKgToman, materials.board.sheetWeightKg);
+  const baseBoardPricePerSheetToman = boardSheetPrice(baseBoard.pricePerKgToman, baseBoard.sheetWeightKg);
+  const lidBoardPricePerSheetToman = boardSheetPrice(lidBoard.pricePerKgToman, lidBoard.sheetWeightKg);
+  const boardCostToman = Math.round(sameBoardRate
+    ? baseBoardPricePerSheetToman * boardSheets
+    : baseBoardPricePerSheetToman * baseSheetsNeeded + lidBoardPricePerSheetToman * lidSheetsNeeded);
   const coverSheetBaseCosts =
     materials.cover.kind === 'glossy'
       ? calculateGlossyCoverSheetCosts(
@@ -230,8 +290,9 @@ export function computeQuote(
   }
 
   const pricing = computePricing({
-    boardPricePerSheetToman,
+    boardPricePerSheetToman: baseBoardPricePerSheetToman,
     boardSheets,
+    boardCostToman,
     coverPricePerSheetToman: materials.cover.pricePerSheetToman,
     coverSheets,
     coverPaperCostToman,
@@ -275,6 +336,7 @@ export function computeQuote(
     quantities: {
       quantity: input.quantity,
       wastePercent,
+      boardWastePercent,
       piecesWithWaste: boardPlan.setsWithWaste,
       boardSheets,
       coverSheets,
