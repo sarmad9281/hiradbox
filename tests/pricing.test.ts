@@ -303,4 +303,61 @@ describe('موتور محاسبه استعلام', () => {
     expect(belowMinimum.ok).toBe(false);
     expect(belowMinimum.errors.join(' ')).toContain('حداقل تیراژ چاپ UV');
   });
+
+  it('overrideهای همین استعلام (ثابت فرمول، پرت، چاپ/UV، سایز شیت) بر تنظیمات سراسری غلبه می‌کنند', () => {
+    const result = computeQuote(
+      {
+        ...input,
+        fourColorPrintEnabled: true,
+        uvEnabled: true,
+        uvAreaWidthCm: 10,
+        uvAreaHeightCm: 20,
+        uvFilmCostToman: 100_000,
+        pricingOverrides: {
+          boardTrimMm: 115,
+          coverWastePercent: 10,
+          boardWastePercent: 4,
+          fourColorPrintRatePerBoxToman: 4500,
+          fourColorZincPricePerPlateToman: 1_000_000,
+          uvPricePerBoxToman: 3000,
+          uvStencilCostToman: 500_000,
+          cover: { sheetWidthMm: 700, sheetLengthMm: 500 },
+        },
+      },
+      constants,
+      { board, cover },
+      quoteSettings,
+    );
+    expect(result.ok).toBe(true);
+    // BOARD_TRIM=115: عرض مقوای کفی 200+2*50+115
+    expect(result.dimensions.board.baseWidthMm).toBe(415);
+    expect(result.dimensions.board.baseLengthMm).toBe(515);
+    expect(result.quantities.wastePercent).toBe(10);
+    expect(result.quantities.boardWastePercent).toBe(4);
+    expect(result.pricing.fourColorPrintCostToman).toBe(4_500_000);
+    expect(result.pricing.fourColorZincCostToman).toBe(4_000_000);
+    expect(result.pricing.uvProductionCostToman).toBe(3_000_000);
+    expect(result.pricing.uvStencilCostToman).toBe(500_000);
+    expect(result.coverPlan.sheetWidthMm).toBe(700);
+    expect(result.quantities.coverSheets).toBe(1000);
+  });
+
+  it('override سایز ورق مقوا چیدمان و تعداد ورق را برای همین استعلام تغییر می‌دهد', () => {
+    const baseline = computeQuote(input, constants, { board, cover }, quoteSettings);
+    expect(baseline.quantities.boardSheets).toBe(250);
+    const result = computeQuote(
+      {
+        ...input,
+        pricingOverrides: {
+          baseBoard: { sheetLengthMm: 1760 },
+          lidBoard: { sheetLengthMm: 1760 },
+        },
+      },
+      constants,
+      { board, cover },
+      quoteSettings,
+    );
+    expect(result.ok).toBe(true);
+    expect(result.quantities.boardSheets).toBe(125);
+  });
 });

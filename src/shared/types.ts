@@ -75,6 +75,43 @@ export interface Customer {
 
 export type QuoteStatus = 'draft' | 'final' | 'cancelled';
 
+/**
+ * مقادیر قیمت‌گذاریِ قابل ویرایش در خودِ استعلام (override هر سفارش).
+ * فیلد خالی/حذف‌شده یعنی «از تنظیمات/نرخ انتخابی استفاده شود».
+ * تنظیمات سراسری فقط پیش‌فرض اولیهٔ فرم است؛ نرخ‌های مقوا و روکش در بخش نرخ‌ها ثبت می‌شوند.
+ */
+export interface QuoteBoardOverride {
+  sheetWidthMm?: number;
+  sheetLengthMm?: number;
+  pricePerKgToman?: number;
+  sheetWeightKg?: number;
+  thicknessMm?: number;
+}
+
+export interface QuoteCoverOverride {
+  sheetWidthMm?: number;
+  sheetLengthMm?: number;
+  pricePerSheetToman?: number;
+}
+
+export interface QuotePricingOverrides {
+  boardTrimMm?: number;
+  lidClearanceMm?: number;
+  coverTurnInMm?: number;
+  boardWastePercent?: number;
+  coverWastePercent?: number;
+  coverPaperGsm?: number;
+  coverPaperPricePerGramToman?: number;
+  cellophanePricePerCm2Toman?: number;
+  fourColorZincPricePerPlateToman?: number;
+  fourColorPrintRatePerBoxToman?: number;
+  uvPricePerBoxToman?: number;
+  uvStencilCostToman?: number;
+  baseBoard?: QuoteBoardOverride | null;
+  lidBoard?: QuoteBoardOverride | null;
+  cover?: QuoteCoverOverride | null;
+}
+
 export interface QuoteListItem {
   id: string;
   number: string;

@@ -80,6 +80,8 @@ export function buildPreviewResponse(params: {
   user: { role: string; isPrimary?: boolean; permissions?: string[] | null };
   result: QuoteEngineResult;
   settings: AppSettings;
+  /** ثابت‌های مؤثر (با overrideهای استعلام)؛ پیش‌فرض از settings خوانده می‌شود. */
+  constants?: QuotePreviewAnalysis['constants'];
   boardRate: QuotePreviewAnalysis['boardRate'];
   lidBoardRate?: QuotePreviewAnalysis['lidBoardRate'];
   coverRate: QuotePreviewAnalysis['coverRate'];
@@ -100,7 +102,7 @@ export function buildPreviewResponse(params: {
   if (hasPermission(user, 'view_workshop_analysis')) {
     response.analysis = {
       result,
-      constants: {
+      constants: params.constants ?? {
         boardTrimMm: settings.boardTrimMm,
         lidClearanceMm: settings.lidClearanceMm,
         coverTurnInMm: settings.coverTurnInMm,

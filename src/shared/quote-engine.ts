@@ -20,7 +20,7 @@ import {
   type PartDimensions,
   type PricingBreakdown,
 } from './pricing';
-import type { AppSettings, QuantityPercentTier, QuantityRateTier } from './types';
+import type { AppSettings, QuantityPercentTier, QuantityRateTier, QuotePricingOverrides } from './types';
 
 export type QuoteEnginePricingSettings = Pick<
   AppSettings,
@@ -75,6 +75,8 @@ export interface QuoteEngineInput {
   profitPercent: number;
   taxEnabled: boolean;
   taxPercent: number;
+  /** مقادیر قیمت‌گذاریِ همین استعلام؛ خالی یعنی پیش‌فرض تنظیمات/نرخ. */
+  pricingOverrides?: QuotePricingOverrides | null;
 }
 
 export interface QuoteEngineMaterials {
@@ -142,6 +144,61 @@ function printRateForQuantity(quantity: number, tiers: readonly QuantityRateTier
   return tierForQuantity(quantity, tiers);
 }
 
+
+export interface EffectiveQuotePricing {
+  constants: FormulaConstants;
+  materials: QuoteEngineMaterials;
+  settings: QuoteEnginePricingSettings;
+}
+
+function pickDefined<T extends object>(base: T, over: Partial<T> | null | undefined): T {
+  const out: Record<string, unknown> = { ...(base as Record<string, unknown>) };
+  if (over) {
+    for (const [key, value] of Object.entries(over as Record<string, unknown>)) {
+      if (value !== undefined && value !== null) out[key] = value;
+    }
+  }
+  return out as T;
+}
+
+/**
+ * مقادیر مؤثر محاسبه: overrideهای استعلام روی ثابت‌های فرمول، نرخ‌های مواد و
+ * تنظیمات قیمت‌گذاری سراسری سوار می‌شوند. تنظیمات فقط پیش‌فرض است؛ اگر
+ * استعلام مقداری را تغییر داده باشد همان مقدار (و snapshot نهایی) ملاک است.
+ */
+export function resolveEffectivePricing(
+  overrides: QuotePricingOverrides | null | undefined,
+  constants: FormulaConstants,
+  materials: QuoteEngineMaterials,
+  settings: QuoteEnginePricingSettings,
+): EffectiveQuotePricing {
+  const ov: QuotePricingOverrides = overrides ?? {};
+  const baseBoard = pickDefined(materials.baseBoard ?? materials.board, ov.baseBoard);
+  const lidBoard = pickDefined(materials.lidBoard ?? materials.board, ov.lidBoard);
+  const cover = pickDefined(materials.cover, ov.cover);
+  return {
+    constants: {
+      boardTrimMm: ov.boardTrimMm ?? constants.boardTrimMm,
+      lidClearanceMm: ov.lidClearanceMm ?? constants.lidClearanceMm,
+      coverTurnInMm: ov.coverTurnInMm ?? constants.coverTurnInMm,
+    },
+    materials: { board: baseBoard, baseBoard, lidBoard, cover },
+    settings: {
+      ...settings,
+      coverPaperGsm: ov.coverPaperGsm ?? settings.coverPaperGsm,
+      coverPaperPricePerGramToman: ov.coverPaperPricePerGramToman ?? settings.coverPaperPricePerGramToman,
+      cellophanePricePerCm2Toman: ov.cellophanePricePerCm2Toman ?? settings.cellophanePricePerCm2Toman,
+      fourColorZincPricePerPlateToman: ov.fourColorZincPricePerPlateToman ?? settings.fourColorZincPricePerPlateToman,
+      fourColorPrintTiers:
+        ov.fourColorPrintRatePerBoxToman !== undefined
+          ? [{ minQuantity: 1, ratePerBoxToman: ov.fourColorPrintRatePerBoxToman }]
+          : settings.fourColorPrintTiers,
+      uvPricePerBoxToman: ov.uvPricePerBoxToman ?? settings.uvPricePerBoxToman,
+      uvStencilCostToman: ov.uvStencilCostToman ?? settings.uvStencilCostToman,
+    },
+  };
+}
+
 export function computeQuote(
   input: QuoteEngineInput,
   constants: FormulaConstants,
@@ -150,8 +207,12 @@ export function computeQuote(
 ): QuoteEngineResult {
   const errors: string[] = [];
   const warnings: string[] = [];
-  const wastePercent = wastePercentForQuantity(input.quantity, settings.coverWasteTiers);
-  const boardWastePercent = wastePercentForQuantity(input.quantity, settings.boardWasteTiers ?? settings.coverWasteTiers);
+  const effective = resolveEffectivePricing(input.pricingOverrides, constants, materials, settings);
+  const effConstants = effective.constants;
+  const effMaterials = effective.materials;
+  const effSettings = effective.settings;
+  const wastePercent = input.pricingOverrides?.coverWastePercent ?? wastePercentForQuantity(input.quantity, effSettings.coverWasteTiers);
+  const boardWastePercent = input.pricingOverrides?.boardWastePercent ?? wastePercentForQuantity(input.quantity, effSettings.boardWasteTiers ?? effSettings.coverWasteTiers);
 
   const dimensions = computeExpandedDimensions(
     {
@@ -160,15 +221,20 @@ export function computeQuote(
       baseHeightMm: input.baseHeightMm,
       lidHeightMm: input.lidHeightMm,
     },
-    constants,
+    effConstants,
   );
 
-  const baseBoard = materials.baseBoard ?? materials.board;
-  const lidBoard = materials.lidBoard ?? materials.board;
+  const baseBoard = effMaterials.baseBoard ?? effMaterials.board;
+  const lidBoard = effMaterials.lidBoard ?? effMaterials.board;
   let boardPlan: BoardPlanResult;
   let baseSheetsNeeded: number;
   let lidSheetsNeeded: number;
-  const sameBoardRate = baseBoard.id === lidBoard.id;
+  const sameBoardRate =
+    baseBoard.id === lidBoard.id &&
+    baseBoard.sheetWidthMm === lidBoard.sheetWidthMm &&
+    baseBoard.sheetLengthMm === lidBoard.sheetLengthMm &&
+    baseBoard.pricePerKgToman === lidBoard.pricePerKgToman &&
+    baseBoard.sheetWeightKg === lidBoard.sheetWeightKg;
   if (sameBoardRate) {
     boardPlan = planBoardCutting({
       board: dimensions.board,
@@ -176,7 +242,7 @@ export function computeQuote(
       sheetLengthMm: baseBoard.sheetLengthMm,
       quantity: input.quantity,
       wastePercent: boardWastePercent,
-      allowRotation: settings.allowBoardRotation ?? true,
+      allowRotation: effSettings.allowBoardRotation ?? true,
     });
     baseSheetsNeeded = boardPlan.chosen?.baseSheetsNeeded ?? boardPlan.boardSheets;
     lidSheetsNeeded = boardPlan.chosen?.lidSheetsNeeded ?? boardPlan.boardSheets;
@@ -186,14 +252,14 @@ export function computeQuote(
       baseBoard.sheetWidthMm,
       baseBoard.sheetLengthMm,
       'base',
-      settings.allowBoardRotation ?? true,
+      effSettings.allowBoardRotation ?? true,
     );
     const lidLayout = layoutSinglePiece(
       { w: dimensions.board.lidWidthMm, h: dimensions.board.lidLengthMm },
       lidBoard.sheetWidthMm,
       lidBoard.sheetLengthMm,
       'lid',
-      settings.allowBoardRotation ?? true,
+      effSettings.allowBoardRotation ?? true,
     );
     const setsWithWaste = Math.ceil(input.quantity * (1 + boardWastePercent / 100));
     baseSheetsNeeded = baseLayout ? Math.ceil(setsWithWaste / baseLayout.baseCount) : 0;
@@ -227,8 +293,8 @@ export function computeQuote(
 
   const coverPlan = planCoverCutting({
     cover: dimensions.cover,
-    sheetWidthMm: materials.cover.sheetWidthMm,
-    sheetLengthMm: materials.cover.sheetLengthMm,
+    sheetWidthMm: effMaterials.cover.sheetWidthMm,
+    sheetLengthMm: effMaterials.cover.sheetLengthMm,
     quantity: input.quantity,
   });
 
@@ -245,13 +311,13 @@ export function computeQuote(
     ? baseBoardPricePerSheetToman * boardSheets
     : baseBoardPricePerSheetToman * baseSheetsNeeded + lidBoardPricePerSheetToman * lidSheetsNeeded);
   const coverSheetBaseCosts =
-    materials.cover.kind === 'glossy'
+    effMaterials.cover.kind === 'glossy'
       ? calculateGlossyCoverSheetCosts(
-          materials.cover.sheetWidthMm,
-          materials.cover.sheetLengthMm,
-          settings,
+          effMaterials.cover.sheetWidthMm,
+          effMaterials.cover.sheetLengthMm,
+          effSettings,
         )
-      : { paperCostToman: materials.cover.pricePerSheetToman, cellophaneCostToman: 0 };
+      : { paperCostToman: effMaterials.cover.pricePerSheetToman, cellophaneCostToman: 0 };
   const coverPaperCostToman = Math.round(coverSheetBaseCosts.paperCostToman * coverSheets);
   const cellophaneCostToman = Math.round(coverSheetBaseCosts.cellophaneCostToman * coverSheets);
   const coverWasteCostToman = Math.round(
@@ -263,16 +329,16 @@ export function computeQuote(
   let fourColorPrintCostToman = 0;
   let fourColorZincCostToman = 0;
   if (input.fourColorPrintEnabled) {
-    const tier = printRateForQuantity(input.quantity, settings.fourColorPrintTiers);
+    const tier = printRateForQuantity(input.quantity, effSettings.fourColorPrintTiers);
     if (!tier || tier.ratePerBoxToman <= 0) {
       errors.push('نرخ چاپ چهاررنگ برای این تیراژ در تنظیمات ثبت نشده است.');
     } else {
       fourColorPrintCostToman = Math.round(tier.ratePerBoxToman * input.quantity);
     }
-    if (settings.fourColorZincPricePerPlateToman <= 0) {
+    if (effSettings.fourColorZincPricePerPlateToman <= 0) {
       errors.push('نرخ هر زینک چاپ چهاررنگ باید در تنظیمات بیشتر از صفر باشد.');
     } else {
-      fourColorZincCostToman = Math.round(settings.fourColorZincPricePerPlateToman * 4);
+      fourColorZincCostToman = Math.round(effSettings.fourColorZincPricePerPlateToman * 4);
     }
   }
 
@@ -280,15 +346,15 @@ export function computeQuote(
   let uvStencilCostToman = 0;
   let uvFilmCostToman = 0;
   if (input.uvEnabled) {
-    if (input.quantity < settings.uvMinimumQuantity) {
-      errors.push(`حداقل تیراژ چاپ UV برابر ${settings.uvMinimumQuantity} عدد است.`);
+    if (input.quantity < effSettings.uvMinimumQuantity) {
+      errors.push(`حداقل تیراژ چاپ UV برابر ${effSettings.uvMinimumQuantity} عدد است.`);
     }
-    if (settings.uvPricePerBoxToman <= 0) {
+    if (effSettings.uvPricePerBoxToman <= 0) {
       errors.push('نرخ چاپ UV به‌ازای هر جعبه باید در تنظیمات بیشتر از صفر باشد.');
     } else {
-      uvProductionCostToman = Math.round(settings.uvPricePerBoxToman * input.quantity);
+      uvProductionCostToman = Math.round(effSettings.uvPricePerBoxToman * input.quantity);
     }
-    uvStencilCostToman = Math.round(settings.uvStencilCostToman);
+    uvStencilCostToman = Math.round(effSettings.uvStencilCostToman);
     uvFilmCostToman = Math.round(input.uvFilmCostToman);
   }
 
@@ -296,7 +362,7 @@ export function computeQuote(
     boardPricePerSheetToman: baseBoardPricePerSheetToman,
     boardSheets,
     boardCostToman,
-    coverPricePerSheetToman: materials.cover.pricePerSheetToman,
+    coverPricePerSheetToman: effMaterials.cover.pricePerSheetToman,
     coverSheets,
     coverPaperCostToman,
     cellophaneCostToman,

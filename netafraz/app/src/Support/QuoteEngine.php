@@ -35,6 +35,57 @@ final class QuoteEngine
         return Pricing::tierForQuantity((int) $quantity, $tiers);
     }
 
+
+    /**
+     * مقادیر مؤثر محاسبه — پورت resolveEffectivePricing در quote-engine.ts:
+     * overrideهای استعلام روی ثابت‌های فرمول، نرخ‌های مواد و تنظیمات قیمت‌گذاری سوار می‌شوند.
+     *
+     * @param array<string,mixed> $overrides
+     * @param array<string,mixed> $materials
+     * @param array<string,mixed> $settings
+     * @return array{constants: array<string,mixed>, materials: array<string,mixed>, settings: array<string,mixed>}
+     */
+    public static function effectivePricing(array $overrides, array $constants, array $materials, array $settings): array
+    {
+        $baseBoard = self::pickDefined($materials['baseBoard'] ?? $materials['board'], $overrides['baseBoard'] ?? null);
+        $lidBoard = self::pickDefined($materials['lidBoard'] ?? $materials['board'], $overrides['lidBoard'] ?? null);
+        $cover = self::pickDefined($materials['cover'], $overrides['cover'] ?? null);
+        $effSettings = $settings;
+        foreach (['coverPaperGsm', 'coverPaperPricePerGramToman', 'cellophanePricePerCm2Toman', 'fourColorZincPricePerPlateToman', 'uvPricePerBoxToman', 'uvStencilCostToman'] as $key) {
+            if (isset($overrides[$key])) {
+                $effSettings[$key] = $overrides[$key];
+            }
+        }
+        if (isset($overrides['fourColorPrintRatePerBoxToman'])) {
+            $effSettings['fourColorPrintTiers'] = [
+                ['minQuantity' => 1, 'ratePerBoxToman' => $overrides['fourColorPrintRatePerBoxToman']],
+            ];
+        }
+        return [
+            'constants' => [
+                'boardTrimMm' => $overrides['boardTrimMm'] ?? $constants['boardTrimMm'],
+                'lidClearanceMm' => $overrides['lidClearanceMm'] ?? $constants['lidClearanceMm'],
+                'coverTurnInMm' => $overrides['coverTurnInMm'] ?? $constants['coverTurnInMm'],
+            ],
+            'materials' => ['board' => $baseBoard, 'baseBoard' => $baseBoard, 'lidBoard' => $lidBoard, 'cover' => $cover],
+            'settings' => $effSettings,
+        ];
+    }
+
+    /** @param array<string,mixed> $base */
+    private static function pickDefined(array $base, mixed $over): array
+    {
+        if (!is_array($over)) {
+            return $base;
+        }
+        foreach ($over as $key => $value) {
+            if ($value !== null) {
+                $base[$key] = $value;
+            }
+        }
+        return $base;
+    }
+
     /**
      * @param array<string,mixed> $input QuoteEngineInput
      * @param array{boardTrimMm:float,lidClearanceMm:float,coverTurnInMm:float} $constants
@@ -47,8 +98,17 @@ final class QuoteEngine
         $errors = [];
         $warnings = [];
         $quantity = (int) $input['quantity'];
-        $wastePercent = self::wastePercentForQuantity($quantity, $settings['coverWasteTiers']);
-        $boardWastePercent = self::wastePercentForQuantity($quantity, $settings['boardWasteTiers'] ?? $settings['coverWasteTiers']);
+        $overrides = isset($input['pricingOverrides']) && is_array($input['pricingOverrides']) ? $input['pricingOverrides'] : [];
+        $effective = self::effectivePricing($overrides, $constants, $materials, $settings);
+        $constants = $effective['constants'];
+        $materials = $effective['materials'];
+        $settings = $effective['settings'];
+        $wastePercent = isset($overrides['coverWastePercent'])
+            ? (float) $overrides['coverWastePercent']
+            : self::wastePercentForQuantity($quantity, $settings['coverWasteTiers']);
+        $boardWastePercent = isset($overrides['boardWastePercent'])
+            ? (float) $overrides['boardWastePercent']
+            : self::wastePercentForQuantity($quantity, $settings['boardWasteTiers'] ?? $settings['coverWasteTiers']);
 
         $dimensions = Pricing::computeExpandedDimensions(
             [
@@ -62,7 +122,11 @@ final class QuoteEngine
 
         $baseBoard = $materials['baseBoard'] ?? $materials['board'];
         $lidBoard = $materials['lidBoard'] ?? $materials['board'];
-        $sameBoardRate = ($baseBoard['id'] ?? null) === ($lidBoard['id'] ?? null);
+        $sameBoardRate = ($baseBoard['id'] ?? null) === ($lidBoard['id'] ?? null)
+            && (float) ($baseBoard['sheetWidthMm'] ?? 0) === (float) ($lidBoard['sheetWidthMm'] ?? 0)
+            && (float) ($baseBoard['sheetLengthMm'] ?? 0) === (float) ($lidBoard['sheetLengthMm'] ?? 0)
+            && (float) ($baseBoard['pricePerKgToman'] ?? 0) === (float) ($lidBoard['pricePerKgToman'] ?? 0)
+            && (float) ($baseBoard['sheetWeightKg'] ?? 0) === (float) ($lidBoard['sheetWeightKg'] ?? 0);
         if ($sameBoardRate) {
             $boardPlan = Pricing::planBoardCutting([
                 'board' => $dimensions['board'],

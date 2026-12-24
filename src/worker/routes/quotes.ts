@@ -16,11 +16,11 @@ import {
   type QuoteFullRow,
   type QuoteSnapshotRow,
 } from '../lib/db';
-import { loadSettings } from '../lib/settings';
-import { assertDualRatesUsable, runEngine, validateQuoteInput, type LoadedMaterials } from '../lib/quote-service';
+import { formulaConstantsFromSettings, loadSettings } from '../lib/settings';
+import { assertDualRatesUsable, materialsForEngine, runEngine, validateQuoteInput, withMaterialOverrides, type LoadedMaterials } from '../lib/quote-service';
 import type { QuoteInput } from '../../shared/api-types';
-import { wastePercentForQuantity, type QuoteEngineInput, type QuoteEngineResult } from '../../shared/quote-engine';
-import type { AppSettings, QuoteStatus } from '../../shared/types';
+import { resolveEffectivePricing, wastePercentForQuantity, type QuoteEngineInput, type QuoteEngineResult } from '../../shared/quote-engine';
+import type { AppSettings, QuotePricingOverrides, QuoteStatus } from '../../shared/types';
 import { toJalaliParts } from '../../shared/jalali';
 import { requirePermission } from '../lib/access';
 import {
@@ -62,7 +62,100 @@ function engineInputFromQuoteInput(input: QuoteInput): QuoteEngineInput {
     profitPercent: input.profitPercent,
     taxEnabled: input.taxEnabled,
     taxPercent: input.taxPercent,
+    pricingOverrides: input.pricingOverrides ?? null,
   };
+}
+
+
+function parsePricingOverrides(raw: unknown, v: Validator): QuotePricingOverrides | null {
+  if (raw === undefined || raw === null) return null;
+  if (typeof raw !== 'object' || Array.isArray(raw)) {
+    v.fail('pricingOverrides', 'مقادیر قیمت‌گذاریِ این استعلام معتبر نیست.');
+    return null;
+  }
+  const o = raw as Record<string, unknown>;
+  const out: QuotePricingOverrides = {};
+  const num = (key: keyof QuotePricingOverrides, min: number, max: number, integer: boolean, label: string) => {
+    const val = o[key as string];
+    if (val === undefined || val === null) return;
+    const n = typeof val === 'number' ? val : Number.NaN;
+    if (!Number.isFinite(n) || n < min || n > max || (integer && !Number.isInteger(n))) {
+      v.fail(`pricingOverrides.${String(key)}`, `${label} معتبر نیست.`);
+      return;
+    }
+    (out as unknown as Record<string, unknown>)[key as string] = n;
+  };
+  num('boardTrimMm', 0, 200, false, 'حاشیه برش مقوا');
+  num('lidClearanceMm', 0, 200, false, 'لقی درب');
+  num('coverTurnInMm', 0, 500, false, 'تا خوردگی روکش');
+  num('boardWastePercent', 0, 100, false, 'درصد پرت مقوا');
+  num('coverWastePercent', 0, 100, false, 'درصد پرت روکش');
+  num('coverPaperGsm', 1, 1000, false, 'گرماژ کاغذ روکش');
+  num('coverPaperPricePerGramToman', 0, 1_000_000_000, false, 'نرخ هر گرم کاغذ روکش');
+  num('cellophanePricePerCm2Toman', 0, 1_000_000, false, 'نرخ سلفون');
+  num('fourColorZincPricePerPlateToman', 0, 1_000_000_000, true, 'قیمت هر زینک');
+  num('fourColorPrintRatePerBoxToman', 0, 1_000_000_000, true, 'نرخ چاپ هر جعبه');
+  num('uvPricePerBoxToman', 0, 1_000_000_000, true, 'نرخ UV هر جعبه');
+  num('uvStencilCostToman', 0, 1_000_000_000, true, 'هزینه شابلون UV');
+  const subNum = (
+    target: Record<string, number>,
+    field: string,
+    sub: Record<string, unknown>,
+    key: string,
+    min: number,
+    max: number,
+    integer: boolean,
+    label: string,
+  ) => {
+    const val = sub[key];
+    if (val === undefined || val === null) return;
+    const n = typeof val === 'number' ? val : Number.NaN;
+    if (!Number.isFinite(n) || n < min || n > max || (integer && !Number.isInteger(n))) {
+      v.fail(`pricingOverrides.${field}.${key}`, `${label} معتبر نیست.`);
+      return;
+    }
+    target[key] = n;
+  };
+  for (const field of ['baseBoard', 'lidBoard'] as const) {
+    const sub = o[field];
+    if (sub === undefined || sub === null) continue;
+    if (typeof sub !== 'object' || Array.isArray(sub)) {
+      v.fail(`pricingOverrides.${field}`, 'مشخصات ورق مقوای این استعلام معتبر نیست.');
+      continue;
+    }
+    const so = sub as Record<string, unknown>;
+    const res: Record<string, number> = {};
+    subNum(res, field, so, 'sheetWidthMm', 1, 5000, true, 'عرض ورق مقوا');
+    subNum(res, field, so, 'sheetLengthMm', 1, 5000, true, 'طول ورق مقوا');
+    subNum(res, field, so, 'pricePerKgToman', 0, 1_000_000_000, true, 'قیمت هر کیلو مقوا');
+    subNum(res, field, so, 'sheetWeightKg', 0.0001, 500, false, 'وزن ورق مقوا');
+    subNum(res, field, so, 'thicknessMm', 0, 1000, false, 'ضخامت مقوا');
+    if (Object.keys(res).length > 0) out[field] = res as never;
+  }
+  const coverSub = o.cover;
+  if (coverSub !== undefined && coverSub !== null) {
+    if (typeof coverSub !== 'object' || Array.isArray(coverSub)) {
+      v.fail('pricingOverrides.cover', 'مشخصات شیت روکشِ این استعلام معتبر نیست.');
+    } else {
+      const so = coverSub as Record<string, unknown>;
+      const res: Record<string, number> = {};
+      subNum(res, 'cover', so, 'sheetWidthMm', 1, 5000, true, 'عرض شیت روکش');
+      subNum(res, 'cover', so, 'sheetLengthMm', 1, 5000, true, 'طول شیت روکش');
+      subNum(res, 'cover', so, 'pricePerSheetToman', 0, 1_000_000_000, true, 'قیمت هر شیت روکش');
+      if (Object.keys(res).length > 0) out.cover = res as never;
+    }
+  }
+  return Object.keys(out).length > 0 ? out : null;
+}
+
+function parseOverridesJson(raw: string | null | undefined): QuotePricingOverrides | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as QuotePricingOverrides) : null;
+  } catch {
+    return null;
+  }
 }
 
 function parseQuoteFields(body: Record<string, unknown>, settings: AppSettings): ParsedQuoteInput {
@@ -76,8 +169,11 @@ function parseQuoteFields(body: Record<string, unknown>, settings: AppSettings):
   const boardRateId = v.string('boardRateId', 'نرخ مقوای کفی', { required: true, max: 60 });
   const lidBoardRateId = v.string('lidBoardRateId', 'نرخ مقوای در', { max: 60 });
   const coverRateId = v.string('coverRateId', 'نرخ روکش', { required: true, max: 60 });
-  // درصد خرابی از پلکان مدیریتی می‌آید؛ مقدار ارسالی کلاینت نادیده گرفته می‌شود.
-  const wastePercent = quantity === undefined ? 0 : wastePercentForQuantity(quantity, settings.coverWasteTiers);
+  // مقادیر قیمت‌گذاریِ همین استعلام (قابل ویرایش در فرم)؛ خالی یعنی پیش‌فرض تنظیمات/نرخ.
+  const pricingOverrides = parsePricingOverrides(body.pricingOverrides, v);
+  const wastePercent =
+    pricingOverrides?.coverWastePercent ??
+    (quantity === undefined ? 0 : wastePercentForQuantity(quantity, settings.coverWasteTiers));
   const extraCoverSheets = v.number('extraCoverSheets', 'شیت اضافه روکش', { min: 0, max: 100000, integer: true });
   const fourColorPrintEnabled = v.boolean('fourColorPrintEnabled');
   const uvEnabled = v.boolean('uvEnabled');
@@ -115,6 +211,7 @@ function parseQuoteFields(body: Record<string, unknown>, settings: AppSettings):
     lidBoardRateId: lidBoardRateId ?? boardRateId!,
     coverRateId: coverRateId!,
     wastePercent,
+    pricingOverrides,
     extraCoverSheets: extraCoverSheets ?? 0,
     fourColorPrintEnabled: fourColorPrintEnabled ?? false,
     uvEnabled: uvEnabled ?? false,
@@ -178,7 +275,16 @@ quotes.post('/preview', async (c) => {
   const settings = await loadSettings(c.env.DB);
   const { input, engineInput } = parseQuoteFields(body, settings);
   await ensureCustomer(c.env.DB, input.customerId);
-  const materials = await loadMaterials(c.env.DB, input.boardRateId, input.lidBoardRateId ?? input.boardRateId, input.coverRateId);
+  const materials = withMaterialOverrides(
+    await loadMaterials(c.env.DB, input.boardRateId, input.lidBoardRateId ?? input.boardRateId, input.coverRateId),
+    input.pricingOverrides,
+  );
+  const effPreview = resolveEffectivePricing(
+    input.pricingOverrides,
+    formulaConstantsFromSettings(settings),
+    materialsForEngine(materials),
+    settings,
+  );
   const result = runEngine(engineInput, settings, materials);
 
   // داده داخلی پیش‌نمایش فقط با مجوز تحلیل کارگاه؛ مجوز create_quotes به‌تنهایی کافی نیست.
@@ -187,7 +293,8 @@ quotes.post('/preview', async (c) => {
     data: buildPreviewResponse({
       user: c.get('auth').user,
       result,
-      settings,
+      settings: { ...settings, ...effPreview.settings },
+      constants: effPreview.constants,
       boardRate: materials.baseBoard,
       lidBoardRate: materials.lidBoard,
       coverRate: materials.cover,
@@ -281,6 +388,7 @@ interface SnapshotPayload {
   coverRate: unknown;
   settings: AppSettings;
   constants: { boardTrimMm: number; lidClearanceMm: number; coverTurnInMm: number };
+  pricingOverrides?: QuotePricingOverrides | null;
   result: QuoteEngineResult;
 }
 
@@ -315,6 +423,7 @@ async function buildQuoteDetail(db: D1Database, row: QuoteFullRow) {
     profitPercent: row.profit_percent,
     taxEnabled: row.tax_enabled === 1,
     taxPercent: row.tax_percent,
+    pricingOverrides: parseOverridesJson(row.pricing_overrides_json),
     manualCostsConfirmed: row.manual_costs_confirmed === 1,
     internalNote: row.internal_note,
     customerNote: row.customer_note,
@@ -342,7 +451,9 @@ async function buildQuoteDetail(db: D1Database, row: QuoteFullRow) {
 
   // پیش‌نویس: محاسبه زنده با نرخ‌های فعلی
   const settings = await loadSettings(db);
-  input.wastePercent = wastePercentForQuantity(input.quantity, settings.coverWasteTiers);
+  input.wastePercent =
+    input.pricingOverrides?.coverWastePercent ??
+    wastePercentForQuantity(input.quantity, settings.coverWasteTiers);
   const boardRow = await db.prepare('SELECT * FROM board_rates WHERE id = ?').bind(row.board_rate_id).first<BoardRateRow>();
   const lidBoardRow = await db.prepare('SELECT * FROM board_rates WHERE id = ?').bind(row.lid_board_rate_id ?? row.board_rate_id).first<BoardRateRow>();
   const coverRow = await db.prepare('SELECT * FROM cover_rates WHERE id = ?').bind(row.cover_rate_id).first<CoverRateRow>();
@@ -352,6 +463,14 @@ async function buildQuoteDetail(db: D1Database, row: QuoteFullRow) {
     lidBoard: lidBoardRow ? mapBoardRate(lidBoardRow) : ({} as never),
     cover: coverRow ? mapCoverRate(coverRow) : ({} as never),
   };
+
+  const effMaterials = withMaterialOverrides(materials, input.pricingOverrides);
+  const effDraft = resolveEffectivePricing(
+    input.pricingOverrides,
+    formulaConstantsFromSettings(settings),
+    materialsForEngine(effMaterials),
+    settings,
+  );
 
   let result: QuoteEngineResult;
   if (boardRow && lidBoardRow && coverRow) {
@@ -365,15 +484,11 @@ async function buildQuoteDetail(db: D1Database, row: QuoteFullRow) {
     customer: customerRow ? mapCustomer(customerRow) : null,
     createdByName: row.created_by_name,
     finalizedByName: row.finalized_by_name,
-    constants: {
-      boardTrimMm: settings.boardTrimMm,
-      lidClearanceMm: settings.lidClearanceMm,
-      coverTurnInMm: settings.coverTurnInMm,
-    },
-    boardRate: boardRow ? mapBoardRate(boardRow) : null,
-    lidBoardRate: lidBoardRow ? mapBoardRate(lidBoardRow) : null,
-    coverRate: coverRow ? mapCoverRate(coverRow) : null,
-    settings,
+    constants: effDraft.constants,
+    boardRate: boardRow ? effMaterials.baseBoard : null,
+    lidBoardRate: lidBoardRow ? effMaterials.lidBoard : null,
+    coverRate: coverRow ? effMaterials.cover : null,
+    settings: { ...settings, ...effDraft.settings },
     result,
     isSnapshot: false,
   };
@@ -569,8 +684,8 @@ async function insertQuote(
          four_color_print_enabled, uv_enabled, uv_area_width_cm, uv_area_height_cm, uv_film_cost_toman,
          services_cost_toman, print_cost_toman, accessories_cost_toman, other_cost_toman,
          discount_toman, profit_percent, tax_enabled, tax_percent, manual_costs_confirmed,
-         internal_note, customer_note, final_total_toman, revision_of, created_at, updated_at, finalized_at
-       ) VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
+         internal_note, customer_note, final_total_toman, revision_of, created_at, updated_at, finalized_at, pricing_overrides_json
+       ) VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)`,
     )
     .bind(
       id,
@@ -608,6 +723,7 @@ async function insertQuote(
       params.revisionOf ?? null,
       now,
       now,
+      JSON.stringify(input.pricingOverrides ?? null),
     )
     .run();
 
@@ -663,7 +779,7 @@ quotes.put('/:id', async (c) => {
        four_color_print_enabled = ?, uv_enabled = ?, uv_area_width_cm = ?, uv_area_height_cm = ?, uv_film_cost_toman = ?,
        services_cost_toman = ?, print_cost_toman = ?, accessories_cost_toman = ?, other_cost_toman = ?,
        discount_toman = ?, profit_percent = ?, tax_enabled = ?, tax_percent = ?, manual_costs_confirmed = ?,
-       internal_note = ?, customer_note = ?, updated_at = ?
+       internal_note = ?, customer_note = ?, pricing_overrides_json = ?, updated_at = ?
      WHERE id = ?`,
   )
     .bind(
@@ -694,6 +810,7 @@ quotes.put('/:id', async (c) => {
       input.manualCostsConfirmed ? 1 : 0,
       input.internalNote ?? null,
       input.customerNote ?? null,
+      JSON.stringify(input.pricingOverrides ?? null),
       nowIso(),
       id,
     )
@@ -753,6 +870,7 @@ quotes.post('/:id/finalize', async (c) => {
     profitPercent: existing.profit_percent,
     taxEnabled: existing.tax_enabled === 1,
     taxPercent: existing.tax_percent,
+    pricingOverrides: parseOverridesJson(existing.pricing_overrides_json),
     manualCostsConfirmed: existing.manual_costs_confirmed === 1,
     internalNote: existing.internal_note,
     customerNote: existing.customer_note,
@@ -761,7 +879,10 @@ quotes.post('/:id/finalize', async (c) => {
   validateQuoteInput(input);
 
   const settings = await loadSettings(c.env.DB);
-  const materials = await loadMaterials(c.env.DB, existing.board_rate_id, existing.lid_board_rate_id ?? existing.board_rate_id, existing.cover_rate_id);
+  const materials = withMaterialOverrides(
+    await loadMaterials(c.env.DB, existing.board_rate_id, existing.lid_board_rate_id ?? existing.board_rate_id, existing.cover_rate_id),
+    quoteInput.pricingOverrides,
+  );
   const result = runEngine(input, settings, materials);
 
   if (!result.ok) {
@@ -771,16 +892,19 @@ quotes.post('/:id/finalize', async (c) => {
   }
 
   const timestamp = nowIso();
+  const effFinal = resolveEffectivePricing(
+    quoteInput.pricingOverrides,
+    formulaConstantsFromSettings(settings),
+    materialsForEngine(materials),
+    settings,
+  );
   const snapshotPayload: SnapshotPayload = {
     boardRate: materials.baseBoard,
     lidBoardRate: materials.lidBoard,
     coverRate: materials.cover,
-    settings,
-    constants: {
-      boardTrimMm: settings.boardTrimMm,
-      lidClearanceMm: settings.lidClearanceMm,
-      coverTurnInMm: settings.coverTurnInMm,
-    },
+    settings: { ...settings, ...effFinal.settings },
+    constants: effFinal.constants,
+    pricingOverrides: quoteInput.pricingOverrides ?? null,
     result,
   };
 
@@ -917,6 +1041,7 @@ quotes.post('/:id/duplicate', async (c) => {
     profitPercent: existing.profit_percent,
     taxEnabled: existing.tax_enabled === 1,
     taxPercent: existing.tax_percent,
+    pricingOverrides: parseOverridesJson(existing.pricing_overrides_json),
     // نرخ‌ها و شرایط نسخه جدید باید دوباره توسط پرسنل بررسی شوند.
     manualCostsConfirmed: false,
     internalNote: `کپی از ${existing.number}`,

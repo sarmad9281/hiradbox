@@ -104,6 +104,37 @@ final class QuoteService
         ];
     }
 
+
+    /** اعمال overrideهای موادِ همین استعلام روی نرخ‌های انتخابی (نمایش و snapshot) — پورت withMaterialOverrides */
+    public static function withMaterialOverrides(array $materials, ?array $overrides): array
+    {
+        if ($overrides === null || $overrides === []) {
+            return $materials;
+        }
+        $applyBoard = static function (array $rate, mixed $over): array {
+            if (!is_array($over)) {
+                return $rate;
+            }
+            foreach (['sheetWidthMm', 'sheetLengthMm', 'pricePerKgToman', 'sheetWeightKg', 'thicknessMm'] as $key) {
+                if (isset($over[$key])) {
+                    $rate[$key] = $over[$key];
+                }
+            }
+            return $rate;
+        };
+        $baseBoard = $applyBoard($materials['baseBoard'], $overrides['baseBoard'] ?? null);
+        $lidBoard = $applyBoard($materials['lidBoard'], $overrides['lidBoard'] ?? null);
+        $cover = $materials['cover'];
+        if (isset($overrides['cover']) && is_array($overrides['cover'])) {
+            foreach (['sheetWidthMm', 'sheetLengthMm', 'pricePerSheetToman'] as $key) {
+                if (isset($overrides['cover'][$key])) {
+                    $cover[$key] = $overrides['cover'][$key];
+                }
+            }
+        }
+        return ['board' => $baseBoard, 'baseBoard' => $baseBoard, 'lidBoard' => $lidBoard, 'cover' => $cover];
+    }
+
     /** @return array<string,mixed> QuoteEngineResult */
     public static function runEngine(array $input, array $settings, array $materials): array
     {

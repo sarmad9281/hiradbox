@@ -657,6 +657,7 @@ function CoverRatesSection({ isAdmin, includeInactive }: { isAdmin: boolean; inc
                     integer
                     required
                     error={fieldErrors.sheetWidthMm}
+                    hint="سایز رایج: ۳۰×۴۵، ۳۵×۵۰، ۴۵×۶۰، ۵۰×۷۰، ۳۵×۷۰، ۳۰×۶۰ سانتی‌متر (سایز دیگر هم آزادانه ثبت می‌شود)"
                   />
                   <NumberField
                     label="طول شیت"
@@ -671,7 +672,7 @@ function CoverRatesSection({ isAdmin, includeInactive }: { isAdmin: boolean; inc
                     <div className="field">
                       <span className="field__label">قیمت شیت گلاسه</span>
                       <strong>محاسبه خودکار از تنظیمات</strong>
-                      <span className="field__hint">گرماژ، نرخ کاغذ و سلفون در تنظیمات مدیر ثبت می‌شود.</span>
+                      <span className="field__hint">گرماژ و نرخ کاغذ/سلفون در تنظیمات مدیر و همین استعلام قابل ویرایش است.</span>
                     </div>
                   ) : (
                     <NumberField
