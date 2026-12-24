@@ -5,6 +5,8 @@
 
 > روش تحلیل: خواندن فایل‌به‌فایل کد PHP، SQLها، اسکریپت‌های انتشار و انتقال داده، و مقایسه با منبع TypeScript (`src/worker` + `src/shared`) و تست‌های parity. در این محیط `php` نصب نیست؛ صحت نحوی PHP در CI با `php -l` روی همهٔ فایل‌ها کنترل می‌شود (job `api-parity`)، اما اجرای زندهٔ محلی PHP در این بررسی ممکن نبود.
 
+> ✅ **اصلاحیهٔ مالک + بررسی زنده (۲۰۲۶-۱۲-۲۴):** سایت روی نت‌افراز **بالا و در حال کار است**: ‏`https://hiradbox2.ir` — صفحهٔ `/deploy-status.php` انتشار موفق نسخهٔ `release-0f0175e4d9935df4c1537ae4e3dd6919e287491d` را در `2026-12-24T19:57:06Z` نشان می‌دهد و `/api/health` پاسخ `status: ok` / ‏`database: ok` برگردانده است. انتشار با دستور Cron و `deploy_bootstrap.php SHA=<sha>` انجام شده (نمونهٔ مالک روی هاست: `/usr/local/bin/php /home/hiradbox/domains/hiradbox2.ir/deploy_bootstrap.php SHA=0f0175e4d9935df4c1537ae4e3dd6919e287491d > …/cron-install.txt 2>&1`). بنابراین گزاره‌های این تحلیل مبنی بر «روی هاست واقعی هنوز اثبات نشده» **منسوخ**‌اند؛ وضعیت production در [`PINNED-DECISIONS.md`](PINNED-DECISIONS.md) ثبت شده است.
+
 ---
 
 ## ۱) داستان پروژه در یک نگاه — از کجا شروع شد و چطور به نت‌افراز رسید
