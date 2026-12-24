@@ -40,6 +40,8 @@ export interface BoardRate {
   sheetLengthMm: number;
   pricePerKgToman: number;
   sheetWeightKg: number;
+  /** هزینه ساخت قالب ثبت‌شده روی این نرخ (برای مدل همین نرخ)؛ در استعلام خودکار می‌آید */
+  moldCostToman: number;
   effectiveFrom: string;
   active: boolean;
   note: string | null;
@@ -86,6 +88,7 @@ export interface QuoteBoardOverride {
   pricePerKgToman?: number;
   sheetWeightKg?: number;
   thicknessMm?: number;
+  moldCostToman?: number;
 }
 
 export interface QuoteCoverOverride {
@@ -107,6 +110,7 @@ export interface QuotePricingOverrides {
   fourColorPrintRatePerBoxToman?: number;
   uvPricePerBoxToman?: number;
   uvStencilCostToman?: number;
+  moldCostToman?: number;
   baseBoard?: QuoteBoardOverride | null;
   lidBoard?: QuoteBoardOverride | null;
   cover?: QuoteCoverOverride | null;

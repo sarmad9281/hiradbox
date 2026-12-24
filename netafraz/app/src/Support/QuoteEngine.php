@@ -241,6 +241,8 @@ final class QuoteEngine
             $uvFilmCostToman = Pricing::jsRound((float) $input['uvFilmCostToman']);
         }
 
+        $moldCostToman = Pricing::jsRound((float) ($overrides['moldCostToman'] ?? $baseBoard['moldCostToman'] ?? 0));
+
         $pricing = Pricing::computePricing([
             'boardPricePerSheetToman' => $baseBoardPricePerSheetToman,
             'boardSheets' => $boardSheets,
@@ -257,6 +259,7 @@ final class QuoteEngine
             'uvProductionCostToman' => $uvProductionCostToman,
             'uvStencilCostToman' => $uvStencilCostToman,
             'uvFilmCostToman' => $uvFilmCostToman,
+            'moldCostToman' => $moldCostToman,
             'accessoriesCostToman' => $input['accessoriesCostToman'],
             'otherCostToman' => $input['otherCostToman'],
             'discountToman' => $input['discountToman'],

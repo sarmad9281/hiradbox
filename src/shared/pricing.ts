@@ -662,6 +662,8 @@ export interface PricingInput {
   uvProductionCostToman?: number;
   uvStencilCostToman?: number;
   uvFilmCostToman?: number;
+  /** هزینه ساخت قالب (یک‌بار برای سفارش)؛ از نرخ مقوای کفی یا override استعلام */
+  moldCostToman?: number;
   servicesCostToman: number;
   /** هزینه دستی چاپ/سلفون، جدا از هزینه‌های خودکار */
   printCostToman: number;
@@ -687,6 +689,7 @@ export interface PricingBreakdown {
   uvProductionCostToman: number;
   uvStencilCostToman: number;
   uvFilmCostToman: number;
+  moldCostToman: number;
   /** جمع هزینه‌های چاپ دستی و خودکار */
   printCostToman: number;
   accessoriesCostToman: number;
@@ -702,7 +705,7 @@ export interface PricingBreakdown {
 
 /**
  * ترتیب قطعی محاسبه (pure و تست‌شده):
- *  ۱) جمع پایه = مقوا + روکش + خدمات + چاپ + متعلقات + سایر
+ *  ۱) جمع پایه = مقوا + روکش + خدمات + چاپ + قالب + متعلقات + سایر
  *  ۲) سود درصدی روی جمع پایه
  *  ۳) تخفیف (مبلغ ثابت) از (جمع پایه + سود) کم می‌شود
  *  ۴) مالیات اختیاری روی مبلغ پس از تخفیف
@@ -730,6 +733,7 @@ export function computePricing(input: PricingInput): PricingBreakdown {
   const uvProductionCostToman = Math.round(input.uvProductionCostToman ?? 0);
   const uvStencilCostToman = Math.round(input.uvStencilCostToman ?? 0);
   const uvFilmCostToman = Math.round(input.uvFilmCostToman ?? 0);
+  const moldCostToman = Math.round(input.moldCostToman ?? 0);
   const printCostToman =
     manualPrintCostToman +
     fourColorPrintCostToman +
@@ -742,6 +746,7 @@ export function computePricing(input: PricingInput): PricingBreakdown {
     materialsCostToman +
     input.servicesCostToman +
     printCostToman +
+    moldCostToman +
     input.accessoriesCostToman +
     input.otherCostToman;
 
@@ -765,6 +770,7 @@ export function computePricing(input: PricingInput): PricingBreakdown {
     uvProductionCostToman,
     uvStencilCostToman,
     uvFilmCostToman,
+    moldCostToman,
     printCostToman,
     accessoriesCostToman: input.accessoriesCostToman,
     otherCostToman: input.otherCostToman,

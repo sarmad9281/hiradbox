@@ -360,4 +360,19 @@ describe('موتور محاسبه استعلام', () => {
     expect(result.ok).toBe(true);
     expect(result.quantities.boardSheets).toBe(125);
   });
+
+  it('هزینه قالب از نرخ مقوای کفی می‌آید و override استعلام بر آن غلبه می‌کند', () => {
+    const boardWithMold = { ...board, moldCostToman: 10_771_200 };
+    const fromRate = computeQuote(input, constants, { board: boardWithMold, cover }, quoteSettings);
+    expect(fromRate.ok).toBe(true);
+    expect(fromRate.pricing.moldCostToman).toBe(10_771_200);
+    const overridden = computeQuote(
+      { ...input, pricingOverrides: { moldCostToman: 5_000_000 } },
+      constants,
+      { board: boardWithMold, cover },
+      quoteSettings,
+    );
+    expect(overridden.pricing.moldCostToman).toBe(5_000_000);
+    expect(overridden.totals.finalTotalToman - fromRate.totals.finalTotalToman).toBe(-5_771_200);
+  });
 });

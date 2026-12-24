@@ -43,6 +43,7 @@ export interface QuoteFormState {
   ovFourColorPrintRatePerBoxToman: number | '';
   ovUvPricePerBoxToman: number | '';
   ovUvStencilCostToman: number | '';
+  ovMoldCostToman: number | '';
   ovBaseBoardSheetWidthMm: number | '';
   ovBaseBoardSheetLengthMm: number | '';
   ovBaseBoardPricePerKgToman: number | '';
@@ -99,6 +100,7 @@ export function emptyQuoteForm(settings: AppSettings | null): QuoteFormState {
     ovFourColorPrintRatePerBoxToman: '',
     ovUvPricePerBoxToman: settings && settings.uvPricePerBoxToman > 0 ? settings.uvPricePerBoxToman : '',
     ovUvStencilCostToman: settings && settings.uvStencilCostToman > 0 ? settings.uvStencilCostToman : '',
+    ovMoldCostToman: '',
     ovBaseBoardSheetWidthMm: '',
     ovBaseBoardSheetLengthMm: '',
     ovBaseBoardPricePerKgToman: '',
@@ -156,6 +158,7 @@ export function formFromQuoteInput(input: QuoteInput): QuoteFormState {
     ovFourColorPrintRatePerBoxToman: input.pricingOverrides?.fourColorPrintRatePerBoxToman ?? '',
     ovUvPricePerBoxToman: input.pricingOverrides?.uvPricePerBoxToman ?? '',
     ovUvStencilCostToman: input.pricingOverrides?.uvStencilCostToman ?? '',
+    ovMoldCostToman: input.pricingOverrides?.moldCostToman ?? '',
     ovBaseBoardSheetWidthMm: input.pricingOverrides?.baseBoard?.sheetWidthMm ?? '',
     ovBaseBoardSheetLengthMm: input.pricingOverrides?.baseBoard?.sheetLengthMm ?? '',
     ovBaseBoardPricePerKgToman: input.pricingOverrides?.baseBoard?.pricePerKgToman ?? '',
@@ -189,6 +192,7 @@ function buildPricingOverrides(form: QuoteFormState): QuotePricingOverrides | nu
   put('fourColorPrintRatePerBoxToman', form.ovFourColorPrintRatePerBoxToman);
   put('uvPricePerBoxToman', form.ovUvPricePerBoxToman);
   put('uvStencilCostToman', form.ovUvStencilCostToman);
+  put('moldCostToman', form.ovMoldCostToman);
   const baseBoard: Record<string, number> = {};
   if (form.ovBaseBoardSheetWidthMm !== '') baseBoard.sheetWidthMm = form.ovBaseBoardSheetWidthMm;
   if (form.ovBaseBoardSheetLengthMm !== '') baseBoard.sheetLengthMm = form.ovBaseBoardSheetLengthMm;

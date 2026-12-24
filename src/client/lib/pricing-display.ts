@@ -40,6 +40,7 @@ export function pricingLineItems(pricing: PricingBreakdown): PricingLineItem[] {
   }
 
   lines.push(
+    { label: 'قالب', amountToman: pricing.moldCostToman ?? 0 },
     { label: 'متعلقات دستی', amountToman: pricing.accessoriesCostToman },
     { label: 'سایر هزینه‌ها', amountToman: pricing.otherCostToman },
   );

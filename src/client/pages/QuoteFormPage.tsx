@@ -97,6 +97,7 @@ export default function QuoteFormPage() {
       : null;
 
   const boardRates = useMemo(() => boardApi.data ?? [], [boardApi.data]);
+  const selectedBaseBoardRate = boardRates.find((rate) => rate.id === form.boardRateId);
   const coverRates = useMemo(() => coverApi.data ?? [], [coverApi.data]);
 
   // انتخاب خودکار اولین نرخ فعال
@@ -568,6 +569,7 @@ export default function QuoteFormPage() {
                 <NumberField label="نرخ چاپ هر جعبه" value={form.ovFourColorPrintRatePerBoxToman} onChange={(value) => update('ovFourColorPrintRatePerBoxToman', value)} suffix="تومان" integer error={fieldErrors['pricingOverrides.fourColorPrintRatePerBoxToman']} hint="خالی یعنی پلکان تنظیمات" />
                 <NumberField label="نرخ UV هر جعبه" value={form.ovUvPricePerBoxToman} onChange={(value) => update('ovUvPricePerBoxToman', value)} suffix="تومان" integer error={fieldErrors['pricingOverrides.uvPricePerBoxToman']} />
                 <NumberField label="هزینه شابلون UV" value={form.ovUvStencilCostToman} onChange={(value) => update('ovUvStencilCostToman', value)} suffix="تومان" integer error={fieldErrors['pricingOverrides.uvStencilCostToman']} />
+                <NumberField label="هزینه ساخت قالب" value={form.ovMoldCostToman} onChange={(value) => update('ovMoldCostToman', value)} suffix="تومان" integer error={fieldErrors['pricingOverrides.moldCostToman']} hint={selectedBaseBoardRate && selectedBaseBoardRate.moldCostToman > 0 ? `خالی یعنی از نرخ مقوای کفی: ${formatNumber(selectedBaseBoardRate.moldCostToman)} تومان` : 'خالی یعنی مبلغ قالب نرخ مقوای کفی (ثبت در نرخ‌ها)؛ اگر نباشد صفر است'} />
               </div>
             </fieldset>
           </div>

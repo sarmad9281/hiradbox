@@ -48,6 +48,7 @@ function boardFields(body: Record<string, unknown>) {
   const sheetLengthMm = v.number('sheetLengthMm', 'طول ورق', { required: true, min: 1, max: 5000 });
   const pricePerKgToman = v.number('pricePerKgToman', 'قیمت هر کیلو', { required: true, min: 0, max: 1_000_000_000, integer: true });
   const sheetWeightKg = v.number('sheetWeightKg', 'وزن هر ورق', { required: true, min: 0.0001, max: 500 });
+  const moldCostToman = v.number('moldCostToman', 'هزینه ساخت قالب', { min: 0, max: 1_000_000_000, integer: true });
   const effectiveFrom = v.isoDate('effectiveFrom', 'تاریخ مؤثر', { required: true });
   const active = v.boolean('active');
   const note = v.string('note', 'توضیحات', { max: 500 });
@@ -64,6 +65,7 @@ function boardFields(body: Record<string, unknown>) {
     sheetLengthMm: Math.round(sheetLengthMm!),
     pricePerKgToman: Math.round(pricePerKgToman!),
     sheetWeightKg: sheetWeightKg!,
+    moldCostToman: Math.round(moldCostToman ?? 0),
     effectiveFrom: effectiveFrom!,
     active: active ?? true,
     note: note ?? null,
@@ -78,8 +80,8 @@ rates.post('/board', async (c) => {
   const timestamp = nowIso();
 
   await c.env.DB.prepare(
-    `INSERT INTO board_rates (id, title, thickness_mm, sheet_width_mm, sheet_length_mm, price_per_kg_toman, sheet_weight_kg, effective_from, active, note, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO board_rates (id, title, thickness_mm, sheet_width_mm, sheet_length_mm, price_per_kg_toman, sheet_weight_kg, mold_cost_toman, effective_from, active, note, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   )
     .bind(
       id,
@@ -89,6 +91,7 @@ rates.post('/board', async (c) => {
       fields.sheetLengthMm,
       fields.pricePerKgToman,
       fields.sheetWeightKg,
+      fields.moldCostToman,
       fields.effectiveFrom,
       fields.active ? 1 : 0,
       fields.note,
@@ -129,6 +132,7 @@ rates.put('/board/:id', async (c) => {
     existing.sheet_length_mm !== fields.sheetLengthMm ||
     existing.price_per_kg_toman !== fields.pricePerKgToman ||
     existing.sheet_weight_kg !== fields.sheetWeightKg ||
+    (existing.mold_cost_toman ?? 0) !== fields.moldCostToman ||
     existing.effective_from !== fields.effectiveFrom ||
     (existing.note ?? '') !== (fields.note ?? '');
   if ((used?.count ?? 0) > 0 && immutableFieldsChanged) {
@@ -137,7 +141,7 @@ rates.put('/board/:id', async (c) => {
 
   await c.env.DB.prepare(
     `UPDATE board_rates SET title = ?, thickness_mm = ?, sheet_width_mm = ?, sheet_length_mm = ?, price_per_kg_toman = ?,
-       sheet_weight_kg = ?, effective_from = ?, active = ?, note = ?, updated_at = ? WHERE id = ?`,
+       sheet_weight_kg = ?, mold_cost_toman = ?, effective_from = ?, active = ?, note = ?, updated_at = ? WHERE id = ?`,
   )
     .bind(
       fields.title,
@@ -146,6 +150,7 @@ rates.put('/board/:id', async (c) => {
       fields.sheetLengthMm,
       fields.pricePerKgToman,
       fields.sheetWeightKg,
+      fields.moldCostToman,
       fields.effectiveFrom,
       fields.active ? 1 : 0,
       fields.note,
@@ -160,6 +165,9 @@ rates.put('/board/:id', async (c) => {
   }
   if (existing.sheet_weight_kg !== fields.sheetWeightKg) {
     changes.sheetWeightKg = { from: existing.sheet_weight_kg, to: fields.sheetWeightKg };
+  }
+  if ((existing.mold_cost_toman ?? 0) !== fields.moldCostToman) {
+    changes.moldCostToman = { from: existing.mold_cost_toman ?? 0, to: fields.moldCostToman };
   }
   if ((existing.active === 1) !== fields.active) changes.active = fields.active;
   if (existing.effective_from !== fields.effectiveFrom) {
@@ -190,6 +198,7 @@ rates.post('/board/:id/version', async (c) => {
   const v = new Validator(body);
   const pricePerKgToman = v.number('pricePerKgToman', 'قیمت هر کیلو', { required: true, min: 0, max: 1_000_000_000, integer: true });
   const sheetWeightKg = v.number('sheetWeightKg', 'وزن هر ورق', { min: 0.0001, max: 500 });
+  const moldCostToman = v.number('moldCostToman', 'هزینه ساخت قالب', { min: 0, max: 1_000_000_000, integer: true });
   const effectiveFrom = v.isoDate('effectiveFrom', 'تاریخ مؤثر', { required: true });
   v.throwIfInvalid();
 
@@ -202,8 +211,8 @@ rates.post('/board/:id/version', async (c) => {
     ),
     c.env.DB
       .prepare(
-        `INSERT INTO board_rates (id, title, thickness_mm, sheet_width_mm, sheet_length_mm, price_per_kg_toman, sheet_weight_kg, effective_from, active, note, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`,
+        `INSERT INTO board_rates (id, title, thickness_mm, sheet_width_mm, sheet_length_mm, price_per_kg_toman, sheet_weight_kg, mold_cost_toman, effective_from, active, note, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`,
       )
       .bind(
         newId,
@@ -213,6 +222,7 @@ rates.post('/board/:id/version', async (c) => {
         existing.sheet_length_mm,
         Math.round(pricePerKgToman!),
         sheetWeightKg ?? existing.sheet_weight_kg,
+        Math.round(moldCostToman ?? existing.mold_cost_toman ?? 0),
         effectiveFrom!,
         existing.note,
         timestamp,
@@ -229,6 +239,7 @@ rates.post('/board/:id/version', async (c) => {
     details: {
       previousId: existing.id,
       pricePerKgToman: { from: existing.price_per_kg_toman, to: Math.round(pricePerKgToman!) },
+      moldCostToman: { from: existing.mold_cost_toman ?? 0, to: Math.round(moldCostToman ?? existing.mold_cost_toman ?? 0) },
       effectiveFrom,
     },
   });

@@ -186,6 +186,7 @@ final class Db
             'sheetLengthMm' => $row['sheet_length_mm'],
             'pricePerKgToman' => $row['price_per_kg_toman'],
             'sheetWeightKg' => $row['sheet_weight_kg'],
+            'moldCostToman' => (int) ($row['mold_cost_toman'] ?? 0),
             'effectiveFrom' => $row['effective_from'],
             'active' => (int) $row['active'] === 1,
             'note' => $row['note'],
