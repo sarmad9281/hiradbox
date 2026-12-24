@@ -90,7 +90,7 @@ final class QuoteRoutes
         // درصد خرابی از پلکان مدیریتی؛ مقدار ارسالی کلاینت نادیده گرفته می‌شود
         $wastePercent = $quantity === null
             ? 0
-            : QuoteEngine::wastePercentForQuantity($quantity, $settings['coverWasteTiers']);
+            : QuoteEngine::wastePercentForQuantity($quantity, $settings['boardWasteTiers']);
         $extraCoverSheets = $v->number('extraCoverSheets', 'شیت اضافه روکش', ['min' => 0, 'max' => 100000, 'integer' => true]);
         $fourColorPrintEnabled = $v->boolean('fourColorPrintEnabled');
         $uvEnabled = $v->boolean('uvEnabled');
@@ -198,6 +198,7 @@ final class QuoteRoutes
                 $settings,
                 $materials['board'],
                 $materials['cover'],
+                $materials['lidBoard'],
             ),
         ]);
     }
@@ -317,7 +318,7 @@ final class QuoteRoutes
         $settings = Settings::load($app->db);
         $input['wastePercent'] = \HiradBox\Support\QuoteEngine::wastePercentForQuantity(
             (int) $input['quantity'],
-            $settings['coverWasteTiers'],
+            $settings['boardWasteTiers'],
         );
         $engineInput = self::engineInputFromQuoteInput($input);
         $boardRow = $app->db->first('SELECT * FROM board_rates WHERE id = ?', [$row['board_rate_id']]);
@@ -897,7 +898,7 @@ final class QuoteRoutes
         $input['coverRateId'] = $cover['id'];
         $input['wastePercent'] = \HiradBox\Support\QuoteEngine::wastePercentForQuantity(
             (int) $existing['quantity'],
-            $settings['coverWasteTiers'],
+            $settings['boardWasteTiers'],
         );
         // نرخ‌ها و شرایط نسخهٔ جدید باید دوباره توسط پرسنل بررسی شوند
         $input['manualCostsConfirmed'] = false;
