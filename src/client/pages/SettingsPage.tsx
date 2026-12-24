@@ -279,7 +279,7 @@ export default function SettingsPage() {
             integer
             required
             error={fieldErrors.fourColorZincPricePerPlateToman}
-            hint="عدد اولیه ۱٬۷۰۰٬۰۰۰ تومان است و باید با نرخ واقعی جایگزین شود؛ هزینه چهار زینک مستقل از نرخ چاپ تیراژی است."
+            hint="عدد اولیه ۱٬۰۰۰٬۰۰۰ تومان (تأیید کارفرما برای شیت ۳۵×۵۰) است؛ نرخ زینک به سایز شیت وابسته است و برای سایزهای دیگر باید تغییر کند. هزینه چهار زینک مستقل از نرخ چاپ تیراژی است."
           />
           {fieldErrors.fourColorPrintTiers ? <p className="field__error">{fieldErrors.fourColorPrintTiers}</p> : null}
           <div className="grid grid--2">

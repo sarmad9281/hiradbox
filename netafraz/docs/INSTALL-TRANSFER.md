@@ -66,8 +66,9 @@
    0003_primary_account_permissions.sql
    0004_order_pricing.sql
    0005_independent_board_rates_and_waste.sql
+   0006_employer_confirmed_defaults.sql
    ```
-   phpMyAdmin: انتخاب دیتابیس → تب Import → انتخاب فایل → Go (به‌ترتیب، پنج بار).
+   phpMyAdmin: انتخاب دیتابیس → تب Import → انتخاب فایل → Go (به‌ترتیب، شش بار). روی دیتابیس production موجود، فقط `0006` را یک‌بار اجرا کنید.
    ⚠️ اجرای SQL فقط روی دیتابیس **خودتان**؛ این فایل‌ها را هرگز به دیتابیس دیگری وصل نکنید.
 4. پس از اجرا، جدول‌های `users`, `sessions`, `customers`, `board_rates`, `cover_rates`, `app_settings`, `quotes`, `quote_snapshots`, `audit_logs`, `login_attempts`, `counters` باید موجود باشند.
 
