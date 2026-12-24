@@ -55,7 +55,7 @@ PHP
 
 # Create fresh schemas in disposable engines.
 mysql --protocol=tcp -h 127.0.0.1 -uroot -p"$MARIADB_ROOT_PASSWORD" -e 'CREATE DATABASE hiradbox_parity CHARACTER SET utf8mb4 COLLATE utf8mb4_bin;'
-for migration in migrations-mariadb/0001_initial_schema.sql migrations-mariadb/0002_seed_settings.sql migrations-mariadb/0003_primary_account_permissions.sql migrations-mariadb/0004_order_pricing.sql; do
+for migration in migrations-mariadb/*.sql; do
   mysql --protocol=tcp -h 127.0.0.1 -uroot -p"$MARIADB_ROOT_PASSWORD" hiradbox_parity < "$migration"
 done
 npx wrangler d1 migrations apply DB --local
