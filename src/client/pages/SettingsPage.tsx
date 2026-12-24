@@ -4,7 +4,7 @@ import { api, ApiError } from '../lib/api';
 import { useApi } from '../lib/useApi';
 import { useToast } from '../lib/toast-hooks';
 import type { AppSettings, QuantityPercentTier, QuantityRateTier } from '../../shared/types';
-import { Alert, Button, ErrorState, Loading, NumberField, PageHeader, TextField } from '../components/ui';
+import { Alert, Button, CheckboxField, ErrorState, Loading, NumberField, PageHeader, TextField } from '../components/ui';
 import { formatJalaliDateTime } from '../lib/format';
 
 export default function SettingsPage() {
@@ -171,13 +171,19 @@ export default function SettingsPage() {
         <div className="card">
           <div className="card__header">
             <div>
-              <h2 className="card__title">پلکان پرت مقوا</h2>
-              <p className="card__subtitle">بر اساس تیراژ سفارش؛ برای محاسبه تعداد و هزینه ورق‌های مقوا استفاده می‌شود.</p>
+          <h2 className="card__title">پلکان پرت مقوا</h2>
+          <p className="card__subtitle">بر اساس تیراژ سفارش؛ برای محاسبه تعداد و هزینه ورق‌های مقوا استفاده می‌شود.</p>
             </div>
             <Button type="button" size="sm" onClick={() => addWasteTier('boardWasteTiers')}>
               ＋ بازه
             </Button>
           </div>
+          <CheckboxField
+            label="اجازه چرخاندن قطعات مقوا ۹۰ درجه"
+            checked={form.allowBoardRotation}
+            onChange={(checked) => update('allowBoardRotation', checked)}
+            hint="روشن: چیدمان می‌تواند قطعات را بچرخاند تا تعداد بیشتری جا شود. خاموش: فقط جهت اصلی قطعه بررسی می‌شود."
+          />
           {fieldErrors.boardWasteTiers ? <p className="field__error">{fieldErrors.boardWasteTiers}</p> : null}
           <div className="grid grid--2">
             {form.boardWasteTiers.map((tier, index) => (

@@ -149,17 +149,18 @@ function generateRowPatterns(
   base: Size2D,
   lid: Size2D,
   sheetWidthMm: number,
+  allowRotation = true,
 ): RowPattern[] {
   const patterns: RowPattern[] = [];
   const seen = new Set<string>();
 
   const baseOrientations = [
     { w: base.w, h: base.h, rotated: false },
-    { w: base.h, h: base.w, rotated: true },
+    ...(allowRotation ? [{ w: base.h, h: base.w, rotated: true }] : []),
   ];
   const lidOrientations = [
     { w: lid.w, h: lid.h, rotated: false },
-    { w: lid.h, h: lid.w, rotated: true },
+    ...(allowRotation ? [{ w: lid.h, h: lid.w, rotated: true }] : []),
   ];
 
   for (const bo of baseOrientations) {
@@ -232,8 +233,8 @@ interface StackState {
  * محدودیت: فقط چیدمان‌های نوع shelf/potential-guillotine بررسی می‌شوند؛
  * این الگوریتم تضمین بهینه‌بودن جهانی (global optimum) نمی‌دهد.
  */
-export function packSheet(base: Size2D, lid: Size2D, sheetWidthMm: number, sheetLengthMm: number): SheetLayout | null {
-  const patterns = generateRowPatterns(base, lid, sheetWidthMm).filter((p) => p.height <= sheetLengthMm + EPS);
+export function packSheet(base: Size2D, lid: Size2D, sheetWidthMm: number, sheetLengthMm: number, allowRotation = true): SheetLayout | null {
+  const patterns = generateRowPatterns(base, lid, sheetWidthMm, allowRotation).filter((p) => p.height <= sheetLengthMm + EPS);
   if (patterns.length === 0) return null;
 
   // DP روی ارتفاع مصرف‌شده؛ در هر ارتفاع مجموعه‌ای از حالت‌های غیرمغلوب نگه داشته می‌شود.
@@ -390,6 +391,7 @@ export interface BoardPlanInput {
   /** تیراژ (تعداد جعبه) برای انتخاب اقتصادی‌ترین راهبرد */
   quantity: number;
   wastePercent: number;
+  allowRotation?: boolean;
 }
 
 export interface BoardPlanResult {
@@ -513,15 +515,15 @@ export function planCoverCutting(input: CoverPlanInput & { quantity?: number }):
  * سپس بیشترین بازده و کمترین پرت.
  */
 export function planBoardCutting(input: BoardPlanInput): BoardPlanResult {
-  const { board, sheetWidthMm, sheetLengthMm, quantity, wastePercent } = input;
+  const { board, sheetWidthMm, sheetLengthMm, quantity, wastePercent, allowRotation = true } = input;
   const base: Size2D = { w: board.baseWidthMm, h: board.baseLengthMm };
   const lid: Size2D = { w: board.lidWidthMm, h: board.lidLengthMm };
 
   const setsWithWaste = ceilSafe(quantity * (1 + Math.max(0, wastePercent) / 100));
 
-  const combinedLayout = packSheet(base, lid, sheetWidthMm, sheetLengthMm);
-  const baseOnlyLayout = layoutSinglePiece(base, sheetWidthMm, sheetLengthMm, 'base');
-  const lidOnlyLayout = layoutSinglePiece(lid, sheetWidthMm, sheetLengthMm, 'lid');
+  const combinedLayout = packSheet(base, lid, sheetWidthMm, sheetLengthMm, allowRotation);
+  const baseOnlyLayout = layoutSinglePiece(base, sheetWidthMm, sheetLengthMm, 'base', allowRotation);
+  const lidOnlyLayout = layoutSinglePiece(lid, sheetWidthMm, sheetLengthMm, 'lid', allowRotation);
 
   const alternatives: BoardPlan[] = [];
 
@@ -599,10 +601,11 @@ export function layoutSinglePiece(
   sheetWidthMm: number,
   sheetLengthMm: number,
   kind: PieceKind = 'base',
+  allowRotation = true,
 ): SheetLayout | null {
   const variants = [
     { w: piece.w, h: piece.h, rotated: false },
-    { w: piece.h, h: piece.w, rotated: true },
+    ...(allowRotation ? [{ w: piece.h, h: piece.w, rotated: true }] : []),
   ];
   let best: { v: (typeof variants)[number]; cols: number; rows: number } | null = null;
   for (const v of variants) {

@@ -112,6 +112,8 @@ export interface AppSettings {
   cellophanePricePerCm2Toman: number;
   /** درصد خرابی/پرت روکش بر اساس تیراژ */
   boardWasteTiers: QuantityPercentTier[];
+  /** اجازهٔ چرخاندن قطعات مقوا ۹۰ درجه در الگوریتم چیدمان */
+  allowBoardRotation: boolean;
   coverWasteTiers: QuantityPercentTier[];
   /** هزینه یک زینک چاپ چهاررنگ */
   fourColorZincPricePerPlateToman: number;

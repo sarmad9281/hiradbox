@@ -9,6 +9,7 @@ export const SETTING_KEYS = [
   'cover_paper_price_per_gram_toman',
   'cellophane_price_per_cm2_toman',
   'board_waste_tiers',
+  'allow_board_rotation',
   'cover_waste_tiers',
   'four_color_zinc_price_per_plate_toman',
   'four_color_print_tiers',
@@ -35,6 +36,7 @@ export const SETTING_LABELS: Record<SettingKey, string> = {
   cover_paper_price_per_gram_toman: 'نرخ هر گرم کاغذ گلاسه',
   cellophane_price_per_cm2_toman: 'نرخ سلفون هر سانتی‌متر مربع',
   board_waste_tiers: 'پلکان پرت مقوا',
+  allow_board_rotation: 'اجازه چرخش ۹۰ درجه مقوا',
   cover_waste_tiers: 'پلکان پرت روکش',
   four_color_zinc_price_per_plate_toman: 'قیمت هر زینک چهاررنگ',
   four_color_print_tiers: 'پلکان نرخ چاپ چهاررنگ',
@@ -68,6 +70,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   coverPaperPricePerGramToman: 550,
   cellophanePricePerCm2Toman: 4,
   boardWasteTiers: DEFAULT_COVER_WASTE_TIERS.map((tier) => ({ ...tier })),
+  allowBoardRotation: true,
   coverWasteTiers: DEFAULT_COVER_WASTE_TIERS,
   fourColorZincPricePerPlateToman: 1_700_000,
   fourColorPrintTiers: DEFAULT_FOUR_COLOR_PRINT_TIERS,
@@ -172,6 +175,9 @@ export function settingsFromRows(rows: { key: string; value: string; updated_at:
     boardWasteTiers: get('board_waste_tiers') === undefined
       ? parseWasteTiers(get('cover_waste_tiers'))
       : parseWasteTiers(get('board_waste_tiers')),
+    allowBoardRotation: get('allow_board_rotation') === undefined
+      ? DEFAULT_SETTINGS.allowBoardRotation
+      : get('allow_board_rotation') === '1' || get('allow_board_rotation') === 'true',
     coverWasteTiers: parseWasteTiers(get('cover_waste_tiers')),
     fourColorZincPricePerPlateToman: num(
       get('four_color_zinc_price_per_plate_toman'),
@@ -209,6 +215,7 @@ export function settingsToRowValues(settings: AppSettings): Record<SettingKey, s
     cover_paper_price_per_gram_toman: String(settings.coverPaperPricePerGramToman),
     cellophane_price_per_cm2_toman: String(settings.cellophanePricePerCm2Toman),
     board_waste_tiers: JSON.stringify(settings.boardWasteTiers),
+    allow_board_rotation: settings.allowBoardRotation ? '1' : '0',
     cover_waste_tiers: JSON.stringify(settings.coverWasteTiers),
     four_color_zinc_price_per_plate_toman: String(settings.fourColorZincPricePerPlateToman),
     four_color_print_tiers: JSON.stringify(settings.fourColorPrintTiers),

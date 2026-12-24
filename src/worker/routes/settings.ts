@@ -131,6 +131,7 @@ settings.put('/', async (c) => {
     max: 1_000_000,
   });
   const boardWasteTiers = parseWasteTiers(v, body.boardWasteTiers ?? previous.boardWasteTiers, 'boardWasteTiers');
+  const allowBoardRotation = v.boolean('allowBoardRotation', { required: true });
   const coverWasteTiers = parseWasteTiers(v, body.coverWasteTiers, 'coverWasteTiers');
   const fourColorZincPrice = v.number('fourColorZincPricePerPlateToman', 'قیمت هر زینک چهاررنگ', {
     required: true,
@@ -175,6 +176,7 @@ settings.put('/', async (c) => {
     coverPaperPricePerGramToman: coverPaperPricePerGram!,
     cellophanePricePerCm2Toman: cellophanePricePerCm2!,
     boardWasteTiers,
+    allowBoardRotation: allowBoardRotation!,
     coverWasteTiers,
     fourColorZincPricePerPlateToman: fourColorZincPrice!,
     fourColorPrintTiers,

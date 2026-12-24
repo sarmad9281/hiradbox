@@ -70,17 +70,18 @@ final class QuoteEngine
                 'sheetLengthMm' => $baseBoard['sheetLengthMm'],
                 'quantity' => $quantity,
                 'wastePercent' => $boardWastePercent,
+                'allowRotation' => $settings['allowBoardRotation'] ?? true,
             ]);
             $baseSheetsNeeded = $boardPlan['chosen']['baseSheetsNeeded'] ?? $boardPlan['boardSheets'];
             $lidSheetsNeeded = $boardPlan['chosen']['lidSheetsNeeded'] ?? $boardPlan['boardSheets'];
         } else {
             $baseLayout = Pricing::layoutSinglePiece(
                 ['w' => $dimensions['board']['baseWidthMm'], 'h' => $dimensions['board']['baseLengthMm']],
-                (float) $baseBoard['sheetWidthMm'], (float) $baseBoard['sheetLengthMm'], 'base',
+                (float) $baseBoard['sheetWidthMm'], (float) $baseBoard['sheetLengthMm'], 'base', $settings['allowBoardRotation'] ?? true,
             );
             $lidLayout = Pricing::layoutSinglePiece(
                 ['w' => $dimensions['board']['lidWidthMm'], 'h' => $dimensions['board']['lidLengthMm']],
-                (float) $lidBoard['sheetWidthMm'], (float) $lidBoard['sheetLengthMm'], 'lid',
+                (float) $lidBoard['sheetWidthMm'], (float) $lidBoard['sheetLengthMm'], 'lid', $settings['allowBoardRotation'] ?? true,
             );
             $setsWithWaste = (int) ceil($quantity * (1 + $boardWastePercent / 100));
             $baseSheetsNeeded = $baseLayout ? (int) ceil($setsWithWaste / $baseLayout['baseCount']) : 0;

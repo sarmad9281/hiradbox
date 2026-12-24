@@ -68,6 +68,7 @@ final class SettingsRoutes
         $coverPaperPricePerGram = $v->number('coverPaperPricePerGramToman', 'نرخ هر گرم کاغذ گلاسه', ['required' => true, 'min' => 0, 'max' => 1000000000]);
         $cellophanePricePerCm2 = $v->number('cellophanePricePerCm2Toman', 'نرخ سلفون هر سانتی‌متر مربع', ['required' => true, 'min' => 0, 'max' => 1000000]);
         $boardWasteTiers = self::parseWasteTiers($v, $body['boardWasteTiers'] ?? $previous['boardWasteTiers'], 'boardWasteTiers');
+        $allowBoardRotation = $v->boolean('allowBoardRotation', ['required' => true]);
         $coverWasteTiers = self::parseWasteTiers($v, $body['coverWasteTiers'] ?? null, 'coverWasteTiers');
         $fourColorZincPrice = $v->number('fourColorZincPricePerPlateToman', 'قیمت هر زینک چهاررنگ', ['required' => true, 'min' => 0, 'max' => 1000000000, 'integer' => true]);
         $fourColorPrintTiers = self::parseFourColorTiers($v, $body['fourColorPrintTiers'] ?? null);
@@ -92,6 +93,7 @@ final class SettingsRoutes
             'coverPaperPricePerGramToman' => $coverPaperPricePerGram,
             'cellophanePricePerCm2Toman' => $cellophanePricePerCm2,
             'boardWasteTiers' => $boardWasteTiers,
+            'allowBoardRotation' => $allowBoardRotation,
             'coverWasteTiers' => $coverWasteTiers,
             'fourColorZincPricePerPlateToman' => $fourColorZincPrice,
             'fourColorPrintTiers' => $fourColorPrintTiers,

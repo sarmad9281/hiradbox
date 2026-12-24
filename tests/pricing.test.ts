@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { computePricing, toRial } from '../src/shared/pricing';
+import { computePricing, layoutSinglePiece, toRial } from '../src/shared/pricing';
 import { calculateGlossyCoverSheetCosts, computeQuote, wastePercentForQuantity } from '../src/shared/quote-engine';
 import { DEFAULT_FORMULA_CONSTANTS, computeExpandedDimensions } from '../src/shared/pricing';
 
@@ -90,6 +90,15 @@ describe('قیمت‌گذاری', () => {
 });
 
 describe('موتور محاسبه استعلام', () => {
+  it('مالک می‌تواند چرخش ۹۰ درجه را روشن یا خاموش کند', () => {
+    const lid = { w: 280, h: 380 };
+    const rotated = layoutSinglePiece(lid, 1200, 880, 'lid', true);
+    const fixedDirection = layoutSinglePiece(lid, 1200, 880, 'lid', false);
+    expect(rotated?.lidCount).toBe(9);
+    expect(fixedDirection?.lidCount).toBe(8);
+    expect(rotated?.rows.flatMap((row) => row.pieces).some((piece) => piece.rotated)).toBe(true);
+    expect(fixedDirection?.rows.flatMap((row) => row.pieces).some((piece) => piece.rotated)).toBe(false);
+  });
   const constants = DEFAULT_FORMULA_CONSTANTS;
   const board = {
     id: 'board-1',

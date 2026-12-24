@@ -33,7 +33,7 @@ export type QuoteEnginePricingSettings = Pick<
   | 'uvPricePerBoxToman'
   | 'uvMinimumQuantity'
   | 'uvStencilCostToman'
-> & Partial<Pick<AppSettings, 'boardWasteTiers'>>;
+> & Partial<Pick<AppSettings, 'boardWasteTiers' | 'allowBoardRotation'>>;
 
 export interface QuoteEngineBoardRate {
   id: string;
@@ -176,6 +176,7 @@ export function computeQuote(
       sheetLengthMm: baseBoard.sheetLengthMm,
       quantity: input.quantity,
       wastePercent: boardWastePercent,
+      allowRotation: settings.allowBoardRotation ?? true,
     });
     baseSheetsNeeded = boardPlan.chosen?.baseSheetsNeeded ?? boardPlan.boardSheets;
     lidSheetsNeeded = boardPlan.chosen?.lidSheetsNeeded ?? boardPlan.boardSheets;
@@ -185,12 +186,14 @@ export function computeQuote(
       baseBoard.sheetWidthMm,
       baseBoard.sheetLengthMm,
       'base',
+      settings.allowBoardRotation ?? true,
     );
     const lidLayout = layoutSinglePiece(
       { w: dimensions.board.lidWidthMm, h: dimensions.board.lidLengthMm },
       lidBoard.sheetWidthMm,
       lidBoard.sheetLengthMm,
       'lid',
+      settings.allowBoardRotation ?? true,
     );
     const setsWithWaste = Math.ceil(input.quantity * (1 + boardWastePercent / 100));
     baseSheetsNeeded = baseLayout ? Math.ceil(setsWithWaste / baseLayout.baseCount) : 0;
