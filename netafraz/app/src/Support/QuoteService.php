@@ -58,7 +58,14 @@ final class QuoteService
                 'coverRateId' => 'نرخ روکش انتخابی کامل نیست (برای غیرگلاسه قیمت و برای همه انواع ابعاد شیت لازم است).',
             ]);
         }
-        return ['board' => $board, 'cover' => $cover];
+        return ['board' => $board, 'baseBoard' => $board, 'lidBoard' => $board, 'cover' => $cover];
+    }
+
+    public static function assertDualRatesUsable(?array $base, ?array $lid, ?array $cover): array
+    {
+        $baseMaterials = self::assertRateUsable($base, $cover);
+        self::assertRateUsable($lid, $cover);
+        return ['board' => $base, 'baseBoard' => $base, 'lidBoard' => $lid, 'cover' => $cover];
     }
 
     /** برش نرخ‌ها به شکل مورد انتظار موتور */
@@ -73,6 +80,18 @@ final class QuoteService
                 'sheetLengthMm' => $materials['board']['sheetLengthMm'],
                 'pricePerKgToman' => $materials['board']['pricePerKgToman'],
                 'sheetWeightKg' => $materials['board']['sheetWeightKg'],
+            ],
+            'baseBoard' => [
+                'id' => $materials['baseBoard']['id'], 'title' => $materials['baseBoard']['title'],
+                'thicknessMm' => $materials['baseBoard']['thicknessMm'], 'sheetWidthMm' => $materials['baseBoard']['sheetWidthMm'],
+                'sheetLengthMm' => $materials['baseBoard']['sheetLengthMm'], 'pricePerKgToman' => $materials['baseBoard']['pricePerKgToman'],
+                'sheetWeightKg' => $materials['baseBoard']['sheetWeightKg'],
+            ],
+            'lidBoard' => [
+                'id' => $materials['lidBoard']['id'], 'title' => $materials['lidBoard']['title'],
+                'thicknessMm' => $materials['lidBoard']['thicknessMm'], 'sheetWidthMm' => $materials['lidBoard']['sheetWidthMm'],
+                'sheetLengthMm' => $materials['lidBoard']['sheetLengthMm'], 'pricePerKgToman' => $materials['lidBoard']['pricePerKgToman'],
+                'sheetWeightKg' => $materials['lidBoard']['sheetWeightKg'],
             ],
             'cover' => [
                 'id' => $materials['cover']['id'],

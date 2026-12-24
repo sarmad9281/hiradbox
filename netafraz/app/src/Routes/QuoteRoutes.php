@@ -84,7 +84,8 @@ final class QuoteRoutes
         $baseHeightMm = $v->number('baseHeightMm', 'ارتفاع کفی', ['required' => true, 'min' => 1, 'max' => 2000]);
         $lidHeightMm = $v->number('lidHeightMm', 'ارتفاع درب', ['required' => true, 'min' => 1, 'max' => 2000]);
         $quantity = $v->number('quantity', 'تیراژ', ['required' => true, 'min' => 1, 'max' => 1000000, 'integer' => true]);
-        $boardRateId = $v->string('boardRateId', 'نرخ مقوا', ['required' => true, 'max' => 60]);
+        $boardRateId = $v->string('boardRateId', 'نرخ مقوای کفی', ['required' => true, 'max' => 60]);
+        $lidBoardRateId = $v->string('lidBoardRateId', 'نرخ مقوای در', ['max' => 60]);
         $coverRateId = $v->string('coverRateId', 'نرخ روکش', ['required' => true, 'max' => 60]);
         // درصد خرابی از پلکان مدیریتی؛ مقدار ارسالی کلاینت نادیده گرفته می‌شود
         $wastePercent = $quantity === null
@@ -120,6 +121,7 @@ final class QuoteRoutes
             'lidHeightMm' => $lidHeightMm,
             'quantity' => $quantity,
             'boardRateId' => $boardRateId,
+            'lidBoardRateId' => $lidBoardRateId ?? $boardRateId,
             'coverRateId' => $coverRateId,
             'wastePercent' => $wastePercent,
             'extraCoverSheets' => $extraCoverSheets ?? 0,
@@ -147,13 +149,15 @@ final class QuoteRoutes
     }
 
     /** @return array{board: array<string,mixed>, cover: array<string,mixed>} */
-    private static function loadMaterials(App $app, string $boardRateId, string $coverRateId): array
+    private static function loadMaterials(App $app, string $baseBoardRateId, string $lidBoardRateId, string $coverRateId): array
     {
-        $boardRow = $app->db->first('SELECT * FROM board_rates WHERE id = ?', [$boardRateId]);
+        $boardRow = $app->db->first('SELECT * FROM board_rates WHERE id = ?', [$baseBoardRateId]);
+        $lidBoardRow = $app->db->first('SELECT * FROM board_rates WHERE id = ?', [$lidBoardRateId]);
         $coverRow = $app->db->first('SELECT * FROM cover_rates WHERE id = ?', [$coverRateId]);
         $board = $boardRow ? Db::mapBoardRate($boardRow) : null;
         $cover = $coverRow ? Db::mapCoverRate($coverRow) : null;
-        return QuoteService::assertRateUsable($board, $cover);
+        $lid = $lidBoardRow ? Db::mapBoardRate($lidBoardRow) : null;
+        return QuoteService::assertDualRatesUsable($board, $lid, $cover);
     }
 
     private static function ensureCustomer(App $app, string $customerId): void
@@ -182,7 +186,7 @@ final class QuoteRoutes
         $settings = Settings::load($app->db);
         ['input' => $input, 'engineInput' => $engineInput] = self::parseQuoteFields($body, $settings);
         self::ensureCustomer($app, (string) $input['customerId']);
-        $materials = self::loadMaterials($app, (string) $input['boardRateId'], (string) $input['coverRateId']);
+        $materials = self::loadMaterials($app, (string) $input['boardRateId'], (string) $input['lidBoardRateId'], (string) $input['coverRateId']);
         $result = QuoteService::runEngine($engineInput, $settings, $materials);
 
         // داده داخلی پیش‌نمایش فقط با مجوز تحلیل کارگاه
@@ -301,6 +305,7 @@ final class QuoteRoutes
                 'finalizedByName' => $row['finalized_by_name'],
                 'constants' => $snapshot['constants'] ?? null,
                 'boardRate' => $snapshot['boardRate'] ?? null,
+                'lidBoardRate' => $snapshot['lidBoardRate'] ?? ($snapshot['boardRate'] ?? null),
                 'coverRate' => $snapshot['coverRate'] ?? null,
                 'settings' => $snapshot['settings'] ?? null,
                 'result' => $snapshot['result'] ?? null,
@@ -316,11 +321,14 @@ final class QuoteRoutes
         );
         $engineInput = self::engineInputFromQuoteInput($input);
         $boardRow = $app->db->first('SELECT * FROM board_rates WHERE id = ?', [$row['board_rate_id']]);
+        $lidBoardRow = $app->db->first('SELECT * FROM board_rates WHERE id = ?', [$row['lid_board_rate_id'] ?? $row['board_rate_id']]);
         $coverRow = $app->db->first('SELECT * FROM cover_rates WHERE id = ?', [$row['cover_rate_id']]);
 
-        if ($boardRow && $coverRow) {
+        if ($boardRow && $lidBoardRow && $coverRow) {
             $materials = [
                 'board' => Db::mapBoardRate($boardRow),
+                'baseBoard' => Db::mapBoardRate($boardRow),
+                'lidBoard' => Db::mapBoardRate($lidBoardRow),
                 'cover' => Db::mapCoverRate($coverRow),
             ];
             $result = QuoteService::runEngine($engineInput, $settings, $materials);
@@ -339,6 +347,7 @@ final class QuoteRoutes
                 'coverTurnInMm' => $settings['coverTurnInMm'],
             ],
             'boardRate' => $boardRow ? Db::mapBoardRate($boardRow) : null,
+            'lidBoardRate' => $lidBoardRow ? Db::mapBoardRate($lidBoardRow) : null,
             'coverRate' => $coverRow ? Db::mapCoverRate($coverRow) : null,
             'settings' => $settings,
             'result' => $result,
@@ -357,6 +366,7 @@ final class QuoteRoutes
             'lidHeightMm' => $row['lid_height_mm'],
             'quantity' => $row['quantity'],
             'boardRateId' => $row['board_rate_id'],
+            'lidBoardRateId' => $row['lid_board_rate_id'] ?? $row['board_rate_id'],
             'coverRateId' => $row['cover_rate_id'],
             'wastePercent' => $row['waste_percent'],
             'extraCoverSheets' => $row['extra_cover_sheets'],
@@ -431,6 +441,7 @@ final class QuoteRoutes
             'quantities' => [
                 'quantity' => $quantity,
                 'wastePercent' => 0,
+                'boardWastePercent' => 0,
                 'piecesWithWaste' => 0,
                 'boardSheets' => 0,
                 'coverSheets' => 0,
@@ -561,12 +572,12 @@ final class QuoteRoutes
             'INSERT INTO quotes (
                id, number, status, customer_id, created_by, finalized_by,
                width_mm, length_mm, base_height_mm, lid_height_mm, quantity,
-               board_rate_id, cover_rate_id, waste_percent, extra_cover_sheets,
+               board_rate_id, lid_board_rate_id, cover_rate_id, waste_percent, extra_cover_sheets,
                four_color_print_enabled, uv_enabled, uv_area_width_cm, uv_area_height_cm, uv_film_cost_toman,
                services_cost_toman, print_cost_toman, accessories_cost_toman, other_cost_toman,
                discount_toman, profit_percent, tax_enabled, tax_percent, manual_costs_confirmed,
                internal_note, customer_note, final_total_toman, revision_of, created_at, updated_at, finalized_at
-             ) VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)',
+             ) VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)',
             [
                 $id,
                 $number,
@@ -579,6 +590,7 @@ final class QuoteRoutes
                 $input['lidHeightMm'],
                 $input['quantity'],
                 $input['boardRateId'],
+                $input['lidBoardRateId'] ?? $input['boardRateId'],
                 $input['coverRateId'],
                 $input['wastePercent'],
                 $input['extraCoverSheets'],
@@ -659,7 +671,7 @@ final class QuoteRoutes
 
         $app->db->run(
             'UPDATE quotes SET customer_id = ?, width_mm = ?, length_mm = ?, base_height_mm = ?, lid_height_mm = ?, quantity = ?,
-               board_rate_id = ?, cover_rate_id = ?, waste_percent = ?, extra_cover_sheets = ?,
+               board_rate_id = ?, lid_board_rate_id = ?, cover_rate_id = ?, waste_percent = ?, extra_cover_sheets = ?,
                four_color_print_enabled = ?, uv_enabled = ?, uv_area_width_cm = ?, uv_area_height_cm = ?, uv_film_cost_toman = ?,
                services_cost_toman = ?, print_cost_toman = ?, accessories_cost_toman = ?, other_cost_toman = ?,
                discount_toman = ?, profit_percent = ?, tax_enabled = ?, tax_percent = ?, manual_costs_confirmed = ?,
@@ -673,6 +685,7 @@ final class QuoteRoutes
                 $input['lidHeightMm'],
                 $input['quantity'],
                 $input['boardRateId'],
+                $input['lidBoardRateId'] ?? $input['boardRateId'],
                 $input['coverRateId'],
                 $input['wastePercent'],
                 $input['extraCoverSheets'],
@@ -738,7 +751,7 @@ final class QuoteRoutes
         QuoteService::validateQuoteInput($engineInput);
 
         $settings = Settings::load($app->db);
-        $materials = self::loadMaterials($app, (string) $existing['board_rate_id'], (string) $existing['cover_rate_id']);
+        $materials = self::loadMaterials($app, (string) $existing['board_rate_id'], (string) ($existing['lid_board_rate_id'] ?? $existing['board_rate_id']), (string) $existing['cover_rate_id']);
         $result = QuoteService::runEngine($engineInput, $settings, $materials);
 
         if (!$result['ok']) {
@@ -749,7 +762,8 @@ final class QuoteRoutes
 
         $timestamp = Util::nowIso();
         $snapshotPayload = [
-            'boardRate' => $materials['board'],
+            'boardRate' => $materials['baseBoard'],
+            'lidBoardRate' => $materials['lidBoard'],
             'coverRate' => $materials['cover'],
             'settings' => $settings,
             'constants' => [
@@ -863,20 +877,23 @@ final class QuoteRoutes
         $fallbackBoard = $app->db->first(
             'SELECT * FROM board_rates WHERE active = 1 ORDER BY effective_from DESC, created_at DESC LIMIT 1',
         );
+        $lidBoardRow = $app->db->first('SELECT * FROM board_rates WHERE id = ? AND active = 1', [$existing['lid_board_rate_id'] ?? $existing['board_rate_id']]);
         $coverRow = $app->db->first('SELECT * FROM cover_rates WHERE id = ? AND active = 1', [$existing['cover_rate_id']]);
         $fallbackCover = $app->db->first(
             'SELECT * FROM cover_rates WHERE active = 1 ORDER BY effective_from DESC, created_at DESC LIMIT 1',
         );
 
         $board = $boardRow ?? $fallbackBoard;
+        $lidBoard = $lidBoardRow ?? $fallbackBoard;
         $cover = $coverRow ?? $fallbackCover;
-        if (!$board || !$cover) {
+        if (!$board || !$lidBoard || !$cover) {
             throw AppError::conflict('برای ساخت پیش‌نویس جدید حداقل یک نرخ فعال مقوا و یک نرخ فعال روکش لازم است.');
         }
 
         $settings = Settings::load($app->db);
         $input = self::inputFromRow($existing);
         $input['boardRateId'] = $board['id'];
+        $input['lidBoardRateId'] = $lidBoard['id'];
         $input['coverRateId'] = $cover['id'];
         $input['wastePercent'] = \HiradBox\Support\QuoteEngine::wastePercentForQuantity(
             (int) $existing['quantity'],

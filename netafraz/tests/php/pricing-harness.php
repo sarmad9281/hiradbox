@@ -11,8 +11,10 @@ ini_set('display_errors', 'stderr');
 error_reporting(E_ALL);
 
 require __DIR__ . '/../../app/src/Support/Pricing.php';
+require __DIR__ . '/../../app/src/Support/QuoteEngine.php';
 
 use HiradBox\Support\Pricing;
+use HiradBox\Support\QuoteEngine;
 
 $raw = stream_get_contents(STDIN);
 $cases = json_decode($raw, true);
@@ -59,6 +61,9 @@ foreach ($cases as $case) {
                 break;
             case 'computePricing':
                 $results[] = Pricing::computePricing($args[0]);
+                break;
+            case 'computeQuote':
+                $results[] = QuoteEngine::computeQuote($args[0], $args[1], $args[2], $args[3]);
                 break;
             case 'sheetsForSets':
                 $results[] = Pricing::sheetsForSets($args[0], (int) $args[1]);

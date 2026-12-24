@@ -599,7 +599,7 @@ final class Pricing
      */
     public static function computePricing(array $input): array
     {
-        $boardCostToman = self::jsRound($input['boardPricePerSheetToman'] * $input['boardSheets']);
+        $boardCostToman = self::jsRound($input['boardCostToman'] ?? ($input['boardPricePerSheetToman'] * $input['boardSheets']));
         // در منبع: !== undefined یعنی کلید وجود دارد (null هم !== undefined است)
         $hasDetailedCoverCosts = array_key_exists('coverPaperCostToman', $input)
             || array_key_exists('cellophaneCostToman', $input)
