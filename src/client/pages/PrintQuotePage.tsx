@@ -23,7 +23,7 @@ export default function PrintQuotePage() {
   if (error) return <ErrorState message={error} onRetry={reload} />;
   if (!data) return null;
 
-  const { quote, customer, company, totals, validityDays } = data;
+  const { quote, customer, company, totals, validityDays, invoice } = data;
 
   if (quote.status !== 'final') {
     return (
@@ -137,6 +137,64 @@ export default function PrintQuotePage() {
               </tr>
             </tbody>
           </table>
+
+
+          {invoice?.detailEnabled && invoice.lines.length > 0 ? (
+            <>
+              <table className="print-table" style={{ marginTop: '4mm' }}>
+                <thead>
+                  <tr>
+                    <th>ردیف</th>
+                    <th>شرح هزینه</th>
+                    <th>مبلغ (تومان)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {invoice.lines.map((line, i) => (
+                    <tr key={line.key}>
+                      <td style={{ textAlign: 'center' }}>{formatNumber(i + 1)}</td>
+                      <td>{line.label}</td>
+                      <td className="num">
+                        {formatNumber(currency === 'toman' ? line.amountToman : line.amountToman * 10, 0)} {currencyLabel}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <div style={{ marginTop: '3mm', fontSize: '10pt', lineHeight: 2 }}>
+                <div>
+                  <span>جمع هزینه‌ها: </span>
+                  <strong>
+                    {formatNumber(currency === 'toman' ? invoice.baseCostToman : invoice.baseCostToman * 10, 0)} {currencyLabel}
+                  </strong>
+                </div>
+                {invoice.showProfit && invoice.profitToman !== 0 ? (
+                  <div>
+                    <span>سود: </span>
+                    <span>
+                      {formatNumber(currency === 'toman' ? invoice.profitToman : invoice.profitToman * 10, 0)} {currencyLabel}
+                    </span>
+                  </div>
+                ) : null}
+                {invoice.showDiscount && invoice.discountToman !== 0 ? (
+                  <div>
+                    <span>تخفیف: </span>
+                    <span>
+                      {formatNumber(currency === 'toman' ? invoice.discountToman : invoice.discountToman * 10, 0)} {currencyLabel}
+                    </span>
+                  </div>
+                ) : null}
+                {invoice.showTax && invoice.taxToman !== 0 ? (
+                  <div>
+                    <span>مالیات: </span>
+                    <span>
+                      {formatNumber(currency === 'toman' ? invoice.taxToman : invoice.taxToman * 10, 0)} {currencyLabel}
+                    </span>
+                  </div>
+                ) : null}
+              </div>
+            </>
+          ) : null}
 
           <div className="print-total">
             <span>مبلغ نهایی قابل پرداخت</span>

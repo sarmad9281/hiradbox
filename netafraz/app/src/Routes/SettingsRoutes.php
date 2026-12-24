@@ -83,6 +83,24 @@ final class SettingsRoutes
         $companyAddress = $v->string('companyAddress', 'آدرس شرکت', ['max' => 300]);
         $companyNationalId = $v->string('companyNationalId', 'شناسه ملی', ['max' => 40]);
         $companyNote = $v->string('companyNote', 'توضیح سربرگ', ['max' => 500]);
+        $invoiceDetailEnabled = $v->boolean('invoiceDetailEnabled') ?? $previous['invoiceDetailEnabled'];
+        $invoiceShowBoard = $v->boolean('invoiceShowBoard') ?? $previous['invoiceShowBoard'];
+        $invoiceShowCoverPaper = $v->boolean('invoiceShowCoverPaper') ?? $previous['invoiceShowCoverPaper'];
+        $invoiceShowCellophane = $v->boolean('invoiceShowCellophane') ?? $previous['invoiceShowCellophane'];
+        $invoiceShowCoverWaste = $v->boolean('invoiceShowCoverWaste') ?? $previous['invoiceShowCoverWaste'];
+        $invoiceShowServices = $v->boolean('invoiceShowServices') ?? $previous['invoiceShowServices'];
+        $invoiceShowFourColorPrint = $v->boolean('invoiceShowFourColorPrint') ?? $previous['invoiceShowFourColorPrint'];
+        $invoiceShowZinc = $v->boolean('invoiceShowZinc') ?? $previous['invoiceShowZinc'];
+        $invoiceShowUvProduction = $v->boolean('invoiceShowUvProduction') ?? $previous['invoiceShowUvProduction'];
+        $invoiceShowUvStencil = $v->boolean('invoiceShowUvStencil') ?? $previous['invoiceShowUvStencil'];
+        $invoiceShowUvFilm = $v->boolean('invoiceShowUvFilm') ?? $previous['invoiceShowUvFilm'];
+        $invoiceShowManualPrint = $v->boolean('invoiceShowManualPrint') ?? $previous['invoiceShowManualPrint'];
+        $invoiceShowMold = $v->boolean('invoiceShowMold') ?? $previous['invoiceShowMold'];
+        $invoiceShowAccessories = $v->boolean('invoiceShowAccessories') ?? $previous['invoiceShowAccessories'];
+        $invoiceShowOther = $v->boolean('invoiceShowOther') ?? $previous['invoiceShowOther'];
+        $invoiceShowProfit = $v->boolean('invoiceShowProfit') ?? $previous['invoiceShowProfit'];
+        $invoiceShowDiscount = $v->boolean('invoiceShowDiscount') ?? $previous['invoiceShowDiscount'];
+        $invoiceShowTax = $v->boolean('invoiceShowTax') ?? $previous['invoiceShowTax'];
         $v->throwIfInvalid();
 
         $next = [
@@ -108,6 +126,24 @@ final class SettingsRoutes
             'companyAddress' => $companyAddress ?? '',
             'companyNationalId' => $companyNationalId ?? '',
             'companyNote' => $companyNote ?? '',
+            'invoiceDetailEnabled' => $invoiceDetailEnabled,
+            'invoiceShowBoard' => $invoiceShowBoard,
+            'invoiceShowCoverPaper' => $invoiceShowCoverPaper,
+            'invoiceShowCellophane' => $invoiceShowCellophane,
+            'invoiceShowCoverWaste' => $invoiceShowCoverWaste,
+            'invoiceShowServices' => $invoiceShowServices,
+            'invoiceShowFourColorPrint' => $invoiceShowFourColorPrint,
+            'invoiceShowZinc' => $invoiceShowZinc,
+            'invoiceShowUvProduction' => $invoiceShowUvProduction,
+            'invoiceShowUvStencil' => $invoiceShowUvStencil,
+            'invoiceShowUvFilm' => $invoiceShowUvFilm,
+            'invoiceShowManualPrint' => $invoiceShowManualPrint,
+            'invoiceShowMold' => $invoiceShowMold,
+            'invoiceShowAccessories' => $invoiceShowAccessories,
+            'invoiceShowOther' => $invoiceShowOther,
+            'invoiceShowProfit' => $invoiceShowProfit,
+            'invoiceShowDiscount' => $invoiceShowDiscount,
+            'invoiceShowTax' => $invoiceShowTax,
             'updatedAt' => Util::nowIso(),
         ];
 

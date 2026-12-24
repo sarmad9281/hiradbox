@@ -166,6 +166,24 @@ settings.put('/', async (c) => {
   const companyAddress = v.string('companyAddress', 'آدرس شرکت', { max: 300 });
   const companyNationalId = v.string('companyNationalId', 'شناسه ملی', { max: 40 });
   const companyNote = v.string('companyNote', 'توضیح سربرگ', { max: 500 });
+  const invoiceDetailEnabled = v.boolean('invoiceDetailEnabled') ?? previous.invoiceDetailEnabled;
+  const invoiceShowBoard = v.boolean('invoiceShowBoard') ?? previous.invoiceShowBoard;
+  const invoiceShowCoverPaper = v.boolean('invoiceShowCoverPaper') ?? previous.invoiceShowCoverPaper;
+  const invoiceShowCellophane = v.boolean('invoiceShowCellophane') ?? previous.invoiceShowCellophane;
+  const invoiceShowCoverWaste = v.boolean('invoiceShowCoverWaste') ?? previous.invoiceShowCoverWaste;
+  const invoiceShowServices = v.boolean('invoiceShowServices') ?? previous.invoiceShowServices;
+  const invoiceShowFourColorPrint = v.boolean('invoiceShowFourColorPrint') ?? previous.invoiceShowFourColorPrint;
+  const invoiceShowZinc = v.boolean('invoiceShowZinc') ?? previous.invoiceShowZinc;
+  const invoiceShowUvProduction = v.boolean('invoiceShowUvProduction') ?? previous.invoiceShowUvProduction;
+  const invoiceShowUvStencil = v.boolean('invoiceShowUvStencil') ?? previous.invoiceShowUvStencil;
+  const invoiceShowUvFilm = v.boolean('invoiceShowUvFilm') ?? previous.invoiceShowUvFilm;
+  const invoiceShowManualPrint = v.boolean('invoiceShowManualPrint') ?? previous.invoiceShowManualPrint;
+  const invoiceShowMold = v.boolean('invoiceShowMold') ?? previous.invoiceShowMold;
+  const invoiceShowAccessories = v.boolean('invoiceShowAccessories') ?? previous.invoiceShowAccessories;
+  const invoiceShowOther = v.boolean('invoiceShowOther') ?? previous.invoiceShowOther;
+  const invoiceShowProfit = v.boolean('invoiceShowProfit') ?? previous.invoiceShowProfit;
+  const invoiceShowDiscount = v.boolean('invoiceShowDiscount') ?? previous.invoiceShowDiscount;
+  const invoiceShowTax = v.boolean('invoiceShowTax') ?? previous.invoiceShowTax;
   v.throwIfInvalid();
 
   const next: AppSettings = {
@@ -191,6 +209,24 @@ settings.put('/', async (c) => {
     companyAddress: companyAddress ?? '',
     companyNationalId: companyNationalId ?? '',
     companyNote: companyNote ?? '',
+    invoiceDetailEnabled: invoiceDetailEnabled!,
+    invoiceShowBoard: invoiceShowBoard!,
+    invoiceShowCoverPaper: invoiceShowCoverPaper!,
+    invoiceShowCellophane: invoiceShowCellophane!,
+    invoiceShowCoverWaste: invoiceShowCoverWaste!,
+    invoiceShowServices: invoiceShowServices!,
+    invoiceShowFourColorPrint: invoiceShowFourColorPrint!,
+    invoiceShowZinc: invoiceShowZinc!,
+    invoiceShowUvProduction: invoiceShowUvProduction!,
+    invoiceShowUvStencil: invoiceShowUvStencil!,
+    invoiceShowUvFilm: invoiceShowUvFilm!,
+    invoiceShowManualPrint: invoiceShowManualPrint!,
+    invoiceShowMold: invoiceShowMold!,
+    invoiceShowAccessories: invoiceShowAccessories!,
+    invoiceShowOther: invoiceShowOther!,
+    invoiceShowProfit: invoiceShowProfit!,
+    invoiceShowDiscount: invoiceShowDiscount!,
+    invoiceShowTax: invoiceShowTax!,
     updatedAt: nowIso(),
   };
 

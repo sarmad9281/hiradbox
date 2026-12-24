@@ -426,6 +426,108 @@ export default function SettingsPage() {
           />
         </div>
 
+
+        <div className="card">
+          <h2 className="card__title">جزئیات پیش‌فاکتور مشتری</h2>
+          <p className="tiny">
+            مبلغ نهایی همیشه همان مبلغ محاسبه‌شده است و تغییر نمی‌کند؛ این گزینه‌ها فقط مشخص می‌کنند کدام ردیف‌های هزینه روی پیش‌فاکتور مشتری چاپ شود.
+            ردیف‌های صفرمبلغ نمایش داده نمی‌شوند. تحلیل کامل کارگاه همیشه جدا و مخفی می‌ماند.
+          </p>
+          <div className="grid grid--3">
+            <CheckboxField
+              label="نمایش جزئیات هزینه در پیش‌فاکتور مشتری"
+              checked={form.invoiceDetailEnabled}
+              onChange={(v) => update('invoiceDetailEnabled', v)}
+              hint="اگر روشن باشد، ردیف‌های هزینه‌ی انتخاب‌شده پایین جدول پیش‌فاکتور چاپ می‌شود؛ اگر خاموش باشد فقط مبلغ نهایی چاپ می‌شود."
+            />
+            <CheckboxField
+              label="مقوا"
+              checked={form.invoiceShowBoard}
+              onChange={(v) => update('invoiceShowBoard', v)}
+            />
+            <CheckboxField
+              label="کاغذ روکش"
+              checked={form.invoiceShowCoverPaper}
+              onChange={(v) => update('invoiceShowCoverPaper', v)}
+            />
+            <CheckboxField
+              label="سلفون"
+              checked={form.invoiceShowCellophane}
+              onChange={(v) => update('invoiceShowCellophane', v)}
+            />
+            <CheckboxField
+              label="پرت کاغذ و سلفون"
+              checked={form.invoiceShowCoverWaste}
+              onChange={(v) => update('invoiceShowCoverWaste', v)}
+            />
+            <CheckboxField
+              label="خدمات و اجرت دستی"
+              checked={form.invoiceShowServices}
+              onChange={(v) => update('invoiceShowServices', v)}
+            />
+            <CheckboxField
+              label="چاپ چهاررنگ (تیراژی)"
+              checked={form.invoiceShowFourColorPrint}
+              onChange={(v) => update('invoiceShowFourColorPrint', v)}
+            />
+            <CheckboxField
+              label="چهار زینک چاپ"
+              checked={form.invoiceShowZinc}
+              onChange={(v) => update('invoiceShowZinc', v)}
+            />
+            <CheckboxField
+              label="چاپ UV (تیراژی)"
+              checked={form.invoiceShowUvProduction}
+              onChange={(v) => update('invoiceShowUvProduction', v)}
+            />
+            <CheckboxField
+              label="شابلون UV"
+              checked={form.invoiceShowUvStencil}
+              onChange={(v) => update('invoiceShowUvStencil', v)}
+            />
+            <CheckboxField
+              label="فیلم UV (مبلغ دستی سفارش)"
+              checked={form.invoiceShowUvFilm}
+              onChange={(v) => update('invoiceShowUvFilm', v)}
+            />
+            <CheckboxField
+              label="چاپ/سلفون دستی اضافی"
+              checked={form.invoiceShowManualPrint}
+              onChange={(v) => update('invoiceShowManualPrint', v)}
+            />
+            <CheckboxField
+              label="قالب"
+              checked={form.invoiceShowMold}
+              onChange={(v) => update('invoiceShowMold', v)}
+            />
+            <CheckboxField
+              label="متعلقات دستی"
+              checked={form.invoiceShowAccessories}
+              onChange={(v) => update('invoiceShowAccessories', v)}
+            />
+            <CheckboxField
+              label="سایر هزینه‌ها"
+              checked={form.invoiceShowOther}
+              onChange={(v) => update('invoiceShowOther', v)}
+            />
+            <CheckboxField
+              label="سود (درصدی)"
+              checked={form.invoiceShowProfit}
+              onChange={(v) => update('invoiceShowProfit', v)}
+            />
+            <CheckboxField
+              label="تخفیف"
+              checked={form.invoiceShowDiscount}
+              onChange={(v) => update('invoiceShowDiscount', v)}
+            />
+            <CheckboxField
+              label="مالیات"
+              checked={form.invoiceShowTax}
+              onChange={(v) => update('invoiceShowTax', v)}
+            />
+          </div>
+        </div>
+
         <div className="row">
           <Button type="submit" variant="primary" disabled={saving}>
             {saving ? 'در حال ذخیره…' : 'ذخیره تنظیمات'}

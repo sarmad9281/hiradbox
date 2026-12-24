@@ -627,6 +627,68 @@ final class QuoteRoutes
     }
 
     /** پیش‌فاکتور مشتری — فقط مبلغ نهایی، بدون هیچ داده داخلی */
+    /** جزئیات پیش‌فاکتور مشتری طبق تنظیمات مدیر — پورت buildCustomerInvoice */
+    private static function buildCustomerInvoice(App $app, array $row, array $settings): array
+    {
+        $empty = [
+            'detailEnabled' => (bool) ($settings['invoiceDetailEnabled'] ?? false),
+            'lines' => [],
+            'baseCostToman' => 0,
+            'profitToman' => 0,
+            'discountToman' => 0,
+            'taxToman' => 0,
+            'showProfit' => (bool) ($settings['invoiceShowProfit'] ?? false),
+            'showDiscount' => (bool) ($settings['invoiceShowDiscount'] ?? true),
+            'showTax' => (bool) ($settings['invoiceShowTax'] ?? true),
+        ];
+        if (empty($settings['invoiceDetailEnabled']) || ($row['status'] ?? '') !== 'final') {
+            return $empty;
+        }
+        $snap = $app->db->first('SELECT result_json FROM quote_snapshots WHERE quote_id = ?', [$row['id']]);
+        if (!$snap || !isset($snap['result_json']) || !is_string($snap['result_json']) || $snap['result_json'] === '') {
+            return $empty;
+        }
+        $payload = json_decode($snap['result_json'], true);
+        $pricing = is_array($payload) ? ($payload['result']['pricing'] ?? null) : null;
+        if (!is_array($pricing)) {
+            return $empty;
+        }
+        $defs = [
+            ['board', 'مقوا', 'boardCostToman', 'invoiceShowBoard'],
+            ['coverPaper', 'کاغذ/روکش', 'coverPaperCostToman', 'invoiceShowCoverPaper'],
+            ['cellophane', 'سلفون', 'cellophaneCostToman', 'invoiceShowCellophane'],
+            ['coverWaste', 'پرت کاغذ و سلفون', 'coverWasteCostToman', 'invoiceShowCoverWaste'],
+            ['services', 'خدمات و اجرت دستی', 'servicesCostToman', 'invoiceShowServices'],
+            ['fourColorPrint', 'چاپ چهاررنگ (تیراژی)', 'fourColorPrintCostToman', 'invoiceShowFourColorPrint'],
+            ['zinc', 'چهار زینک چاپ', 'fourColorZincCostToman', 'invoiceShowZinc'],
+            ['uvProduction', 'چاپ UV (تیراژی)', 'uvProductionCostToman', 'invoiceShowUvProduction'],
+            ['uvStencil', 'شابلون UV', 'uvStencilCostToman', 'invoiceShowUvStencil'],
+            ['uvFilm', 'فیلم UV (مبلغ دستی سفارش)', 'uvFilmCostToman', 'invoiceShowUvFilm'],
+            ['manualPrint', 'چاپ/سلفون دستی اضافی', 'manualPrintCostToman', 'invoiceShowManualPrint'],
+            ['mold', 'قالب', 'moldCostToman', 'invoiceShowMold'],
+            ['accessories', 'متعلقات دستی', 'accessoriesCostToman', 'invoiceShowAccessories'],
+            ['other', 'سایر هزینه‌ها', 'otherCostToman', 'invoiceShowOther'],
+        ];
+        $lines = [];
+        foreach ($defs as [$key, $label, $field, $toggle]) {
+            $amount = $pricing[$field] ?? 0;
+            if (!empty($settings[$toggle]) && (float) $amount !== 0.0) {
+                $lines[] = ['key' => $key, 'label' => $label, 'amountToman' => $amount];
+            }
+        }
+        return [
+            'detailEnabled' => true,
+            'lines' => $lines,
+            'baseCostToman' => $pricing['baseCostToman'] ?? 0,
+            'profitToman' => $pricing['profitToman'] ?? 0,
+            'discountToman' => $pricing['discountToman'] ?? 0,
+            'taxToman' => $pricing['taxToman'] ?? 0,
+            'showProfit' => (bool) ($settings['invoiceShowProfit'] ?? false),
+            'showDiscount' => (bool) ($settings['invoiceShowDiscount'] ?? true),
+            'showTax' => (bool) ($settings['invoiceShowTax'] ?? true),
+        ];
+    }
+
     private static function customerPrint(App $app, array $params): Response
     {
         self::guard($app, 'print_customer_quote');
@@ -634,6 +696,7 @@ final class QuoteRoutes
         $customerRow = $app->db->first('SELECT * FROM customers WHERE id = ?', [$row['customer_id']]);
         $settings = Settings::load($app->db);
         $finalTotalToman = $row['final_total_toman'] ?? 0;
+        $invoice = self::buildCustomerInvoice($app, $row, $settings);
         return Response::json([
             'ok' => true,
             'data' => [
@@ -671,6 +734,7 @@ final class QuoteRoutes
                     'finalTotalToman' => $finalTotalToman,
                     'unitPriceToman' => $row['quantity'] > 0 ? Pricing::jsRound($finalTotalToman / $row['quantity']) : 0,
                 ],
+                'invoice' => $invoice,
             ],
         ]);
     }

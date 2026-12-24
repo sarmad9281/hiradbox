@@ -613,6 +613,53 @@ describe('۱۰ تا ۱۶ — استعلام‌ها و تفکیک اطلاعات'
     expect(print.data.data.company.name).toBeTruthy();
   });
 
+  it('۱۸) جزئیات پیش‌فاکتور مشتری طبق تنظیمات مدیر کنترل می‌شود و مبلغ نهایی ثابت می‌ماند', async () => {
+    const { primary, quoteId } = await seedQuote();
+    await client.request(`/api/quotes/${quoteId}/finalize`, {
+      method: 'POST',
+      cookie: primary.cookie,
+      csrf: primary.csrfToken,
+    });
+
+    const before = await client.request(`/api/quotes/${quoteId}/customer-print`, { cookie: primary.cookie });
+    expect(before.status).toBe(200);
+    expect(before.data.data.invoice.detailEnabled).toBe(false);
+    expect(before.data.data.invoice.lines).toEqual([]);
+    const finalTotal = before.data.data.totals.finalTotalToman as number;
+    expect(finalTotal).toBeGreaterThan(0);
+
+    const currentRes = await client.request('/api/settings', { cookie: primary.cookie });
+    expect(currentRes.status).toBe(200);
+    const current = currentRes.data.data as Record<string, unknown>;
+
+    const enabled = await client.request('/api/settings', {
+      method: 'PUT',
+      cookie: primary.cookie,
+      csrf: primary.csrfToken,
+      body: { ...current, invoiceDetailEnabled: true, invoiceShowBoard: false },
+    });
+    expect(enabled.status).toBe(200);
+
+    const detailed = await client.request(`/api/quotes/${quoteId}/customer-print`, { cookie: primary.cookie });
+    expect(detailed.status).toBe(200);
+    expect(detailed.data.data.invoice.detailEnabled).toBe(true);
+    const keys = (detailed.data.data.invoice.lines as Array<{ key: string }>).map((l) => l.key);
+    expect(keys.length).toBeGreaterThan(0);
+    expect(keys).not.toContain('board');
+    expect(detailed.data.data.totals.finalTotalToman).toBe(finalTotal);
+
+    const disabled = await client.request('/api/settings', {
+      method: 'PUT',
+      cookie: primary.cookie,
+      csrf: primary.csrfToken,
+      body: { ...current, invoiceDetailEnabled: false },
+    });
+    expect(disabled.status).toBe(200);
+    const summary = await client.request(`/api/quotes/${quoteId}/customer-print`, { cookie: primary.cookie });
+    expect(summary.data.data.invoice.lines).toEqual([]);
+    expect(summary.data.data.totals.finalTotalToman).toBe(finalTotal);
+  });
+
   it('تحلیل کارگاه فقط با مجوز اختصاصی داده کامل می‌دهد', async () => {
     const { primary, quoteId } = await seedQuote();
     const analyst = await client.createAdminWith(primary, 'q9user', ['view_quotes', 'view_workshop_analysis']);
