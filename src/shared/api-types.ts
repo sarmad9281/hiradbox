@@ -6,6 +6,7 @@ import type {
   DashboardSummary,
   Paginated,
   QuoteListItem,
+  QuotePricingOverrides,
   QuoteStatus,
   Role,
   SessionUser,
@@ -97,6 +98,8 @@ export interface QuoteInput {
   coverRateId: string;
   /** درصد خرابیِ برگزیده‌شده از پلکان تنظیمات؛ مقدار ورودی کلاینت نادیده گرفته می‌شود. */
   wastePercent: number;
+  /** مقادیر قیمت‌گذاریِ همین استعلام؛ خالی یعنی پیش‌فرض تنظیمات/نرخ انتخابی. */
+  pricingOverrides?: QuotePricingOverrides | null;
   extraCoverSheets: number;
   fourColorPrintEnabled: boolean;
   uvEnabled: boolean;

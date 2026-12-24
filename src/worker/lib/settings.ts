@@ -60,7 +60,7 @@ export const DEFAULT_COVER_WASTE_TIERS: QuantityPercentTier[] = [
   { minQuantity: 4000, percent: 6 },
 ];
 
-export const DEFAULT_FOUR_COLOR_PRINT_TIERS: QuantityRateTier[] = [{ minQuantity: 1, ratePerBoxToman: 0 }];
+export const DEFAULT_FOUR_COLOR_PRINT_TIERS: QuantityRateTier[] = [{ minQuantity: 1, ratePerBoxToman: 4500 }];
 
 export const DEFAULT_SETTINGS: AppSettings = {
   boardTrimMm: DEFAULT_FORMULA_CONSTANTS.boardTrimMm,

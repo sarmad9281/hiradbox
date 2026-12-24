@@ -22,6 +22,7 @@ import {
   tierForQuantity,
   toRial,
 } from '../src/shared/pricing';
+import { computeQuote } from '../src/shared/quote-engine';
 
 const PHP_BIN =
   process.env.HIRADBOX_PHP ??
@@ -222,6 +223,84 @@ function buildCases(): { cases: Case[]; tsRun: () => unknown[] } {
   for (const input of pricingInputs) {
     push('computePricing', [input], () => computePricing(input));
   }
+
+  // — computeQuote کامل (با و بدون overrideهای همین استعلام) —
+  const quoteInput = {
+    widthMm: 200,
+    lengthMm: 300,
+    baseHeightMm: 50,
+    lidHeightMm: 30,
+    quantity: 1000,
+    extraCoverSheets: 0,
+    fourColorPrintEnabled: false,
+    uvEnabled: false,
+    uvAreaWidthCm: 0,
+    uvAreaHeightCm: 0,
+    uvFilmCostToman: 0,
+    servicesCostToman: 0,
+    printCostToman: 0,
+    accessoriesCostToman: 0,
+    otherCostToman: 0,
+    discountToman: 0,
+    profitPercent: 0,
+    taxEnabled: false,
+    taxPercent: 0,
+  };
+  const quoteMaterials = {
+    board: {
+      id: 'board-1',
+      title: 'مقوا',
+      thicknessMm: 2,
+      sheetWidthMm: 1200,
+      sheetLengthMm: 880,
+      pricePerKgToman: 50000,
+      sheetWeightKg: 3.2,
+    },
+    cover: {
+      id: 'cover-1',
+      title: 'گلاسه',
+      kind: 'custom',
+      sheetWidthMm: 500,
+      sheetLengthMm: 700,
+      pricePerSheetToman: 12000,
+    },
+  };
+  const quoteSettings = {
+    coverPaperGsm: 130,
+    coverPaperPricePerGramToman: 550,
+    cellophanePricePerCm2Toman: 4,
+    coverWasteTiers: [{ minQuantity: 1, percent: 0 }],
+    fourColorZincPricePerPlateToman: 1700000,
+    fourColorPrintTiers: [{ minQuantity: 1, ratePerBoxToman: 0 }],
+    uvPricePerBoxToman: 4500,
+    uvMinimumQuantity: 1000,
+    uvStencilCostToman: 1000000,
+  };
+  push('computeQuote', [quoteInput, C, quoteMaterials, quoteSettings], () =>
+    computeQuote(quoteInput, C, quoteMaterials, quoteSettings),
+  );
+  const overrideInput = {
+    ...quoteInput,
+    fourColorPrintEnabled: true,
+    uvEnabled: true,
+    uvAreaWidthCm: 10,
+    uvAreaHeightCm: 20,
+    uvFilmCostToman: 100000,
+    pricingOverrides: {
+      boardTrimMm: 115,
+      coverWastePercent: 10,
+      boardWastePercent: 4,
+      fourColorPrintRatePerBoxToman: 4500,
+      fourColorZincPricePerPlateToman: 1000000,
+      uvPricePerBoxToman: 3000,
+      uvStencilCostToman: 500000,
+      cover: { sheetWidthMm: 700, sheetLengthMm: 500 },
+      baseBoard: { sheetLengthMm: 1760 },
+    },
+  };
+  push('computeQuote', [overrideInput, C, quoteMaterials, quoteSettings], () =>
+    computeQuote(overrideInput, C, quoteMaterials, quoteSettings),
+  );
 
   return { cases, tsRun: () => tsResults };
 }

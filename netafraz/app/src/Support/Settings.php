@@ -84,7 +84,7 @@ final class Settings
             'boardWasteTiers' => self::DEFAULT_WASTE_TIERS,
             'allowBoardRotation' => true,
             'coverWasteTiers' => self::DEFAULT_WASTE_TIERS,
-            'fourColorZincPricePerPlateToman' => 1700000.0,
+            'fourColorZincPricePerPlateToman' => 1000000.0,
             'fourColorPrintTiers' => self::DEFAULT_PRINT_TIERS,
             'uvPricePerBoxToman' => 4500.0,
             'uvMinimumQuantity' => 1000.0,

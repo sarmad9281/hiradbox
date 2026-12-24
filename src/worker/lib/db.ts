@@ -190,6 +190,7 @@ export interface QuoteRow {
   tax_enabled: number;
   tax_percent: number;
   manual_costs_confirmed: number;
+  pricing_overrides_json: string | null;
   internal_note: string | null;
   customer_note: string | null;
   final_total_toman: number | null;

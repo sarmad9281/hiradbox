@@ -71,7 +71,109 @@ final class QuoteRoutes
             'profitPercent' => $input['profitPercent'],
             'taxEnabled' => $input['taxEnabled'],
             'taxPercent' => $input['taxPercent'],
+            'pricingOverrides' => $input['pricingOverrides'] ?? null,
         ];
+    }
+
+
+    /**
+     * مقادیر قیمت‌گذاریِ همین استعلام (pricingOverrides) — پورت parsePricingOverrides.
+     * فیلد ناموجود یعنی پیش‌فرض تنظیمات/نرخ انتخابی.
+     *
+     * @return array<string,mixed>|null
+     */
+    private static function parsePricingOverrides(array $body, Validation $v): ?array
+    {
+        $raw = $body['pricingOverrides'] ?? null;
+        if ($raw === null) {
+            return null;
+        }
+        if (!is_array($raw) || array_is_list($raw)) {
+            $v->failPublic('pricingOverrides', 'مقادیر قیمت‌گذاریِ این استعلام معتبر نیست.');
+            return null;
+        }
+        $out = [];
+        $num = static function (string $key, float $min, float $max, bool $integer, string $label) use ($raw, $v, &$out): void {
+            if (!array_key_exists($key, $raw) || $raw[$key] === null) {
+                return;
+            }
+            $val = $raw[$key];
+            $n = is_int($val) || is_float($val) ? (float) $val : NAN;
+            if (!is_finite($n) || $n < $min || $n > $max || ($integer && floor($n) !== $n)) {
+                $v->failPublic('pricingOverrides.' . $key, $label . ' معتبر نیست.');
+                return;
+            }
+            $out[$key] = $integer ? (int) $n : $n;
+        };
+        $num('boardTrimMm', 0, 200, false, 'حاشیه برش مقوا');
+        $num('lidClearanceMm', 0, 200, false, 'لقی درب');
+        $num('coverTurnInMm', 0, 500, false, 'تا خوردگی روکش');
+        $num('boardWastePercent', 0, 100, false, 'درصد پرت مقوا');
+        $num('coverWastePercent', 0, 100, false, 'درصد پرت روکش');
+        $num('coverPaperGsm', 1, 1000, false, 'گرماژ کاغذ روکش');
+        $num('coverPaperPricePerGramToman', 0, 1000000000, false, 'نرخ هر گرم کاغذ روکش');
+        $num('cellophanePricePerCm2Toman', 0, 1000000, false, 'نرخ سلفون');
+        $num('fourColorZincPricePerPlateToman', 0, 1000000000, true, 'قیمت هر زینک');
+        $num('fourColorPrintRatePerBoxToman', 0, 1000000000, true, 'نرخ چاپ هر جعبه');
+        $num('uvPricePerBoxToman', 0, 1000000000, true, 'نرخ UV هر جعبه');
+        $num('uvStencilCostToman', 0, 1000000000, true, 'هزینه شابلون UV');
+        $subNum = static function (array &$target, string $field, array $sub, string $key, float $min, float $max, bool $integer, string $label) use ($v): void {
+            if (!array_key_exists($key, $sub) || $sub[$key] === null) {
+                return;
+            }
+            $val = $sub[$key];
+            $n = is_int($val) || is_float($val) ? (float) $val : NAN;
+            if (!is_finite($n) || $n < $min || $n > $max || ($integer && floor($n) !== $n)) {
+                $v->failPublic("pricingOverrides.{$field}.{$key}", $label . ' معتبر نیست.');
+                return;
+            }
+            $target[$key] = $integer ? (int) $n : $n;
+        };
+        foreach (['baseBoard', 'lidBoard'] as $field) {
+            $sub = $raw[$field] ?? null;
+            if ($sub === null) {
+                continue;
+            }
+            if (!is_array($sub) || array_is_list($sub)) {
+                $v->failPublic('pricingOverrides.' . $field, 'مشخصات ورق مقوای این استعلام معتبر نیست.');
+                continue;
+            }
+            $res = [];
+            $subNum($res, $field, $sub, 'sheetWidthMm', 1, 5000, true, 'عرض ورق مقوا');
+            $subNum($res, $field, $sub, 'sheetLengthMm', 1, 5000, true, 'طول ورق مقوا');
+            $subNum($res, $field, $sub, 'pricePerKgToman', 0, 1000000000, true, 'قیمت هر کیلو مقوا');
+            $subNum($res, $field, $sub, 'sheetWeightKg', 0.0001, 500, false, 'وزن ورق مقوا');
+            $subNum($res, $field, $sub, 'thicknessMm', 0, 1000, false, 'ضخامت مقوا');
+            if ($res !== []) {
+                $out[$field] = $res;
+            }
+        }
+        $coverSub = $raw['cover'] ?? null;
+        if ($coverSub !== null) {
+            if (!is_array($coverSub) || array_is_list($coverSub)) {
+                $v->failPublic('pricingOverrides.cover', 'مشخصات شیت روکشِ این استعلام معتبر نیست.');
+            } else {
+                $res = [];
+                $subNum($res, 'cover', $coverSub, 'sheetWidthMm', 1, 5000, true, 'عرض شیت روکش');
+                $subNum($res, 'cover', $coverSub, 'sheetLengthMm', 1, 5000, true, 'طول شیت روکش');
+                $subNum($res, 'cover', $coverSub, 'pricePerSheetToman', 0, 1000000000, true, 'قیمت هر شیت روکش');
+                if ($res !== []) {
+                    $out['cover'] = $res;
+                }
+            }
+        }
+        return $out !== [] ? $out : null;
+    }
+
+    /** @return array<string,mixed>|null */
+    private static function overridesFromRow(array $row): ?array
+    {
+        $raw = $row['pricing_overrides_json'] ?? null;
+        if (!is_string($raw) || $raw === '') {
+            return null;
+        }
+        $decoded = json_decode($raw, true);
+        return is_array($decoded) ? $decoded : null;
     }
 
     /** @return array{input: array<string,mixed>, engineInput: array<string,mixed>} */
@@ -87,10 +189,11 @@ final class QuoteRoutes
         $boardRateId = $v->string('boardRateId', 'نرخ مقوای کفی', ['required' => true, 'max' => 60]);
         $lidBoardRateId = $v->string('lidBoardRateId', 'نرخ مقوای در', ['max' => 60]);
         $coverRateId = $v->string('coverRateId', 'نرخ روکش', ['required' => true, 'max' => 60]);
-        // درصد خرابی از پلکان مدیریتی؛ مقدار ارسالی کلاینت نادیده گرفته می‌شود
-        $wastePercent = $quantity === null
+        // مقادیر قیمت‌گذاریِ همین استعلام (قابل ویرایش در فرم)؛ خالی یعنی پیش‌فرض تنظیمات/نرخ.
+        $pricingOverrides = self::parsePricingOverrides($body, $v);
+        $wastePercent = $pricingOverrides['coverWastePercent'] ?? ($quantity === null
             ? 0
-            : QuoteEngine::wastePercentForQuantity($quantity, $settings['boardWasteTiers']);
+            : QuoteEngine::wastePercentForQuantity($quantity, $settings['boardWasteTiers']));
         $extraCoverSheets = $v->number('extraCoverSheets', 'شیت اضافه روکش', ['min' => 0, 'max' => 100000, 'integer' => true]);
         $fourColorPrintEnabled = $v->boolean('fourColorPrintEnabled');
         $uvEnabled = $v->boolean('uvEnabled');
@@ -124,6 +227,7 @@ final class QuoteRoutes
             'lidBoardRateId' => $lidBoardRateId ?? $boardRateId,
             'coverRateId' => $coverRateId,
             'wastePercent' => $wastePercent,
+            'pricingOverrides' => $pricingOverrides,
             'extraCoverSheets' => $extraCoverSheets ?? 0,
             'fourColorPrintEnabled' => $fourColorPrintEnabled ?? false,
             'uvEnabled' => $uvEnabled ?? false,
@@ -186,7 +290,16 @@ final class QuoteRoutes
         $settings = Settings::load($app->db);
         ['input' => $input, 'engineInput' => $engineInput] = self::parseQuoteFields($body, $settings);
         self::ensureCustomer($app, (string) $input['customerId']);
-        $materials = self::loadMaterials($app, (string) $input['boardRateId'], (string) $input['lidBoardRateId'], (string) $input['coverRateId']);
+        $materials = QuoteService::withMaterialOverrides(
+            self::loadMaterials($app, (string) $input['boardRateId'], (string) $input['lidBoardRateId'], (string) $input['coverRateId']),
+            $input['pricingOverrides'] ?? null,
+        );
+        $effPreview = QuoteEngine::effectivePricing(
+            $input['pricingOverrides'] ?? [],
+            Settings::formulaConstants($settings),
+            QuoteService::materialsForEngine($materials),
+            $settings,
+        );
         $result = QuoteService::runEngine($engineInput, $settings, $materials);
 
         // داده داخلی پیش‌نمایش فقط با مجوز تحلیل کارگاه
@@ -195,10 +308,11 @@ final class QuoteRoutes
             'data' => QuotePayloads::buildPreviewResponse(
                 $app->authContext['user'] ?? [],
                 $result,
-                $settings,
+                array_merge($settings, $effPreview['settings']),
                 $materials['board'],
                 $materials['cover'],
                 $materials['lidBoard'],
+                $effPreview['constants'],
             ),
         ]);
     }
@@ -316,7 +430,7 @@ final class QuoteRoutes
 
         // پیش‌نویس: محاسبهٔ زنده با نرخ‌های فعلی
         $settings = Settings::load($app->db);
-        $input['wastePercent'] = \HiradBox\Support\QuoteEngine::wastePercentForQuantity(
+        $input['wastePercent'] = $input['pricingOverrides']['coverWastePercent'] ?? \HiradBox\Support\QuoteEngine::wastePercentForQuantity(
             (int) $input['quantity'],
             $settings['boardWasteTiers'],
         );
@@ -325,6 +439,8 @@ final class QuoteRoutes
         $lidBoardRow = $app->db->first('SELECT * FROM board_rates WHERE id = ?', [$row['lid_board_rate_id'] ?? $row['board_rate_id']]);
         $coverRow = $app->db->first('SELECT * FROM cover_rates WHERE id = ?', [$row['cover_rate_id']]);
 
+        $effMaterials = null;
+        $effDraft = null;
         if ($boardRow && $lidBoardRow && $coverRow) {
             $materials = [
                 'board' => Db::mapBoardRate($boardRow),
@@ -332,6 +448,13 @@ final class QuoteRoutes
                 'lidBoard' => Db::mapBoardRate($lidBoardRow),
                 'cover' => Db::mapCoverRate($coverRow),
             ];
+            $effMaterials = QuoteService::withMaterialOverrides($materials, $input['pricingOverrides'] ?? null);
+            $effDraft = QuoteEngine::effectivePricing(
+                $input['pricingOverrides'] ?? [],
+                Settings::formulaConstants($settings),
+                QuoteService::materialsForEngine($effMaterials),
+                $settings,
+            );
             $result = QuoteService::runEngine($engineInput, $settings, $materials);
         } else {
             $result = self::buildUnavailableResult($engineInput);
@@ -342,15 +465,15 @@ final class QuoteRoutes
             'customer' => $customerRow ? Db::mapCustomer($customerRow) : null,
             'createdByName' => $row['created_by_name'],
             'finalizedByName' => $row['finalized_by_name'],
-            'constants' => [
+            'constants' => $effDraft['constants'] ?? [
                 'boardTrimMm' => $settings['boardTrimMm'],
                 'lidClearanceMm' => $settings['lidClearanceMm'],
                 'coverTurnInMm' => $settings['coverTurnInMm'],
             ],
-            'boardRate' => $boardRow ? Db::mapBoardRate($boardRow) : null,
-            'lidBoardRate' => $lidBoardRow ? Db::mapBoardRate($lidBoardRow) : null,
-            'coverRate' => $coverRow ? Db::mapCoverRate($coverRow) : null,
-            'settings' => $settings,
+            'boardRate' => $boardRow ? ($effMaterials['baseBoard'] ?? Db::mapBoardRate($boardRow)) : null,
+            'lidBoardRate' => $lidBoardRow ? ($effMaterials['lidBoard'] ?? Db::mapBoardRate($lidBoardRow)) : null,
+            'coverRate' => $coverRow ? ($effMaterials['cover'] ?? Db::mapCoverRate($coverRow)) : null,
+            'settings' => $effDraft !== null ? array_merge($settings, $effDraft['settings']) : $settings,
             'result' => $result,
             'isSnapshot' => false,
         ];
@@ -370,6 +493,7 @@ final class QuoteRoutes
             'lidBoardRateId' => $row['lid_board_rate_id'] ?? $row['board_rate_id'],
             'coverRateId' => $row['cover_rate_id'],
             'wastePercent' => $row['waste_percent'],
+            'pricingOverrides' => self::overridesFromRow($row),
             'extraCoverSheets' => $row['extra_cover_sheets'],
             'fourColorPrintEnabled' => (int) $row['four_color_print_enabled'] === 1,
             'uvEnabled' => (int) $row['uv_enabled'] === 1,
@@ -577,8 +701,8 @@ final class QuoteRoutes
                four_color_print_enabled, uv_enabled, uv_area_width_cm, uv_area_height_cm, uv_film_cost_toman,
                services_cost_toman, print_cost_toman, accessories_cost_toman, other_cost_toman,
                discount_toman, profit_percent, tax_enabled, tax_percent, manual_costs_confirmed,
-               internal_note, customer_note, final_total_toman, revision_of, created_at, updated_at, finalized_at
-             ) VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)',
+               internal_note, customer_note, final_total_toman, revision_of, created_at, updated_at, finalized_at, pricing_overrides_json
+             ) VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)',
             [
                 $id,
                 $number,
@@ -615,6 +739,7 @@ final class QuoteRoutes
                 $params['revisionOf'] ?? null,
                 $now,
                 $now,
+                json_encode($input['pricingOverrides'] ?? null, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
             ],
         );
 
@@ -676,7 +801,7 @@ final class QuoteRoutes
                four_color_print_enabled = ?, uv_enabled = ?, uv_area_width_cm = ?, uv_area_height_cm = ?, uv_film_cost_toman = ?,
                services_cost_toman = ?, print_cost_toman = ?, accessories_cost_toman = ?, other_cost_toman = ?,
                discount_toman = ?, profit_percent = ?, tax_enabled = ?, tax_percent = ?, manual_costs_confirmed = ?,
-               internal_note = ?, customer_note = ?, updated_at = ?
+               internal_note = ?, customer_note = ?, pricing_overrides_json = ?, updated_at = ?
              WHERE id = ?',
             [
                 $input['customerId'],
@@ -706,6 +831,7 @@ final class QuoteRoutes
                 $input['manualCostsConfirmed'] ? 1 : 0,
                 $input['internalNote'],
                 $input['customerNote'],
+                json_encode($input['pricingOverrides'] ?? null, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
                 Util::nowIso(),
                 $id,
             ],
@@ -752,7 +878,10 @@ final class QuoteRoutes
         QuoteService::validateQuoteInput($engineInput);
 
         $settings = Settings::load($app->db);
-        $materials = self::loadMaterials($app, (string) $existing['board_rate_id'], (string) ($existing['lid_board_rate_id'] ?? $existing['board_rate_id']), (string) $existing['cover_rate_id']);
+        $materials = QuoteService::withMaterialOverrides(
+            self::loadMaterials($app, (string) $existing['board_rate_id'], (string) ($existing['lid_board_rate_id'] ?? $existing['board_rate_id']), (string) $existing['cover_rate_id']),
+            $quoteInput['pricingOverrides'] ?? null,
+        );
         $result = QuoteService::runEngine($engineInput, $settings, $materials);
 
         if (!$result['ok']) {
@@ -762,16 +891,19 @@ final class QuoteRoutes
         }
 
         $timestamp = Util::nowIso();
+        $effFinal = QuoteEngine::effectivePricing(
+            $quoteInput['pricingOverrides'] ?? [],
+            Settings::formulaConstants($settings),
+            QuoteService::materialsForEngine($materials),
+            $settings,
+        );
         $snapshotPayload = [
             'boardRate' => $materials['baseBoard'],
             'lidBoardRate' => $materials['lidBoard'],
             'coverRate' => $materials['cover'],
-            'settings' => $settings,
-            'constants' => [
-                'boardTrimMm' => $settings['boardTrimMm'],
-                'lidClearanceMm' => $settings['lidClearanceMm'],
-                'coverTurnInMm' => $settings['coverTurnInMm'],
-            ],
+            'settings' => array_merge($settings, $effFinal['settings']),
+            'constants' => $effFinal['constants'],
+            'pricingOverrides' => $quoteInput['pricingOverrides'] ?? null,
             'result' => $result,
         ];
         $jsonFlags = JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES;

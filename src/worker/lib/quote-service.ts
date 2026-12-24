@@ -1,6 +1,6 @@
 import type { QuoteEngineInput, QuoteEngineMaterials, QuoteEngineResult } from '../../shared/quote-engine';
 import { computeQuote } from '../../shared/quote-engine';
-import type { AppSettings, BoardRate, CoverRate } from '../../shared/types';
+import type { AppSettings, BoardRate, CoverRate, QuoteBoardOverride, QuotePricingOverrides } from '../../shared/types';
 import { mapBoardRate, mapCoverRate, type BoardRateRow, type CoverRateRow } from './db';
 import { formulaConstantsFromSettings } from './settings';
 import { validationError } from '../../shared/errors';
@@ -91,6 +91,34 @@ export function materialsForEngine(materials: LoadedMaterials): QuoteEngineMater
       pricePerSheetToman: materials.cover.pricePerSheetToman,
     },
   };
+}
+
+/** اعمال overrideهای موادِ همین استعلام روی نرخ‌های انتخابی (برای نمایش و snapshot). */
+export function withMaterialOverrides(
+  materials: LoadedMaterials,
+  overrides: QuotePricingOverrides | null | undefined,
+): LoadedMaterials {
+  const applyBoard = (rate: BoardRate, over: QuoteBoardOverride | null | undefined): BoardRate => {
+    if (!over) return rate;
+    const next = { ...rate };
+    if (over.sheetWidthMm !== undefined) next.sheetWidthMm = over.sheetWidthMm;
+    if (over.sheetLengthMm !== undefined) next.sheetLengthMm = over.sheetLengthMm;
+    if (over.pricePerKgToman !== undefined) next.pricePerKgToman = over.pricePerKgToman;
+    if (over.sheetWeightKg !== undefined) next.sheetWeightKg = over.sheetWeightKg;
+    if (over.thicknessMm !== undefined) next.thicknessMm = over.thicknessMm as BoardRate['thicknessMm'];
+    return next;
+  };
+  const baseBoard = applyBoard(materials.baseBoard, overrides?.baseBoard);
+  const lidBoard = applyBoard(materials.lidBoard, overrides?.lidBoard);
+  const cover = overrides?.cover
+    ? {
+        ...materials.cover,
+        ...(overrides.cover.sheetWidthMm !== undefined ? { sheetWidthMm: overrides.cover.sheetWidthMm } : {}),
+        ...(overrides.cover.sheetLengthMm !== undefined ? { sheetLengthMm: overrides.cover.sheetLengthMm } : {}),
+        ...(overrides.cover.pricePerSheetToman !== undefined ? { pricePerSheetToman: overrides.cover.pricePerSheetToman } : {}),
+      }
+    : materials.cover;
+  return { board: baseBoard, baseBoard, lidBoard, cover };
 }
 
 export function runEngine(

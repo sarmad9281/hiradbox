@@ -612,6 +612,72 @@ describe('چرخه استعلام', () => {
     expect(snapshot.data.data.result.totals.finalTotalToman).toBe(103_658_750);
   });
 
+  it('مقادیر قیمت‌گذاریِ همین استعلام (pricingOverrides) در preview، ذخیره و snapshot اعمال می‌شوند', async () => {
+    const admin = await client.setupAdmin();
+    const rates = await seedRates(client, admin.cookie, admin.csrfToken);
+    const body = {
+      ...referenceQuoteBody(rates.customerId, rates.boardRateId, rates.coverRateId),
+      fourColorPrintEnabled: true,
+      pricingOverrides: {
+        boardTrimMm: 115,
+        coverWastePercent: 10,
+        boardWastePercent: 5,
+        fourColorPrintRatePerBoxToman: 4500,
+        fourColorZincPricePerPlateToman: 1_000_000,
+        baseBoard: { sheetLengthMm: 1760 },
+      },
+    };
+    const preview = await client.request('/api/quotes/preview', {
+      method: 'POST',
+      cookie: admin.cookie,
+      csrf: admin.csrfToken,
+      body,
+    });
+    expect(preview.status).toBe(200);
+    const previewResult = preview.data.data.analysis.result;
+    // BOARD_TRIM=115: عرض مقوای کفی 200+2*50+115
+    expect(previewResult.dimensions.board.baseWidthMm).toBe(415);
+    expect(previewResult.quantities.wastePercent).toBe(10);
+    expect(previewResult.quantities.boardWastePercent).toBe(5);
+    expect(previewResult.pricing.fourColorPrintCostToman).toBe(4_500_000);
+    expect(previewResult.pricing.fourColorZincCostToman).toBe(4_000_000);
+    expect(preview.data.data.analysis.constants.boardTrimMm).toBe(115);
+
+    const invalid = await client.request('/api/quotes/preview', {
+      method: 'POST',
+      cookie: admin.cookie,
+      csrf: admin.csrfToken,
+      body: { ...body, pricingOverrides: { boardTrimMm: 999 } },
+    });
+    expect(invalid.status).toBe(422);
+    expect(invalid.data.error.fields['pricingOverrides.boardTrimMm']).toBeTruthy();
+
+    const created = await client.request('/api/quotes', {
+      method: 'POST',
+      cookie: admin.cookie,
+      csrf: admin.csrfToken,
+      body,
+    });
+    expect(created.status).toBe(201);
+    const quoteId = created.data.data.quote.id as string;
+    const finalized = await client.request(`/api/quotes/${quoteId}/finalize`, {
+      method: 'POST',
+      cookie: admin.cookie,
+      csrf: admin.csrfToken,
+    });
+    expect(finalized.status).toBe(200);
+
+    const snapshot = await client.request(`/api/quotes/${quoteId}/workshop-analysis`, {
+      cookie: admin.cookie,
+    });
+    expect(snapshot.data.data.isSnapshot).toBe(true);
+    expect(snapshot.data.data.constants.boardTrimMm).toBe(115);
+    expect(snapshot.data.data.quote.input.pricingOverrides.boardTrimMm).toBe(115);
+    expect(snapshot.data.data.quote.input.pricingOverrides.baseBoard.sheetLengthMm).toBe(1760);
+    expect(snapshot.data.data.settings.fourColorPrintTiers[0].ratePerBoxToman).toBe(4500);
+    expect(snapshot.data.data.result.totals.finalTotalToman).toBe(previewResult.totals.finalTotalToman);
+  });
+
   it('سفارش نهایی قابل ویرایش مستقیم نیست', async () => {
     const admin = await client.setupAdmin();
     const rates = await seedRates(client, admin.cookie, admin.csrfToken);

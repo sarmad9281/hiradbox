@@ -153,7 +153,7 @@ export default function QuoteFormPage() {
         label: `${rate.title} (${COVER_KIND_LABELS[rate.kind] ?? rate.kind}) — ${formatNumber(
           rate.sheetWidthMm,
         )}×${formatNumber(rate.sheetLengthMm)} mm — ${
-          rate.kind === 'glossy' ? 'نرخ کاغذ و سلفون از تنظیمات' : `نرخ ${formatToman(rate.pricePerSheetToman)}/شیت`
+          rate.kind === 'glossy' ? 'کاغذ/سلفون قابل ویرایش در فرم' : `نرخ ${formatToman(rate.pricePerSheetToman)}/شیت`
         }`,
       })),
     [coverRates],
@@ -468,9 +468,108 @@ export default function QuoteFormPage() {
               error={fieldErrors.extraCoverSheets}
             />
             <Alert kind="info">
-              برای روکش گلاسه، کاغذ و سلفون از ابعاد شیت و نرخ‌های بخش تنظیمات محاسبه می‌شوند؛ برای نوع‌های دیگر قیمت شیت نرخ انتخابی
-              استفاده می‌شود.
+              مقوا و روکش از بخش «نرخ‌ها» ثبت می‌شوند؛ ابعاد شیت و قیمت آن‌ها در همین فرم هم برای همین استعلام قابل تغییر است (بخش
+              «قیمت‌ها و مقادیر این استعلام»). برای روکش گلاسه، کاغذ و سلفون از ابعاد شیت نرخ انتخابی محاسبه می‌شوند.
             </Alert>
+          </div>
+
+
+          <div className="card">
+            <h2 className="card__title">قیمت‌ها و مقادیر این استعلام (قابل ویرایش)</h2>
+            <p className="tiny muted">
+              این مقادیر فقط برای همین استعلام‌اند و در snapshot نهایی تثبیت می‌شوند. خالی گذاشتن هر فیلد یعنی استفاده از
+              پیش‌فرض تنظیمات یا نرخ ثبت‌شده در بخش «نرخ‌ها».
+            </p>
+            <fieldset>
+              <legend>ثابت‌های فرمول و پرت</legend>
+              <div className="grid grid--3">
+                <NumberField
+                  label="حاشیه برش مقوا (BOARD_TRIM)"
+                  value={form.ovBoardTrimMm}
+                  onChange={(value) => update('ovBoardTrimMm', value)}
+                  suffix="mm"
+                  error={fieldErrors['pricingOverrides.boardTrimMm']}
+                  hint="پیش‌فرض ثابت کارفرما: ۱۵"
+                />
+                <NumberField
+                  label="لقی درب (LID_CLEARANCE)"
+                  value={form.ovLidClearanceMm}
+                  onChange={(value) => update('ovLidClearanceMm', value)}
+                  suffix="mm"
+                  error={fieldErrors['pricingOverrides.lidClearanceMm']}
+                  hint="پیش‌فرض ثابت کارفرما: ۵"
+                />
+                <NumberField
+                  label="تا خوردگی روکش (COVER_TURN_IN)"
+                  value={form.ovCoverTurnInMm}
+                  onChange={(value) => update('ovCoverTurnInMm', value)}
+                  suffix="mm"
+                  error={fieldErrors['pricingOverrides.coverTurnInMm']}
+                  hint="پیش‌فرض ثابت کارفرما: ۳۱"
+                />
+              </div>
+              <div className="grid grid--2">
+                <NumberField
+                  label="درصد پرت مقوا"
+                  value={form.ovBoardWastePercent}
+                  onChange={(value) => update('ovBoardWastePercent', value)}
+                  suffix="٪"
+                  error={fieldErrors['pricingOverrides.boardWastePercent']}
+                  hint={`خالی یعنی پلکان تنظیمات (فعلاً ${formatNumber(selectedBoardWastePercent)}٪)`}
+                />
+                <NumberField
+                  label="درصد پرت روکش"
+                  value={form.ovCoverWastePercent}
+                  onChange={(value) => update('ovCoverWastePercent', value)}
+                  suffix="٪"
+                  error={fieldErrors['pricingOverrides.coverWastePercent']}
+                  hint={`خالی یعنی پلکان تنظیمات (فعلاً ${formatNumber(selectedWastePercent)}٪)`}
+                />
+              </div>
+            </fieldset>
+
+            <fieldset>
+              <legend>ورق مقوا و شیت روکش انتخابی (سایز و قیمت همین استعلام)</legend>
+              <p className="tiny muted">خالی یعنی همان مشخصات نرخ انتخاب‌شده از بخش «نرخ‌ها».</p>
+              <div className="grid grid--3">
+                <NumberField label="عرض ورق کفی" value={form.ovBaseBoardSheetWidthMm} onChange={(value) => update('ovBaseBoardSheetWidthMm', value)} suffix="mm" integer error={fieldErrors['pricingOverrides.baseBoard.sheetWidthMm']} />
+                <NumberField label="طول ورق کفی" value={form.ovBaseBoardSheetLengthMm} onChange={(value) => update('ovBaseBoardSheetLengthMm', value)} suffix="mm" integer error={fieldErrors['pricingOverrides.baseBoard.sheetLengthMm']} />
+                <NumberField label="وزن ورق کفی" value={form.ovBaseBoardSheetWeightKg} onChange={(value) => update('ovBaseBoardSheetWeightKg', value)} suffix="kg" error={fieldErrors['pricingOverrides.baseBoard.sheetWeightKg']} />
+                <NumberField label="قیمت هر کیلو کفی" value={form.ovBaseBoardPricePerKgToman} onChange={(value) => update('ovBaseBoardPricePerKgToman', value)} suffix="تومان" integer error={fieldErrors['pricingOverrides.baseBoard.pricePerKgToman']} />
+                <NumberField label="ضخامت مقوای کفی" value={form.ovBaseBoardThicknessMm} onChange={(value) => update('ovBaseBoardThicknessMm', value)} suffix="mm" error={fieldErrors['pricingOverrides.baseBoard.thicknessMm']} />
+              </div>
+              <div className="grid grid--3">
+                <NumberField label="عرض ورق در" value={form.ovLidBoardSheetWidthMm} onChange={(value) => update('ovLidBoardSheetWidthMm', value)} suffix="mm" integer error={fieldErrors['pricingOverrides.lidBoard.sheetWidthMm']} />
+                <NumberField label="طول ورق در" value={form.ovLidBoardSheetLengthMm} onChange={(value) => update('ovLidBoardSheetLengthMm', value)} suffix="mm" integer error={fieldErrors['pricingOverrides.lidBoard.sheetLengthMm']} />
+                <NumberField label="وزن ورق در" value={form.ovLidBoardSheetWeightKg} onChange={(value) => update('ovLidBoardSheetWeightKg', value)} suffix="kg" error={fieldErrors['pricingOverrides.lidBoard.sheetWeightKg']} />
+                <NumberField label="قیمت هر کیلو در" value={form.ovLidBoardPricePerKgToman} onChange={(value) => update('ovLidBoardPricePerKgToman', value)} suffix="تومان" integer error={fieldErrors['pricingOverrides.lidBoard.pricePerKgToman']} />
+                <NumberField label="ضخامت مقوای در" value={form.ovLidBoardThicknessMm} onChange={(value) => update('ovLidBoardThicknessMm', value)} suffix="mm" error={fieldErrors['pricingOverrides.lidBoard.thicknessMm']} />
+              </div>
+              <div className="grid grid--3">
+                <NumberField label="عرض شیت روکش" value={form.ovCoverSheetWidthMm} onChange={(value) => update('ovCoverSheetWidthMm', value)} suffix="mm" integer error={fieldErrors['pricingOverrides.cover.sheetWidthMm']} hint="سایز رایج: ۳۵×۵۰ سانتی‌متر" />
+                <NumberField label="طول شیت روکش" value={form.ovCoverSheetLengthMm} onChange={(value) => update('ovCoverSheetLengthMm', value)} suffix="mm" integer error={fieldErrors['pricingOverrides.cover.sheetLengthMm']} />
+                <NumberField label="قیمت هر شیت روکش" value={form.ovCoverPricePerSheetToman} onChange={(value) => update('ovCoverPricePerSheetToman', value)} suffix="تومان" integer error={fieldErrors['pricingOverrides.cover.pricePerSheetToman']} hint="برای روکش غیرگلاسه" />
+              </div>
+            </fieldset>
+
+            <fieldset>
+              <legend>روکش گلاسه (کاغذ و سلفون)</legend>
+              <div className="grid grid--3">
+                <NumberField label="گرماژ کاغذ روکش" value={form.ovCoverPaperGsm} onChange={(value) => update('ovCoverPaperGsm', value)} suffix="g/m²" error={fieldErrors['pricingOverrides.coverPaperGsm']} />
+                <NumberField label="نرخ هر گرم کاغذ" value={form.ovCoverPaperPricePerGramToman} onChange={(value) => update('ovCoverPaperPricePerGramToman', value)} suffix="تومان" error={fieldErrors['pricingOverrides.coverPaperPricePerGramToman']} />
+                <NumberField label="نرخ سلفون هر سانتی‌متر مربع" value={form.ovCellophanePricePerCm2Toman} onChange={(value) => update('ovCellophanePricePerCm2Toman', value)} suffix="تومان" error={fieldErrors['pricingOverrides.cellophanePricePerCm2Toman']} />
+              </div>
+            </fieldset>
+
+            <fieldset>
+              <legend>چاپ چهاررنگ و UV</legend>
+              <div className="grid grid--3">
+                <NumberField label="قیمت هر زینک" value={form.ovFourColorZincPricePerPlateToman} onChange={(value) => update('ovFourColorZincPricePerPlateToman', value)} suffix="تومان" integer error={fieldErrors['pricingOverrides.fourColorZincPricePerPlateToman']} hint="× چهار زینک؛ بسته به سایز شیت" />
+                <NumberField label="نرخ چاپ هر جعبه" value={form.ovFourColorPrintRatePerBoxToman} onChange={(value) => update('ovFourColorPrintRatePerBoxToman', value)} suffix="تومان" integer error={fieldErrors['pricingOverrides.fourColorPrintRatePerBoxToman']} hint="خالی یعنی پلکان تنظیمات" />
+                <NumberField label="نرخ UV هر جعبه" value={form.ovUvPricePerBoxToman} onChange={(value) => update('ovUvPricePerBoxToman', value)} suffix="تومان" integer error={fieldErrors['pricingOverrides.uvPricePerBoxToman']} />
+                <NumberField label="هزینه شابلون UV" value={form.ovUvStencilCostToman} onChange={(value) => update('ovUvStencilCostToman', value)} suffix="تومان" integer error={fieldErrors['pricingOverrides.uvStencilCostToman']} />
+              </div>
+            </fieldset>
           </div>
 
           <div className="card">
@@ -479,7 +578,7 @@ export default function QuoteFormPage() {
               label="چاپ چهاررنگ انجام شود"
               checked={form.fourColorPrintEnabled}
               onChange={(checked) => update('fourColorPrintEnabled', checked)}
-              hint="هزینه چاپ براساس پلکان تیراژ به‌علاوه چهار زینک از تنظیمات مدیر محاسبه می‌شود."
+              hint="هزینه چاپ و زینک از بخش «قیمت‌های این استعلام» می‌آید؛ اگر خالی باشد از پلکان و تنظیمات مدیر استفاده می‌شود."
             />
             <CheckboxField
               label="UV موضعی انجام شود"

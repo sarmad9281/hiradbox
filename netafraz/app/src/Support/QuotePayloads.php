@@ -54,7 +54,7 @@ final class QuotePayloads
      * پاسخ پیش‌نمایش: بخش عمومی همیشه، بخش تحلیلی فقط برای دارندهٔ مجوز تحلیل کارگاه.
      * @param array{role:string,isPrimary?:bool,permissions?:?array} $user
      */
-    public static function buildPreviewResponse(array $user, array $result, array $settings, ?array $boardRate, ?array $coverRate, ?array $lidBoardRate = null): array
+    public static function buildPreviewResponse(array $user, array $result, array $settings, ?array $boardRate, ?array $coverRate, ?array $lidBoardRate = null, ?array $constants = null): array
     {
         $response = [
             'totals' => [
@@ -71,7 +71,7 @@ final class QuotePayloads
         if (Permissions::has($user, 'view_workshop_analysis')) {
             $response['analysis'] = [
                 'result' => $result,
-                'constants' => [
+                'constants' => $constants ?? [
                     'boardTrimMm' => $settings['boardTrimMm'],
                     'lidClearanceMm' => $settings['lidClearanceMm'],
                     'coverTurnInMm' => $settings['coverTurnInMm'],
