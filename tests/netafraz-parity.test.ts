@@ -75,7 +75,7 @@ function scrub(value: Json): Json {
       if (k === 'id' || k === 'createdAt' || k === 'updatedAt' || k === 'finalizedAt'
         || k === 'csrfToken' || k === 'expiresAt' || k === 'time' || k === 'token'
         || k === 'actorId' || k === 'actorName' || k === 'userId' || k === 'revisionOf'
-        || k === 'entityId' || k === 'customerId' || k === 'boardRateId' || k === 'coverRateId'
+        || k === 'entityId' || k === 'customerId' || k === 'boardRateId' || k === 'lidBoardRateId' || k === 'coverRateId'
         || k === 'createdBy' || k === 'finalizedBy' || k === 'primaryUserId' || k === 'previousId'
         || k === 'previousPrimaryId') {
         continue;
