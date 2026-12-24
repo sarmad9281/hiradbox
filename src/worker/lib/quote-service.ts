@@ -71,11 +71,13 @@ export function materialsForEngine(materials: LoadedMaterials): QuoteEngineMater
       sheetLengthMm: materials.board.sheetLengthMm,
       pricePerKgToman: materials.board.pricePerKgToman,
       sheetWeightKg: materials.board.sheetWeightKg,
+      moldCostToman: materials.board.moldCostToman ?? 0,
     },
     baseBoard: { ...{
       id: materials.baseBoard.id, title: materials.baseBoard.title, thicknessMm: materials.baseBoard.thicknessMm,
       sheetWidthMm: materials.baseBoard.sheetWidthMm, sheetLengthMm: materials.baseBoard.sheetLengthMm,
       pricePerKgToman: materials.baseBoard.pricePerKgToman, sheetWeightKg: materials.baseBoard.sheetWeightKg,
+      moldCostToman: materials.baseBoard.moldCostToman ?? 0,
     } },
     lidBoard: {
       id: materials.lidBoard.id, title: materials.lidBoard.title, thicknessMm: materials.lidBoard.thicknessMm,
@@ -106,6 +108,7 @@ export function withMaterialOverrides(
     if (over.pricePerKgToman !== undefined) next.pricePerKgToman = over.pricePerKgToman;
     if (over.sheetWeightKg !== undefined) next.sheetWeightKg = over.sheetWeightKg;
     if (over.thicknessMm !== undefined) next.thicknessMm = over.thicknessMm as BoardRate['thicknessMm'];
+    if (over.moldCostToman !== undefined) next.moldCostToman = over.moldCostToman;
     return next;
   };
   const baseBoard = applyBoard(materials.baseBoard, overrides?.baseBoard);

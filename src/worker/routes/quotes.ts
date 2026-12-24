@@ -97,6 +97,7 @@ function parsePricingOverrides(raw: unknown, v: Validator): QuotePricingOverride
   num('fourColorPrintRatePerBoxToman', 0, 1_000_000_000, true, 'نرخ چاپ هر جعبه');
   num('uvPricePerBoxToman', 0, 1_000_000_000, true, 'نرخ UV هر جعبه');
   num('uvStencilCostToman', 0, 1_000_000_000, true, 'هزینه شابلون UV');
+  num('moldCostToman', 0, 1_000_000_000, true, 'هزینه ساخت قالب');
   const subNum = (
     target: Record<string, number>,
     field: string,
@@ -560,6 +561,7 @@ function buildUnavailableResult(input: QuoteEngineInput): QuoteEngineResult {
       uvProductionCostToman: 0,
       uvStencilCostToman: 0,
       uvFilmCostToman: 0,
+      moldCostToman: 0,
       printCostToman: 0,
       accessoriesCostToman: 0,
       otherCostToman: 0,

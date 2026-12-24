@@ -117,6 +117,7 @@ final class QuoteRoutes
         $num('fourColorPrintRatePerBoxToman', 0, 1000000000, true, 'نرخ چاپ هر جعبه');
         $num('uvPricePerBoxToman', 0, 1000000000, true, 'نرخ UV هر جعبه');
         $num('uvStencilCostToman', 0, 1000000000, true, 'هزینه شابلون UV');
+        $num('moldCostToman', 0, 1000000000, true, 'هزینه ساخت قالب');
         $subNum = static function (array &$target, string $field, array $sub, string $key, float $min, float $max, bool $integer, string $label) use ($v): void {
             if (!array_key_exists($key, $sub) || $sub[$key] === null) {
                 return;
@@ -587,6 +588,7 @@ final class QuoteRoutes
                 'uvProductionCostToman' => 0,
                 'uvStencilCostToman' => 0,
                 'uvFilmCostToman' => 0,
+                'moldCostToman' => 0,
                 'printCostToman' => 0,
                 'accessoriesCostToman' => 0,
                 'otherCostToman' => 0,

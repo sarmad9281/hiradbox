@@ -43,6 +43,7 @@ export interface QuoteEngineBoardRate {
   sheetLengthMm: number;
   pricePerKgToman: number;
   sheetWeightKg: number;
+  moldCostToman?: number;
 }
 
 export interface QuoteEngineCoverRate {
@@ -358,6 +359,8 @@ export function computeQuote(
     uvFilmCostToman = Math.round(input.uvFilmCostToman);
   }
 
+  const moldCostToman = Math.round(input.pricingOverrides?.moldCostToman ?? baseBoard.moldCostToman ?? 0);
+
   const pricing = computePricing({
     boardPricePerSheetToman: baseBoardPricePerSheetToman,
     boardSheets,
@@ -374,6 +377,7 @@ export function computeQuote(
     uvProductionCostToman,
     uvStencilCostToman,
     uvFilmCostToman,
+    moldCostToman,
     accessoriesCostToman: input.accessoriesCostToman,
     otherCostToman: input.otherCostToman,
     discountToman: input.discountToman,

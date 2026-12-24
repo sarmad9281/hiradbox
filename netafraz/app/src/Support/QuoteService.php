@@ -80,12 +80,14 @@ final class QuoteService
                 'sheetLengthMm' => $materials['board']['sheetLengthMm'],
                 'pricePerKgToman' => $materials['board']['pricePerKgToman'],
                 'sheetWeightKg' => $materials['board']['sheetWeightKg'],
+                'moldCostToman' => $materials['board']['moldCostToman'] ?? 0,
             ],
             'baseBoard' => [
                 'id' => $materials['baseBoard']['id'], 'title' => $materials['baseBoard']['title'],
                 'thicknessMm' => $materials['baseBoard']['thicknessMm'], 'sheetWidthMm' => $materials['baseBoard']['sheetWidthMm'],
                 'sheetLengthMm' => $materials['baseBoard']['sheetLengthMm'], 'pricePerKgToman' => $materials['baseBoard']['pricePerKgToman'],
                 'sheetWeightKg' => $materials['baseBoard']['sheetWeightKg'],
+                'moldCostToman' => $materials['baseBoard']['moldCostToman'] ?? 0,
             ],
             'lidBoard' => [
                 'id' => $materials['lidBoard']['id'], 'title' => $materials['lidBoard']['title'],
@@ -115,7 +117,7 @@ final class QuoteService
             if (!is_array($over)) {
                 return $rate;
             }
-            foreach (['sheetWidthMm', 'sheetLengthMm', 'pricePerKgToman', 'sheetWeightKg', 'thicknessMm'] as $key) {
+            foreach (['sheetWidthMm', 'sheetLengthMm', 'pricePerKgToman', 'sheetWeightKg', 'thicknessMm', 'moldCostToman'] as $key) {
                 if (isset($over[$key])) {
                     $rate[$key] = $over[$key];
                 }

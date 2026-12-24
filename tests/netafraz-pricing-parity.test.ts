@@ -255,6 +255,7 @@ function buildCases(): { cases: Case[]; tsRun: () => unknown[] } {
       sheetLengthMm: 880,
       pricePerKgToman: 50000,
       sheetWeightKg: 3.2,
+      moldCostToman: 10771200,
     },
     cover: {
       id: 'cover-1',
@@ -294,6 +295,7 @@ function buildCases(): { cases: Case[]; tsRun: () => unknown[] } {
       fourColorZincPricePerPlateToman: 1000000,
       uvPricePerBoxToman: 3000,
       uvStencilCostToman: 500000,
+      moldCostToman: 5000000,
       cover: { sheetWidthMm: 700, sheetLengthMm: 500 },
       baseBoard: { sheetLengthMm: 1760 },
     },

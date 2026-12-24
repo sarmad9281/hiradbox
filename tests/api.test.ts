@@ -702,6 +702,46 @@ describe('چرخه استعلام', () => {
     expect(result.pricing.uvFilmCostToman).toBe(0);
   });
 
+  it('هزینه قالبِ ثبت‌شده روی نرخ مقوای کفی در پیش‌نمایش خودکار می‌آید و override بر آن غلبه می‌کند', async () => {
+    const admin = await client.setupAdmin();
+    const rates = await seedRates(client, admin.cookie, admin.csrfToken);
+    const created = await client.request('/api/rates/board', {
+      method: 'POST',
+      cookie: admin.cookie,
+      csrf: admin.csrfToken,
+      body: {
+        title: 'مقوا با قالب نمونه',
+        thicknessMm: 2,
+        sheetWidthMm: 1200,
+        sheetLengthMm: 880,
+        pricePerKgToman: 140000,
+        sheetWeightKg: 1.4,
+        moldCostToman: 10_771_200,
+        effectiveFrom: new Date().toISOString(),
+      },
+    });
+    expect(created.status).toBe(201);
+    expect(created.data.data.moldCostToman).toBe(10_771_200);
+    const boardRateId = created.data.data.id as string;
+    const baseBody = referenceQuoteBody(rates.customerId, boardRateId, rates.coverRateId);
+    const preview = await client.request('/api/quotes/preview', {
+      method: 'POST',
+      cookie: admin.cookie,
+      csrf: admin.csrfToken,
+      body: baseBody,
+    });
+    expect(preview.status).toBe(200);
+    expect(preview.data.data.analysis.result.pricing.moldCostToman).toBe(10_771_200);
+    const overridden = await client.request('/api/quotes/preview', {
+      method: 'POST',
+      cookie: admin.cookie,
+      csrf: admin.csrfToken,
+      body: { ...baseBody, pricingOverrides: { moldCostToman: 5_000_000 } },
+    });
+    expect(overridden.status).toBe(200);
+    expect(overridden.data.data.analysis.result.pricing.moldCostToman).toBe(5_000_000);
+  });
+
   it('سفارش نهایی قابل ویرایش مستقیم نیست', async () => {
     const admin = await client.setupAdmin();
     const rates = await seedRates(client, admin.cookie, admin.csrfToken);

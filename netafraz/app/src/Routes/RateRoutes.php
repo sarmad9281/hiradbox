@@ -78,6 +78,7 @@ final class RateRoutes
         $sheetLengthMm = $v->number('sheetLengthMm', 'طول ورق', ['required' => true, 'min' => 1, 'max' => 5000]);
         $pricePerKgToman = $v->number('pricePerKgToman', 'قیمت هر کیلو', ['required' => true, 'min' => 0, 'max' => 1000000000, 'integer' => true]);
         $sheetWeightKg = $v->number('sheetWeightKg', 'وزن هر ورق', ['required' => true, 'min' => 0.0001, 'max' => 500]);
+        $moldCostToman = $v->number('moldCostToman', 'هزینه ساخت قالب', ['min' => 0, 'max' => 1000000000, 'integer' => true]);
         $effectiveFrom = $v->isoDate('effectiveFrom', 'تاریخ مؤثر', ['required' => true]);
         $active = $v->boolean('active');
         $note = $v->string('note', 'توضیحات', ['max' => 500]);
@@ -94,6 +95,7 @@ final class RateRoutes
             'sheetLengthMm' => (float) round((float) $sheetLengthMm),
             'pricePerKgToman' => (float) round((float) $pricePerKgToman),
             'sheetWeightKg' => $sheetWeightKg,
+            'moldCostToman' => (float) round((float) ($moldCostToman ?? 0)),
             'effectiveFrom' => $effectiveFrom,
             'active' => $active ?? true,
             'note' => $note,
@@ -110,8 +112,8 @@ final class RateRoutes
 
         $app->db->run(
             'INSERT INTO board_rates (id, title, thickness_mm, sheet_width_mm, sheet_length_mm, price_per_kg_toman,
-                                     sheet_weight_kg, effective_from, active, note, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                                     sheet_weight_kg, mold_cost_toman, effective_from, active, note, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
             $id,
             $fields['title'],
             $fields['thicknessMm'],
@@ -119,6 +121,7 @@ final class RateRoutes
             $fields['sheetLengthMm'],
             $fields['pricePerKgToman'],
             $fields['sheetWeightKg'],
+            $fields['moldCostToman'],
             $fields['effectiveFrom'],
             $fields['active'] ? 1 : 0,
             $fields['note'],
@@ -159,6 +162,7 @@ final class RateRoutes
             || (float) $existing['sheet_length_mm'] !== (float) $fields['sheetLengthMm']
             || (int) $existing['price_per_kg_toman'] !== (int) $fields['pricePerKgToman']
             || (float) $existing['sheet_weight_kg'] !== (float) $fields['sheetWeightKg']
+            || (int) ($existing['mold_cost_toman'] ?? 0) !== (int) $fields['moldCostToman']
             || $existing['effective_from'] !== $fields['effectiveFrom']
             || (($existing['note'] ?? '') !== ($fields['note'] ?? ''));
         if ((int) ($used['count'] ?? 0) > 0 && $immutableFieldsChanged) {
@@ -167,13 +171,14 @@ final class RateRoutes
 
         $app->db->run(
             'UPDATE board_rates SET title = ?, thickness_mm = ?, sheet_width_mm = ?, sheet_length_mm = ?, price_per_kg_toman = ?,
-               sheet_weight_kg = ?, effective_from = ?, active = ?, note = ?, updated_at = ? WHERE id = ?',
+               sheet_weight_kg = ?, mold_cost_toman = ?, effective_from = ?, active = ?, note = ?, updated_at = ? WHERE id = ?',
             $fields['title'],
             $fields['thicknessMm'],
             $fields['sheetWidthMm'],
             $fields['sheetLengthMm'],
             $fields['pricePerKgToman'],
             $fields['sheetWeightKg'],
+            $fields['moldCostToman'],
             $fields['effectiveFrom'],
             $fields['active'] ? 1 : 0,
             $fields['note'],
@@ -187,6 +192,9 @@ final class RateRoutes
         }
         if ((float) $existing['sheet_weight_kg'] !== (float) $fields['sheetWeightKg']) {
             $changes['sheetWeightKg'] = ['from' => $existing['sheet_weight_kg'], 'to' => $fields['sheetWeightKg']];
+        }
+        if ((int) ($existing['mold_cost_toman'] ?? 0) !== (int) $fields['moldCostToman']) {
+            $changes['moldCostToman'] = ['from' => $existing['mold_cost_toman'] ?? 0, 'to' => $fields['moldCostToman']];
         }
         if (((int) $existing['active'] === 1) !== $fields['active']) {
             $changes['active'] = $fields['active'];
@@ -221,17 +229,18 @@ final class RateRoutes
         $v = new Validation($body);
         $pricePerKgToman = $v->number('pricePerKgToman', 'قیمت هر کیلو', ['required' => true, 'min' => 0, 'max' => 1000000000, 'integer' => true]);
         $sheetWeightKg = $v->number('sheetWeightKg', 'وزن هر ورق', ['min' => 0.0001, 'max' => 500]);
+        $moldCostToman = $v->number('moldCostToman', 'هزینه ساخت قالب', ['min' => 0, 'max' => 1000000000, 'integer' => true]);
         $effectiveFrom = $v->isoDate('effectiveFrom', 'تاریخ مؤثر', ['required' => true]);
         $v->throwIfInvalid();
 
         $newId = Util::uuid();
         $timestamp = Util::nowIso();
-        $app->db->tx(static function (Db $tx) use ($timestamp, $existing, $newId, $pricePerKgToman, $sheetWeightKg, $effectiveFrom): void {
+        $app->db->tx(static function (Db $tx) use ($timestamp, $existing, $newId, $pricePerKgToman, $sheetWeightKg, $moldCostToman, $effectiveFrom): void {
             $tx->run('UPDATE board_rates SET active = 0, updated_at = ? WHERE id = ? AND active = 1', [$timestamp, $existing['id']]);
             $tx->run(
                 'INSERT INTO board_rates (id, title, thickness_mm, sheet_width_mm, sheet_length_mm, price_per_kg_toman,
-                                         sheet_weight_kg, effective_from, active, note, created_at, updated_at)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)',
+                                         sheet_weight_kg, mold_cost_toman, effective_from, active, note, created_at, updated_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)',
                 $newId,
                 $existing['title'],
                 $existing['thickness_mm'],
@@ -239,6 +248,7 @@ final class RateRoutes
                 $existing['sheet_length_mm'],
                 (float) round((float) $pricePerKgToman),
                 $sheetWeightKg ?? $existing['sheet_weight_kg'],
+                (float) round((float) ($moldCostToman ?? $existing['mold_cost_toman'] ?? 0)),
                 $effectiveFrom,
                 $existing['note'],
                 $timestamp,
@@ -255,6 +265,7 @@ final class RateRoutes
             'details' => [
                 'previousId' => $existing['id'],
                 'pricePerKgToman' => ['from' => $existing['price_per_kg_toman'], 'to' => (float) round((float) $pricePerKgToman)],
+                'moldCostToman' => ['from' => $existing['mold_cost_toman'] ?? 0, 'to' => (float) round((float) ($moldCostToman ?? $existing['mold_cost_toman'] ?? 0))],
                 'effectiveFrom' => $effectiveFrom,
             ],
         ]);

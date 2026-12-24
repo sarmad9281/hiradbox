@@ -620,11 +620,12 @@ final class Pricing
         $uvProductionCostToman = self::jsRound($input['uvProductionCostToman'] ?? 0);
         $uvStencilCostToman = self::jsRound($input['uvStencilCostToman'] ?? 0);
         $uvFilmCostToman = self::jsRound($input['uvFilmCostToman'] ?? 0);
+        $moldCostToman = self::jsRound($input['moldCostToman'] ?? 0);
         $printCostToman = $manualPrintCostToman + $fourColorPrintCostToman + $fourColorZincCostToman
             + $uvProductionCostToman + $uvStencilCostToman + $uvFilmCostToman;
 
         $baseCostToman = $materialsCostToman + $input['servicesCostToman'] + $printCostToman
-            + $input['accessoriesCostToman'] + $input['otherCostToman'];
+            + $moldCostToman + $input['accessoriesCostToman'] + $input['otherCostToman'];
 
         $profitToman = self::jsRound(($baseCostToman * $input['profitPercent']) / 100);
         $subtotalToman = $baseCostToman + $profitToman;
@@ -648,6 +649,7 @@ final class Pricing
             'uvProductionCostToman' => $uvProductionCostToman,
             'uvStencilCostToman' => $uvStencilCostToman,
             'uvFilmCostToman' => $uvFilmCostToman,
+            'moldCostToman' => $moldCostToman,
             'printCostToman' => $printCostToman,
             'accessoriesCostToman' => $input['accessoriesCostToman'],
             'otherCostToman' => $input['otherCostToman'],

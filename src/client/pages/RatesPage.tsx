@@ -35,6 +35,7 @@ interface BoardForm {
   sheetLengthMm: number | '';
   pricePerKgToman: number | '';
   sheetWeightKg: number | '';
+  moldCostToman: number | '';
   effectiveFrom: string;
   active: boolean;
   note: string;
@@ -58,6 +59,7 @@ const emptyBoardForm = (): BoardForm => ({
   sheetLengthMm: 1200,
   pricePerKgToman: '',
   sheetWeightKg: '',
+  moldCostToman: '',
   effectiveFrom: todayJalaliInput(),
   active: true,
   note: '',
@@ -157,6 +159,7 @@ function BoardRatesSection({ isAdmin, includeInactive }: { isAdmin: boolean; inc
       sheetLengthMm: rate.sheetLengthMm,
       pricePerKgToman: rate.pricePerKgToman,
       sheetWeightKg: rate.sheetWeightKg,
+      moldCostToman: rate.moldCostToman || '',
       effectiveFrom: isoToJalaliInput(rate.effectiveFrom),
       active: rate.active,
       note: rate.note ?? '',
@@ -184,6 +187,7 @@ function BoardRatesSection({ isAdmin, includeInactive }: { isAdmin: boolean; inc
       sheetLengthMm: form.sheetLengthMm === '' ? 0 : form.sheetLengthMm,
       pricePerKgToman: form.pricePerKgToman === '' ? 0 : form.pricePerKgToman,
       sheetWeightKg: form.sheetWeightKg === '' ? 0 : form.sheetWeightKg,
+      moldCostToman: form.moldCostToman === '' ? 0 : form.moldCostToman,
       effectiveFrom,
       active: form.active,
       note: form.note.trim() || null,
@@ -246,6 +250,7 @@ function BoardRatesSection({ isAdmin, includeInactive }: { isAdmin: boolean; inc
         sheetLengthMm: rate.sheetLengthMm,
         pricePerKgToman: rate.pricePerKgToman,
         sheetWeightKg: rate.sheetWeightKg,
+      moldCostToman: rate.moldCostToman || '',
         effectiveFrom: rate.effectiveFrom,
         active: !rate.active,
         note: rate.note,
@@ -352,6 +357,15 @@ function BoardRatesSection({ isAdmin, includeInactive }: { isAdmin: boolean; inc
                     required
                     error={fieldErrors.sheetWeightKg}
                   />
+                  <NumberField
+                    label="هزینه ساخت قالب (این مدل)"
+                    value={form.moldCostToman}
+                    onChange={(value) => setForm((prev) => ({ ...prev, moldCostToman: value }))}
+                    suffix="تومان"
+                    integer
+                    hint="برای هر سفارش ثابت است؛ در استعلام خودکار می‌آید و قابل ویرایش است. خالی/۰ یعنی قالب ندارد"
+                    error={fieldErrors.moldCostToman}
+                  />
                   <TextField
                     label="تاریخ مؤثر (شمسی)"
                     value={form.effectiveFrom}
@@ -434,7 +448,10 @@ function BoardRatesSection({ isAdmin, includeInactive }: { isAdmin: boolean; inc
                     </td>
                     <td className="num">{formatToman(rate.pricePerKgToman)}</td>
                     <td className="num">{formatNumber(rate.sheetWeightKg, 2)} kg</td>
-                    <td className="num">{formatToman(Math.round(rate.pricePerKgToman * rate.sheetWeightKg))}</td>
+                    <td className="num">
+                      {formatToman(Math.round(rate.pricePerKgToman * rate.sheetWeightKg))}
+                      {rate.moldCostToman > 0 ? <div className="field__hint">قالب: {formatToman(rate.moldCostToman)}</div> : null}
+                    </td>
                     <td className="tiny">{formatJalaliDate(rate.effectiveFrom)}</td>
                     <td>
                       <span className={`badge badge--${rate.active ? 'active' : 'inactive'}`}>
