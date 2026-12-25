@@ -2,12 +2,14 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, ApiError } from '../lib/api';
 import { useApi } from '../lib/useApi';
+import { useAuth } from '../lib/auth-hooks';
 import { useToast } from '../lib/toast-hooks';
 import type { AppSettings, QuantityPercentTier, QuantityRateTier } from '../../shared/types';
 import { Alert, Button, CheckboxField, ErrorState, Loading, NumberField, PageHeader, TextField } from '../components/ui';
 import { formatJalaliDateTime } from '../lib/format';
 
 export default function SettingsPage() {
+  const { user, reloadPackages } = useAuth();
   const { data, loading, error, reload } = useApi<AppSettings>('/settings');
   const toast = useToast();
   const [draft, setDraft] = useState<AppSettings | null>(null);
@@ -23,6 +25,36 @@ export default function SettingsPage() {
 
   const update = <K extends keyof AppSettings>(key: K, value: AppSettings[K]) =>
     setDraft((prev) => ({ ...(prev ?? data!), [key]: value }));
+
+  /**
+   * فعال‌سازی پکیج‌ها به‌ترتیب: روشن‌کردن پکیج بالاتر، پکیج‌های زیربنایی‌اش را
+   * خودکار روشن می‌کند و خاموش‌کردن هر پکیج، پکیج‌های وابسته به آن را خاموش می‌کند.
+   * پکیج ۴ (کسب‌وکار) نیازمند ۱ تا ۳ و پکیج ۵ (حرفه‌ای) نیازمند ۴ است.
+   */
+  const updatePackage = (
+    key:
+      | 'packageCustomerEnabled'
+      | 'packageInvoiceEnabled'
+      | 'packageBusinessEnabled'
+      | 'packageProfessionalEnabled',
+    checked: boolean,
+  ) => {
+    const next: AppSettings = { ...(draft ?? data!), packageBaseEnabled: true };
+    next[key] = checked;
+    if (checked) {
+      if (key === 'packageBusinessEnabled' || key === 'packageProfessionalEnabled') {
+        next.packageCustomerEnabled = true;
+        next.packageInvoiceEnabled = true;
+        next.packageBusinessEnabled = true;
+      }
+    } else if (key === 'packageCustomerEnabled' || key === 'packageInvoiceEnabled') {
+      next.packageBusinessEnabled = false;
+      next.packageProfessionalEnabled = false;
+    } else if (key === 'packageBusinessEnabled') {
+      next.packageProfessionalEnabled = false;
+    }
+    setDraft(next);
+  };
 
   const updateWasteTier = (tierKey: 'boardWasteTiers' | 'coverWasteTiers', index: number, key: keyof QuantityPercentTier, value: number) => {
     update(tierKey, form[tierKey].map((tier, itemIndex) => (itemIndex === index ? { ...tier, [key]: value } : tier)));
@@ -64,6 +96,7 @@ export default function SettingsPage() {
       const payload = { ...form };
       delete (payload as Partial<AppSettings>).updatedAt;
       await api.put<AppSettings>('/settings', payload);
+      await reloadPackages();
       toast.success('تنظیمات ذخیره شد.');
       setDraft(null);
       reload();
@@ -100,6 +133,51 @@ export default function SettingsPage() {
       {formError ? <Alert kind="error">{formError}</Alert> : null}
 
       <form onSubmit={submit} noValidate>
+        {user?.isPrimary ? (
+          <div className="card">
+            <h2 className="card__title">پکیج فعال سیستم</h2>
+            <p className="card__subtitle">
+              این بخش فقط در حساب اصلی دیده می‌شود. پکیج‌ها به‌ترتیب فعال می‌شوند: با فعال‌کردن پکیج کسب‌وکار
+              (۴)، پکیج‌های پایه، مشتری و فاکتور خودکار فعال می‌شوند و پکیج کارگاهی ـ حرفه‌ای (۵) روی آن‌ها سوار
+              می‌شود. برای نمایش دمو به مشتری، پکیج پایین‌تر را انتخاب کنید تا بخش‌های بالاتر در منو و صفحه‌ها
+              مخفی شوند؛ پیش‌فرض کارخانه، فعال بودن هر ۵ پکیج است.
+            </p>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+              <CheckboxField
+                label="۱. پایه ـ استعلام قیمت"
+                checked
+                disabled
+                onChange={() => undefined}
+                hint="محاسبه و نمایش قیمت برای مدل انتخابی؛ زیربنای همه پکیج‌هاست و همیشه فعال است."
+              />
+              <CheckboxField
+                label="۲. مشتری ـ پرونده و سابقه"
+                checked={form.packageCustomerEnabled}
+                onChange={(v) => updatePackage('packageCustomerEnabled', v)}
+                hint="پایه + ثبت و جستجوی مشتری و ذخیره سوابق استعلام؛ فاکتور شامل نیست."
+              />
+              <CheckboxField
+                label="۳. فاکتور ـ خروجی چاپی"
+                checked={form.packageInvoiceEnabled}
+                onChange={(v) => updatePackage('packageInvoiceEnabled', v)}
+                hint="پایه + فاکتور/پیش‌فاکتور چاپی یا PDF؛ در این پکیج مشخصات مشتری برای هر فاکتور به‌صورت دستی وارد می‌شود."
+              />
+              <CheckboxField
+                label="۴. کسب‌وکار ـ ترکیبی"
+                checked={form.packageBusinessEnabled}
+                onChange={(v) => updatePackage('packageBusinessEnabled', v)}
+                hint="پایه + پرونده و سابقه مشتری + فاکتور/پیش‌فاکتور و خروجی چاپی/PDF؛ برای فعال‌شدن آن، پکیج‌های ۱ تا ۳ باید فعال باشند."
+              />
+              <CheckboxField
+                label="۵. کارگاهی ـ حرفه‌ای"
+                checked={form.packageProfessionalEnabled}
+                onChange={(v) => updatePackage('packageProfessionalEnabled', v)}
+                hint="پکیج کسب‌وکار + گزارش کارگاهی، نقش کاربران و خروجی‌های اضافه."
+              />
+            </div>
+          </div>
+        ) : null}
+
         <div className="card">
           <h2 className="card__title">ثابت‌های فرمول ابعاد</h2>
           <div className="grid grid--3">

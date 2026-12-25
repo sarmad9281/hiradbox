@@ -43,9 +43,10 @@ export default function QuoteDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const toast = useToast();
-  const { user } = useAuth();
+  const { user, packages } = useAuth();
   const can = (permission: Parameters<typeof hasPermission>[1]) => (user ? hasPermission(user, permission) : false);
-  const canAnalyze = can('view_workshop_analysis');
+  // تحلیل کارگاه فقط در پکیج کارگاهی ـ حرفه‌ای نمایش داده می‌شود (دموی پکیج‌ها).
+  const canAnalyze = can('view_workshop_analysis') && packages.professional;
 
   const { data, loading, error, reload } = useApi<QuotePublicResponse>(id ? `/quotes/${id}` : null);
   const analysisApi = useApi<QuoteWorkshopResponse>(
@@ -149,7 +150,7 @@ export default function QuoteDetailPage() {
                 ویرایش پیش‌نویس
               </Link>
             ) : null}
-            {isFinal && can('print_customer_quote') ? (
+            {isFinal && can('print_customer_quote') && packages.invoice ? (
               <Link to={`/print/quote/${quote.id}`} className="btn btn--sm btn--primary" target="_blank" rel="noreferrer">
                 چاپ پیش‌فاکتور
               </Link>
@@ -182,7 +183,11 @@ export default function QuoteDetailPage() {
         </Alert>
       ) : null}
 
-      {!canAnalyze ? (
+      {!packages.professional ? (
+        <Alert kind="info">
+          تحلیل کارگاه در پکیج فعال فعلی نمایش داده نمی‌شود؛ این بخش مربوط به پکیج «کارگاهی ـ حرفه‌ای» است.
+        </Alert>
+      ) : !canAnalyze ? (
         <Alert kind="info">
           تحلیل کارگاه (نرخ‌ها، شیت‌بندی، پرت و ریز هزینه‌ها) فقط با مجوز «مشاهده تحلیل کارگاه» نمایش داده می‌شود.
         </Alert>

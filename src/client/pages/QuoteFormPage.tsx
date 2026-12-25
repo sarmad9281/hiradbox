@@ -41,7 +41,7 @@ export default function QuoteFormPage() {
   const isEdit = Boolean(id);
   const navigate = useNavigate();
   const toast = useToast();
-  const { user } = useAuth();
+  const { user, packages } = useAuth();
 
   const [form, setForm] = useState<QuoteFormState>(() => emptyQuoteForm(null));
   const [initialized, setInitialized] = useState(false);
@@ -416,11 +416,13 @@ export default function QuoteFormPage() {
               required
               error={fieldErrors.customerId}
             />
-            <div className="row" style={{ marginTop: '-0.5rem', marginBottom: '0.8rem' }}>
-              <Link to="/customers" className="btn btn--sm btn--ghost" target="_blank" rel="noreferrer">
-                مشتری جدید ثبت کنید
-              </Link>
-            </div>
+            {packages.customer ? (
+              <div className="row" style={{ marginTop: '-0.5rem', marginBottom: '0.8rem' }}>
+                <Link to="/customers" className="btn btn--sm btn--ghost" target="_blank" rel="noreferrer">
+                  مشتری جدید ثبت کنید
+                </Link>
+              </div>
+            ) : null}
 
             <div className="grid grid--4">
               <NumberField

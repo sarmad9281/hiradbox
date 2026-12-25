@@ -203,6 +203,16 @@ export interface AppSettings {
   invoiceShowProfit: boolean;
   invoiceShowDiscount: boolean;
   invoiceShowTax: boolean;
+  /** پکیج ۱ ـ پایه (استعلام قیمت)؛ زیربنای همه پکیج‌ها و همیشه فعال */
+  packageBaseEnabled: boolean;
+  /** پکیج ۲ ـ مشتری (پرونده و سابقه) */
+  packageCustomerEnabled: boolean;
+  /** پکیج ۳ ـ فاکتور (خروجی چاپی) */
+  packageInvoiceEnabled: boolean;
+  /** پکیج ۴ ـ کسب‌وکار (ترکیبی)؛ فقط با فعال بودن ۱ تا ۳ */
+  packageBusinessEnabled: boolean;
+  /** پکیج ۵ ـ کارگاهی (حرفه‌ای)؛ روی پکیج ترکیبی سوار می‌شود */
+  packageProfessionalEnabled: boolean;
   updatedAt: string;
 }
 

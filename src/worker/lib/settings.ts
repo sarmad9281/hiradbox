@@ -1,5 +1,6 @@
 import type { AppSettings, QuantityPercentTier, QuantityRateTier } from '../../shared/types';
 import { DEFAULT_FORMULA_CONSTANTS } from '../../shared/pricing';
+import { normalizePackageFlags } from '../../shared/packages';
 
 export const SETTING_KEYS = [
   'board_trim_mm',
@@ -42,6 +43,11 @@ export const SETTING_KEYS = [
   'invoice_show_profit',
   'invoice_show_discount',
   'invoice_show_tax',
+  'package_base_enabled',
+  'package_customer_enabled',
+  'package_invoice_enabled',
+  'package_business_enabled',
+  'package_professional_enabled',
 ] as const;
 
 export type SettingKey = (typeof SETTING_KEYS)[number];
@@ -87,6 +93,11 @@ export const SETTING_LABELS: Record<SettingKey, string> = {
   invoice_show_profit: 'سود (درصدی)',
   invoice_show_discount: 'تخفیف',
   invoice_show_tax: 'مالیات',
+  package_base_enabled: 'پکیج پایه ـ استعلام قیمت',
+  package_customer_enabled: 'پکیج مشتری ـ پرونده و سابقه',
+  package_invoice_enabled: 'پکیج فاکتور ـ خروجی چاپی',
+  package_business_enabled: 'پکیج کسب‌وکار ـ ترکیبی',
+  package_professional_enabled: 'پکیج کارگاهی ـ حرفه‌ای',
 };
 
 export const DEFAULT_COVER_WASTE_TIERS: QuantityPercentTier[] = [
@@ -139,6 +150,13 @@ export const DEFAULT_SETTINGS: AppSettings = {
   invoiceShowProfit: false,
   invoiceShowDiscount: true,
   invoiceShowTax: true,
+  // پیش‌فرض: هر ۵ پکیج فعال تا رفتار فعلی سیستم بدون تغییر بماند؛
+  // ردیف‌های قدیمی پایگاه‌داده هم که این کلیدها را ندارند همین پیش‌فرض را می‌گیرند.
+  packageBaseEnabled: true,
+  packageCustomerEnabled: true,
+  packageInvoiceEnabled: true,
+  packageBusinessEnabled: true,
+  packageProfessionalEnabled: true,
   updatedAt: new Date(0).toISOString(),
 };
 
@@ -209,6 +227,31 @@ function parsePrintTiers(raw: string | undefined): QuantityRateTier[] {
   return tiers;
 }
 
+/**
+ * پرچم‌های پکیج از ردیف‌ها با همان معنای پیش‌فرض «روشن بودن» وقتی کلید وجود ندارد،
+ * و نرمال‌سازی وابستگی به‌ترتیب (ترکیبی نیازمند مشتری+فاکتور، حرفه‌ای نیازمند ترکیبی).
+ */
+function packageSettingsFromRows(get: (key: SettingKey) => string | undefined): Pick<
+  AppSettings,
+  'packageBaseEnabled' | 'packageCustomerEnabled' | 'packageInvoiceEnabled' | 'packageBusinessEnabled' | 'packageProfessionalEnabled'
+> {
+  const flag = (key: SettingKey, fallback: boolean) =>
+    get(key) === undefined ? fallback : get(key) === '1' || get(key) === 'true';
+  const flags = normalizePackageFlags({
+    customer: flag('package_customer_enabled', true),
+    invoice: flag('package_invoice_enabled', true),
+    business: flag('package_business_enabled', true),
+    professional: flag('package_professional_enabled', true),
+  });
+  return {
+    packageBaseEnabled: flags.base,
+    packageCustomerEnabled: flags.customer,
+    packageInvoiceEnabled: flags.invoice,
+    packageBusinessEnabled: flags.business,
+    packageProfessionalEnabled: flags.professional,
+  };
+}
+
 export function settingsFromRows(rows: { key: string; value: string; updated_at: string }[]): AppSettings {
   const map = new Map(rows.map((row) => [row.key, row]));
   const get = (key: SettingKey) => map.get(key)?.value;
@@ -267,6 +310,7 @@ export function settingsFromRows(rows: { key: string; value: string; updated_at:
     invoiceShowProfit: get('invoice_show_profit') === '1' || get('invoice_show_profit') === 'true',
     invoiceShowDiscount: get('invoice_show_discount') === undefined ? DEFAULT_SETTINGS.invoiceShowDiscount : get('invoice_show_discount') === '1' || get('invoice_show_discount') === 'true',
     invoiceShowTax: get('invoice_show_tax') === undefined ? DEFAULT_SETTINGS.invoiceShowTax : get('invoice_show_tax') === '1' || get('invoice_show_tax') === 'true',
+    ...packageSettingsFromRows(get),
     updatedAt,
   };
 }
@@ -320,6 +364,11 @@ export function settingsToRowValues(settings: AppSettings): Record<SettingKey, s
     invoice_show_profit: settings.invoiceShowProfit ? '1' : '0',
     invoice_show_discount: settings.invoiceShowDiscount ? '1' : '0',
     invoice_show_tax: settings.invoiceShowTax ? '1' : '0',
+    package_base_enabled: '1',
+    package_customer_enabled: settings.packageCustomerEnabled ? '1' : '0',
+    package_invoice_enabled: settings.packageInvoiceEnabled ? '1' : '0',
+    package_business_enabled: settings.packageBusinessEnabled ? '1' : '0',
+    package_professional_enabled: settings.packageProfessionalEnabled ? '1' : '0',
   };
 }
 
