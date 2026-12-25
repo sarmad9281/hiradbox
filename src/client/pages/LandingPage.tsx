@@ -1,9 +1,14 @@
-import { useState } from 'react';
+import type { JSX } from 'react';
 import { Link } from 'react-router-dom';
 import { useApi } from '../lib/useApi';
 
 interface SiteInfo {
   footerText: string;
+  introText: string;
+  address: string;
+  phone1: string;
+  phone2: string;
+  phone3: string;
   whatsappUrl: string;
   instagramUrl: string;
   telegramUrl: string;
@@ -12,18 +17,55 @@ interface SiteInfo {
 
 /** تا پاسخ تنظیمات عمومی نرسیده یا خطا رخ نداده است، متن پیش‌فرض نمایش داده می‌شود. */
 const FALLBACK_INFO: SiteInfo = {
-  footerText: 'ارتباط با هیرادباکس',
+  footerText: '© ۱۴۰۵ هیراد باکس — تمامی حقوق این وب‌سایت متعلق به علی شاهوندی، مدیر فروشگاه هیرادباکس است.',
+  introText: 'مجموعه جعبه‌سازی هیراد از سال ۱۳۹۳ با هدف ارائه بسته‌بندی‌های باکیفیت و خلاقانه فعالیت خود را آغاز کرده و همواره در تلاش برای جلب رضایت مشتریان است.',
+  address: 'خیرآباد ورامین، خیابان بهرام مصیری، بعد از خط آهن، بعد از چهارراه سوم، اولین سوله سمت راست',
+  phone1: '09337777987',
+  phone2: '02136230270',
+  phone3: '09121255793',
   whatsappUrl: '',
-  instagramUrl: '',
-  telegramUrl: '',
+  instagramUrl: 'hiradbox',
+  telegramUrl: 't.me/hiradbox',
   websiteUrl: '',
 };
 
-/** لینکی که مالک بدون https وارد کرده هم قابل کلیک شود. */
-function hrefOf(url: string): string {
+type ChannelKind = 'whatsapp' | 'instagram' | 'telegram' | 'website';
+
+/** لینکی که مالک بدون https یا به‌صورت نام کاربری وارد کرده هم قابل کلیک شود. */
+function channelHref(kind: ChannelKind, url: string): string {
   const trimmed = url.trim();
   if (!trimmed) return '';
-  return /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  const clean = trimmed.replace(/^@/, '');
+  if (kind === 'whatsapp') return `https://wa.me/${clean.replace(/[^0-9]/g, '')}`;
+  if (kind === 'instagram') return `https://instagram.com/${clean.replace(/^instagram\.com\//i, '').split('/')[0]}`;
+  if (kind === 'telegram') return `https://t.me/${clean.replace(/^t\.me\//i, '').split('/')[0]}`;
+  return `https://${clean}`;
+}
+
+/** متن نمایشی هر راه ارتباطی (مثلاً نام کاربری اینستاگرام یا t.me/... تلگرام). */
+function channelDisplay(kind: ChannelKind, url: string): string {
+  const trimmed = url.trim().replace(/^https?:\/\//i, '').replace(/^www\./i, '');
+  if (kind === 'instagram') return trimmed.replace(/^instagram\.com\//i, '').replace(/^@/, '').split('/')[0] ?? trimmed;
+  if (kind === 'telegram') return `t.me/${trimmed.replace(/^t\.me\//i, '').replace(/^@/, '').split('/')[0]}`;
+  return trimmed;
+}
+
+function LocationIcon() {
+  return (
+    <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z" />
+      <circle cx="12" cy="10" r="3" />
+    </svg>
+  );
+}
+
+function PhoneIcon() {
+  return (
+    <svg viewBox="0 0 24 24" width="23" height="23" fill="currentColor" aria-hidden="true">
+      <path d="M6.62 10.79a15.05 15.05 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1.02-.24c1.12.37 2.33.57 3.56.57a1 1 0 0 1 1 1V20a1 1 0 0 1-1 1C10.4 21 3 13.6 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.23.2 2.44.57 3.56a1 1 0 0 1-.25 1.02l-2.2 2.21z" />
+    </svg>
+  );
 }
 
 function WhatsAppIcon() {
@@ -94,14 +136,14 @@ const FEATURES = [
 export default function LandingPage() {
   const { data } = useApi<SiteInfo>('/public/site-info');
   const info = data ?? FALLBACK_INFO;
-  const [contactOpen, setContactOpen] = useState(false);
 
-  const channels = [
-    { key: 'whatsapp', label: 'واتساپ', url: info.whatsappUrl, Icon: WhatsAppIcon },
-    { key: 'instagram', label: 'اینستاگرام', url: info.instagramUrl, Icon: InstagramIcon },
-    { key: 'telegram', label: 'تلگرام', url: info.telegramUrl, Icon: TelegramIcon },
-    { key: 'website', label: 'وب‌سایت', url: info.websiteUrl, Icon: WebsiteIcon },
+  const channels: { kind: ChannelKind; label: string; url: string; Icon: () => JSX.Element }[] = [
+    { kind: 'whatsapp' as ChannelKind, label: 'واتساپ', url: info.whatsappUrl, Icon: WhatsAppIcon },
+    { kind: 'instagram' as ChannelKind, label: 'اینستاگرام', url: info.instagramUrl, Icon: InstagramIcon },
+    { kind: 'telegram' as ChannelKind, label: 'تلگرام', url: info.telegramUrl, Icon: TelegramIcon },
+    { kind: 'website' as ChannelKind, label: 'وب‌سایت', url: info.websiteUrl, Icon: WebsiteIcon },
   ].filter((channel) => channel.url.trim() !== '');
+  const phones = [info.phone1, info.phone2, info.phone3].map((phone) => phone.trim()).filter(Boolean);
 
   return (
     <div className="landing">
@@ -174,39 +216,42 @@ export default function LandingPage() {
       </main>
 
       <footer className="landing__footer">
-        <div className="landing-contact">
-          {contactOpen ? (
-            <div className="landing-contact__panel" role="dialog" aria-label="راه‌های ارتباطی">
-              {channels.length > 0 ? (
-                channels.map(({ key, label, url, Icon }) => (
-                  <a
-                    key={key}
-                    className="landing-contact__row"
-                    href={hrefOf(url)}
-                    target="_blank"
-                    rel="noreferrer noopener"
-                  >
-                    <span className={`landing-contact__icon landing-contact__icon--${key}`}>
-                      <Icon />
-                    </span>
-                    <span className="landing-contact__label">{label}</span>
-                    <span className="landing-contact__url" dir="ltr">{url.trim()}</span>
-                  </a>
-                ))
-              ) : (
-                <p className="landing-contact__empty">راه‌های ارتباطی به‌زودی اعلام می‌شود.</p>
-              )}
-            </div>
-          ) : null}
-          <button
-            type="button"
-            className="landing__footer-btn"
-            onClick={() => setContactOpen((value) => !value)}
-            aria-expanded={contactOpen}
-          >
-            <span>{info.footerText?.trim() ? info.footerText : FALLBACK_INFO.footerText}</span>
-            <span className={`landing__footer-chevron${contactOpen ? ' is-open' : ''}`} aria-hidden="true">▾</span>
-          </button>
+        <div className="landing-footer__inner">
+          {info.introText?.trim() ? <p className="landing-footer__intro">{info.introText}</p> : null}
+          {info.footerText?.trim() ? <p className="landing-footer__copyright">{info.footerText}</p> : null}
+          <h2 className="landing-footer__heading">راه‌های ارتباطی</h2>
+          <ul className="landing-footer__list">
+            {info.address?.trim() ? (
+              <li className="landing-footer__row">
+                <span className="landing-footer__icon" aria-hidden="true"><LocationIcon /></span>
+                <span className="landing-footer__text">{info.address}</span>
+              </li>
+            ) : null}
+            {phones.map((phone) => (
+              <li key={phone}>
+                <a className="landing-footer__row" href={`tel:${phone.replace(/[^0-9+]/g, '')}`}>
+                  <span className="landing-footer__icon" aria-hidden="true"><PhoneIcon /></span>
+                  <span className="landing-footer__phone" dir="ltr">{phone}</span>
+                </a>
+              </li>
+            ))}
+            {channels.map(({ kind, label, url, Icon }) => (
+              <li key={kind}>
+                <a
+                  className="landing-footer__row"
+                  href={channelHref(kind, url)}
+                  target="_blank"
+                  rel="noreferrer noopener"
+                  aria-label={label}
+                >
+                  <span className="landing-footer__icon" aria-hidden="true"><Icon /></span>
+                  <span className="landing-footer__text" dir={kind === 'instagram' || kind === 'telegram' || kind === 'website' ? 'ltr' : undefined}>
+                    {channelDisplay(kind, url)}
+                  </span>
+                </a>
+              </li>
+            ))}
+          </ul>
         </div>
       </footer>
     </div>

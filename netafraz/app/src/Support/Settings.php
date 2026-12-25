@@ -58,6 +58,11 @@ final class Settings
         'package_business_enabled',
         'package_professional_enabled',
         'contact_footer_text',
+        'landing_intro_text',
+        'contact_address',
+        'contact_phone_1',
+        'contact_phone_2',
+        'contact_phone_3',
         'contact_whatsapp_url',
         'contact_instagram_url',
         'contact_telegram_url',
@@ -110,7 +115,12 @@ final class Settings
         'package_invoice_enabled' => 'پکیج فاکتور ـ خروجی چاپی',
         'package_business_enabled' => 'پکیج کسب‌وکار ـ ترکیبی',
         'package_professional_enabled' => 'پکیج کارگاهی ـ حرفه‌ای',
-        'contact_footer_text' => 'جمله پایین صفحه اول',
+        'contact_footer_text' => 'جمله بالای راه‌های ارتباطی',
+        'landing_intro_text' => 'متن معرفی پایین صفحه اول',
+        'contact_address' => 'آدرس مجموعه',
+        'contact_phone_1' => 'تلفن ۱',
+        'contact_phone_2' => 'تلفن ۲',
+        'contact_phone_3' => 'تلفن ۳',
         'contact_whatsapp_url' => 'لینک واتساپ',
         'contact_instagram_url' => 'لینک اینستاگرام',
         'contact_telegram_url' => 'لینک تلگرام',
@@ -176,10 +186,15 @@ final class Settings
             'packageInvoiceEnabled' => true,
             'packageBusinessEnabled' => true,
             'packageProfessionalEnabled' => true,
-            'contactFooterText' => 'ارتباط با هیرادباکس',
+            'contactFooterText' => '© ۱۴۰۵ هیراد باکس — تمامی حقوق این وب‌سایت متعلق به علی شاهوندی، مدیر فروشگاه هیرادباکس است.',
+            'landingIntroText' => 'مجموعه جعبه‌سازی هیراد از سال ۱۳۹۳ با هدف ارائه بسته‌بندی‌های باکیفیت و خلاقانه فعالیت خود را آغاز کرده و همواره در تلاش برای جلب رضایت مشتریان است.',
+            'contactAddress' => 'خیرآباد ورامین، خیابان بهرام مصیری، بعد از خط آهن، بعد از چهارراه سوم، اولین سوله سمت راست',
+            'contactPhone1' => '09337777987',
+            'contactPhone2' => '02136230270',
+            'contactPhone3' => '09121255793',
             'contactWhatsappUrl' => '',
-            'contactInstagramUrl' => '',
-            'contactTelegramUrl' => '',
+            'contactInstagramUrl' => 'hiradbox',
+            'contactTelegramUrl' => 't.me/hiradbox',
             'contactWebsiteUrl' => '',
             'updatedAt' => '1970-01-01T00:00:00.000Z',
         ];
@@ -259,6 +274,12 @@ final class Settings
         return $tiers;
     }
 
+    /** جمله قدیمی پیش‌فرض («ارتباط با هیرادباکس») با جمله کپی‌رایت جدید جایگزین می‌شود؛ بدون نیاز به SQL. */
+    private static function contactFooterDefault(?string $stored, string $fallback): string
+    {
+        return ($stored === null || $stored === 'ارتباط با هیرادباکس') ? $fallback : $stored;
+    }
+
     /** پرچم یک کلید پکیج با پیش‌فرض «روشن» وقتی ردیف وجود ندارد (مثل TS). */
     private static function packageFlag(callable $get, string $key): bool
     {
@@ -318,7 +339,12 @@ final class Settings
             'companyAddress' => $get('company_address') ?? $defaults['companyAddress'],
             'companyNationalId' => $get('company_national_id') ?? $defaults['companyNationalId'],
             'companyNote' => $get('company_note') ?? $defaults['companyNote'],
-            'contactFooterText' => $get('contact_footer_text') ?? $defaults['contactFooterText'],
+            'contactFooterText' => self::contactFooterDefault($get('contact_footer_text'), $defaults['contactFooterText']),
+            'landingIntroText' => $get('landing_intro_text') ?? $defaults['landingIntroText'],
+            'contactAddress' => $get('contact_address') ?? $defaults['contactAddress'],
+            'contactPhone1' => $get('contact_phone_1') ?? $defaults['contactPhone1'],
+            'contactPhone2' => $get('contact_phone_2') ?? $defaults['contactPhone2'],
+            'contactPhone3' => $get('contact_phone_3') ?? $defaults['contactPhone3'],
             'contactWhatsappUrl' => $get('contact_whatsapp_url') ?? $defaults['contactWhatsappUrl'],
             'contactInstagramUrl' => $get('contact_instagram_url') ?? $defaults['contactInstagramUrl'],
             'contactTelegramUrl' => $get('contact_telegram_url') ?? $defaults['contactTelegramUrl'],
@@ -384,6 +410,11 @@ final class Settings
             'company_national_id' => (string) $settings['companyNationalId'],
             'company_note' => (string) $settings['companyNote'],
             'contact_footer_text' => (string) ($settings['contactFooterText'] ?? ''),
+            'landing_intro_text' => (string) ($settings['landingIntroText'] ?? ''),
+            'contact_address' => (string) ($settings['contactAddress'] ?? ''),
+            'contact_phone_1' => (string) ($settings['contactPhone1'] ?? ''),
+            'contact_phone_2' => (string) ($settings['contactPhone2'] ?? ''),
+            'contact_phone_3' => (string) ($settings['contactPhone3'] ?? ''),
             'contact_whatsapp_url' => (string) ($settings['contactWhatsappUrl'] ?? ''),
             'contact_instagram_url' => (string) ($settings['contactInstagramUrl'] ?? ''),
             'contact_telegram_url' => (string) ($settings['contactTelegramUrl'] ?? ''),

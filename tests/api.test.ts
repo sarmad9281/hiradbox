@@ -418,7 +418,10 @@ describe('مشتریان و نرخ‌ها', () => {
     // بدون ورود هم خوانده می‌شود و فقط همان پنج فیلد عمومی را برمی‌گرداند.
     const guest = await client.request('/api/public/site-info');
     expect(guest.status).toBe(200);
-    expect(guest.data.data.footerText).toBe('ارتباط با هیرادباکس');
+    expect(guest.data.data.footerText).toContain('۱۴۰۵ هیراد باکس');
+    expect(guest.data.data.introText).toContain('۱۳۹۳');
+    expect(guest.data.data.address).toContain('ورامین');
+    expect(guest.data.data.phone1).toBe('09337777987');
     expect(guest.data.data.whatsappUrl).toBe('');
 
     const current = await client.request('/api/settings', { cookie: admin.cookie });
@@ -428,7 +431,10 @@ describe('مشتریان و نرخ‌ها', () => {
       csrf: admin.csrfToken,
       body: {
         ...current.data.data,
-        contactFooterText: 'با ما در تماس باشید',
+        contactFooterText: '© ۱۴۰۵ هیراد باکس — تمامی حقوق محفوظ است.',
+        landingIntroText: 'متن معرفی تازه هیراد.',
+        contactAddress: 'آدرس تازه مجموعه',
+        contactPhone1: '09000000000',
         contactWhatsappUrl: 'https://wa.me/989121234567',
         contactInstagramUrl: 'https://instagram.com/hiradbox',
         contactTelegramUrl: 'https://t.me/hiradbox',
@@ -439,7 +445,10 @@ describe('مشتریان و نرخ‌ها', () => {
     expect(updated.data.data.contactWhatsappUrl).toBe('https://wa.me/989121234567');
 
     const afterUpdate = await client.request('/api/public/site-info');
-    expect(afterUpdate.data.data.footerText).toBe('با ما در تماس باشید');
+    expect(afterUpdate.data.data.footerText).toContain('تمامی حقوق محفوظ است');
+    expect(afterUpdate.data.data.introText).toBe('متن معرفی تازه هیراد.');
+    expect(afterUpdate.data.data.address).toBe('آدرس تازه مجموعه');
+    expect(afterUpdate.data.data.phone1).toBe('09000000000');
     expect(afterUpdate.data.data.telegramUrl).toBe('https://t.me/hiradbox');
 
     // مدیر غیراصلی نمی‌تواند راه‌های ارتباطی را عوض کند.
@@ -449,11 +458,21 @@ describe('مشتریان و نرخ‌ها', () => {
       method: 'PUT',
       cookie: other.cookie,
       csrf: other.csrfToken,
-      body: { ...otherView.data.data, contactWhatsappUrl: 'https://wa.me/10000000000', contactFooterText: 'دستکاری' },
+      body: {
+        ...otherView.data.data,
+        contactWhatsappUrl: 'https://wa.me/10000000000',
+        contactFooterText: 'دستکاری',
+        contactAddress: 'آدرس دستکاری',
+        contactPhone1: '09999999999',
+        landingIntroText: 'متن دستکاری',
+      },
     });
     expect(hijack.status).toBe(200);
     expect(hijack.data.data.contactWhatsappUrl).toBe('https://wa.me/989121234567');
-    expect(hijack.data.data.contactFooterText).toBe('با ما در تماس باشید');
+    expect(hijack.data.data.contactFooterText).toContain('تمامی حقوق محفوظ است');
+    expect(hijack.data.data.contactAddress).toBe('آدرس تازه مجموعه');
+    expect(hijack.data.data.contactPhone1).toBe('09000000000');
+    expect(hijack.data.data.landingIntroText).toBe('متن معرفی تازه هیراد.');
 
     // مالک می‌تواند یک لینک را خالی کند تا دیگر نمایش داده نشود.
     const cleared = await client.request('/api/settings', {

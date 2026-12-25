@@ -174,7 +174,12 @@ settings.put('/', async (c) => {
     if (!(field in body)) return previousValue;
     return v.string(field, label, { max }) ?? '';
   };
-  const contactFooterText = contactField('contactFooterText', 'جمله پایین صفحه اول', previous.contactFooterText, 120);
+  const contactFooterText = contactField('contactFooterText', 'جمله بالای راه‌های ارتباطی', previous.contactFooterText, 300);
+  const landingIntroText = contactField('landingIntroText', 'متن معرفی پایین صفحه اول', previous.landingIntroText, 600);
+  const contactAddress = contactField('contactAddress', 'آدرس مجموعه', previous.contactAddress, 400);
+  const contactPhone1 = contactField('contactPhone1', 'تلفن ۱', previous.contactPhone1, 40);
+  const contactPhone2 = contactField('contactPhone2', 'تلفن ۲', previous.contactPhone2, 40);
+  const contactPhone3 = contactField('contactPhone3', 'تلفن ۳', previous.contactPhone3, 40);
   const contactWhatsappUrl = contactField('contactWhatsappUrl', 'لینک واتساپ', previous.contactWhatsappUrl, 400);
   const contactInstagramUrl = contactField('contactInstagramUrl', 'لینک اینستاگرام', previous.contactInstagramUrl, 400);
   const contactTelegramUrl = contactField('contactTelegramUrl', 'لینک تلگرام', previous.contactTelegramUrl, 400);
@@ -239,6 +244,11 @@ settings.put('/', async (c) => {
     companyNationalId: companyNationalId ?? '',
     companyNote: companyNote ?? '',
     contactFooterText,
+    landingIntroText,
+    contactAddress,
+    contactPhone1,
+    contactPhone2,
+    contactPhone3,
     contactWhatsappUrl,
     contactInstagramUrl,
     contactTelegramUrl,

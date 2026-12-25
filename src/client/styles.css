@@ -1834,7 +1834,7 @@ table.data td.actions {
   padding: 12px;
   border-radius: 20px;
   border: 1px solid rgba(255, 255, 255, 0.26);
-  background: rgba(9, 32, 52, 0.78);
+  background: rgba(9, 32, 52, 0.96);
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
   box-shadow: 0 26px 60px rgba(0, 0, 0, 0.45);
@@ -1938,3 +1938,89 @@ table.data td.actions {
     animation: none;
   }
 }
+
+/* فوتر صفحه اول: معرفی، جمله بالای راه‌های ارتباطی و مشخصات تماس */
+.landing__footer {
+  display: block;
+  padding: 0;
+  background: rgba(3, 16, 28, 0.78);
+  border-top: 1px solid rgba(255, 255, 255, 0.18);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+.landing-footer__inner {
+  width: min(860px, 92%);
+  margin-inline: auto;
+  padding: 34px 0 38px;
+  text-align: center;
+}
+
+.landing-footer__intro {
+  margin: 0 auto 14px;
+  max-width: 780px;
+  font-size: 1.06rem;
+  line-height: 2.05;
+  color: #e6f3fb;
+}
+
+.landing-footer__copyright {
+  margin: 0 auto 24px;
+  max-width: 780px;
+  font-size: 0.94rem;
+  line-height: 1.9;
+  color: #ffd76a;
+}
+
+.landing-footer__heading {
+  position: relative;
+  margin: 0 0 20px;
+  padding-bottom: 12px;
+  font-size: 1.5rem;
+  font-weight: 800;
+}
+
+.landing-footer__heading::after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 170px;
+  height: 2px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.75);
+}
+
+.landing-footer__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 11px;
+}
+
+.landing-footer__row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  max-width: 520px;
+  color: #eaf4fb;
+  font-size: 1.02rem;
+  line-height: 1.9;
+  text-decoration: none;
+}
+
+a.landing-footer__row:hover { color: #ffd76a; text-decoration: none; }
+
+.landing-footer__icon {
+  flex: none;
+  display: inline-flex;
+  margin-top: 3px;
+  color: #fb923c;
+}
+
+.landing-footer__text { text-align: start; }
+.landing-footer__phone { font-weight: 800; letter-spacing: 0.02em; }
