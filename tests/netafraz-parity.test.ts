@@ -232,6 +232,7 @@ d('parity: D1 (wrangler) vs PHP (MariaDB)', () => {
       ['GET', '/api/quotes/00000000-0000-4000-8000-000000000000'],
       ['GET', '/api/quotes/00000000-0000-4000-8000-000000000000/customer-print'],
       ['GET', '/api/quotes/00000000-0000-4000-8000-000000000000/workshop-analysis'],
+      ['GET', '/api/rates/cover-sizes'],
       ['POST', '/api/quotes/00000000-0000-4000-8000-000000000000/finalize', {}],
       ['POST', '/api/auth/login', { username: 'no_such_user', password: 'WrongPass123!' }],
       ['POST', '/api/auth/login', { username: 'parity_admin', password: 'WrongPass123!' }],
