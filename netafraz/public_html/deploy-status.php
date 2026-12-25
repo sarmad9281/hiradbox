@@ -24,6 +24,92 @@ $fields = [
     'cronRemovalRequired' => is_array($status) && !empty($status['cronRemovalRequired']),
 ];
 $escape = static fn (string $value): string => htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+
+/* --- تبدیل میلادی به شمسی (همان الگوریتم Support/Jalaali.php، به‌صورت موضعی) --- */
+function dsDiv(int $a, int $b): int
+{
+    return (int) ($a / $b);
+}
+function dsMod(int $a, int $b): int
+{
+    return $a - (int) ($a / $b) * $b;
+}
+/** @return array{leap:int,gy:int,march:int} */
+function dsJalCal(int $jy): array
+{
+    $breaks = [-61, 9, 38, 199, 426, 686, 756, 818, 1111, 1181, 1210, 1635, 2060, 2097, 2192, 2262, 2324, 2394, 2456, 3178];
+    $gy = $jy + 621;
+    $leapJ = -14;
+    $jp = $breaks[0];
+    $jm = 0;
+    $jump = 0;
+    $len = count($breaks);
+    for ($i = 1; $i < $len; $i++) {
+        $jm = $breaks[$i];
+        $jump = $jm - $jp;
+        if ($jy < $jm) {
+            break;
+        }
+        $leapJ = $leapJ + dsDiv($jump, 33) * 8 + dsDiv(dsMod($jump, 33), 4);
+        $jp = $jm;
+    }
+    $n = $jy - $jp;
+    $leapJ = $leapJ + dsDiv($n, 33) * 8 + dsDiv(dsMod($n, 33) + 3, 4);
+    if (dsMod($jump, 33) === 4 && $jump - $n === 4) {
+        $leapJ += 1;
+    }
+    $leapG = dsDiv($gy, 4) - dsDiv((dsDiv($gy, 100) + 1) * 3, 4) - 150;
+    $march = 20 + $leapJ - $leapG;
+    $adjusted = $n;
+    if ($jump - $n < 6) {
+        $adjusted = $n - $jump + dsDiv($jump + 4, 33) * 33;
+    }
+    $leap = dsMod(dsMod($adjusted + 1, 33) - 1, 4);
+    if ($leap === -1) {
+        $leap = 4;
+    }
+    return ['leap' => $leap, 'gy' => $gy, 'march' => $march];
+}
+function dsG2d(int $gy, int $gm, int $gd): int
+{
+    $d = dsDiv(($gy + dsDiv($gm - 8, 6) + 100100) * 1461, 4)
+        + dsDiv(153 * dsMod($gm + 9, 12) + 2, 5)
+        + $gd - 34840408;
+    return $d - dsDiv(dsDiv($gy + 100100 + dsDiv($gm - 8, 6), 100) * 3, 4) + 752;
+}
+/** @return array{jy:int,jm:int,jd:int} */
+function dsToJalaali(int $gy, int $gm, int $gd): array
+{
+    $jdn = dsG2d($gy, $gm, $gd);
+    // سال میلادی از روی روز ژولیانی (همان d2g در Support/Jalaali.php)
+    $j = 4 * $jdn + 139361631;
+    $j = $j + dsDiv(dsDiv(4 * $jdn + 183187720, 146097) * 3, 4) * 4 - 3908;
+    $i = dsDiv(dsMod($j, 1461), 4) * 5 + 308;
+    $gm2 = dsMod(dsDiv($i, 153), 12) + 1;
+    $gy2 = dsDiv($j, 1461) - 100100 + dsDiv(8 - $gm2, 6);
+    $jy = min($gy2 - 621, 3177);
+    $r = dsJalCal($jy);
+    $jdn1f = dsG2d($r['gy'], 3, $r['march']);
+    $k = $jdn - $jdn1f;
+    if ($k >= 0) {
+        if ($k <= 185) {
+            return ['jy' => $jy, 'jm' => 1 + dsDiv($k, 31), 'jd' => dsMod($k, 31) + 1];
+        }
+        $k -= 186;
+    } else {
+        $jy -= 1;
+        $k += 179;
+        if ($r['leap'] === 1) {
+            $k += 1;
+        }
+    }
+    return ['jy' => $jy, 'jm' => 7 + dsDiv($k, 30), 'jd' => dsMod($k, 30) + 1];
+}
+function dsFaDigits(string $value): string
+{
+    return strtr($value, ['0' => '۰', '1' => '۱', '2' => '۲', '3' => '۳', '4' => '۴', '5' => '۵', '6' => '۶', '7' => '۷', '8' => '۸', '9' => '۹']);
+}
+
 $labels = [
     'ok' => 'انتشار موفق',
     'already_installed' => 'این نسخه قبلاً نصب شده',
@@ -39,6 +125,16 @@ $result = $fields['result'];
 $label = $labels[$result] ?? 'انتشار کامل نشد؛ نسخه قبلی حفظ شده است';
 $version = $fields['tag'] !== '' ? $fields['tag'] : ($fields['sha'] !== '' ? $fields['sha'] : '—');
 $time = $fields['time'] !== '' ? $fields['time'] : '—';
+// زمان ذخیره‌شده UTC/ISO است؛ برای نمایش به وقت ایران (Asia/Tehran) و شمسی تبدیل می‌شود.
+$displayTime = $time;
+$timestamp = $fields['time'] !== '' ? strtotime($fields['time']) : false;
+if ($timestamp !== false) {
+    $dt = (new DateTimeImmutable('@' . $timestamp))->setTimezone(new DateTimeZone('Asia/Tehran'));
+    $j = dsToJalaali((int) $dt->format('Y'), (int) $dt->format('n'), (int) $dt->format('j'));
+    $displayTime = dsFaDigits(sprintf('%04d/%02d/%02d', $j['jy'], $j['jm'], $j['jd']))
+        . ' — ' . dsFaDigits($dt->format('H:i:s'))
+        . ' (به وقت ایران)';
+}
 $ok = in_array($result, ['ok', 'already_installed'], true);
 ?><!doctype html>
 <html lang="fa" dir="rtl">
@@ -61,7 +157,7 @@ $ok = in_array($result, ['ok', 'already_installed'], true);
   <div class="state"><?= $escape($label) ?></div>
   <dl>
     <dt>نسخه</dt><dd><?= $escape($version) ?></dd>
-    <dt>زمان آخرین نتیجه</dt><dd><?= $escape($time) ?></dd>
+    <dt>زمان آخرین نتیجه</dt><dd><?= $escape($displayTime) ?></dd>
     <dt>نیاز به حذف Cron موقت</dt><dd><?= $fields['cronRemovalRequired'] ? 'بله — پس از انتشار موفق، Cron را دستی حذف کن' : 'خیر' ?></dd>
   </dl>
   <?php if ($fields['cronRemovalRequired']): ?>
