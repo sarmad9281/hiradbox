@@ -400,6 +400,45 @@ describe('مشتریان و نرخ‌ها', () => {
     expect(invalid.status).toBe(422);
     expect(invalid.data.error.fields.coverWasteTiers).toContain('تکراری');
   });
+
+  it('سایزهای شیت روکش از مایگریشن می‌آیند و CRUD کامل دارند (قیمت اختیاری هر سایز)', async () => {
+    const admin = await client.setupAdmin();
+    const list = await client.request('/api/rates/cover-sizes', { cookie: admin.cookie });
+    expect(list.status).toBe(200);
+    const seeded = list.data.data as Array<{ widthMm: number; heightMm: number; pricePerSheetToman: number | null }>;
+    expect(seeded.length).toBeGreaterThanOrEqual(6);
+    expect(seeded.some((s) => s.widthMm === 350 && s.heightMm === 500)).toBe(true);
+    expect(seeded.every((s) => s.pricePerSheetToman === null)).toBe(true);
+
+    const created = await client.request('/api/rates/cover-sizes', {
+      method: 'POST',
+      cookie: admin.cookie,
+      csrf: admin.csrfToken,
+      body: { widthMm: 400, heightMm: 550, pricePerSheetToman: 25000 },
+    });
+    expect(created.status).toBe(201);
+    expect(created.data.data.pricePerSheetToman).toBe(25000);
+    const id = created.data.data.id as string;
+
+    const updated = await client.request(`/api/rates/cover-sizes/${id}`, {
+      method: 'PUT',
+      cookie: admin.cookie,
+      csrf: admin.csrfToken,
+      body: { widthMm: 400, heightMm: 550, pricePerSheetToman: null, active: false },
+    });
+    expect(updated.status).toBe(200);
+    expect(updated.data.data.pricePerSheetToman).toBeNull();
+    expect(updated.data.data.active).toBe(false);
+
+    const removed = await client.request(`/api/rates/cover-sizes/${id}`, {
+      method: 'DELETE',
+      cookie: admin.cookie,
+      csrf: admin.csrfToken,
+    });
+    expect(removed.status).toBe(200);
+    const after = await client.request('/api/rates/cover-sizes?includeInactive=1', { cookie: admin.cookie });
+    expect((after.data.data as Array<{ id: string }>).some((s) => s.id === id)).toBe(false);
+  });
 });
 
 describe('چرخه استعلام', () => {
@@ -424,6 +463,38 @@ describe('چرخه استعلام', () => {
     expect(detail.data.data.lidBoardRate.id).toBe(lidRate.data.data.id);
     expect(detail.data.data.result.pricing.boardCostToman).toBeGreaterThan(0);
   });
+  it('ذخیره استعلام بدون سایز صریح شیت روکش رد می‌شود؛ پیش‌نمایش بدون آن کار می‌کند', async () => {
+    const admin = await client.setupAdmin();
+    const rates = await seedRates(client, admin.cookie, admin.csrfToken);
+    const body = referenceQuoteBody(rates.customerId, rates.boardRateId, rates.coverRateId);
+    const noSize = { ...body, pricingOverrides: {} };
+
+    const preview = await client.request('/api/quotes/preview', {
+      method: 'POST',
+      cookie: admin.cookie,
+      csrf: admin.csrfToken,
+      body: noSize,
+    });
+    expect(preview.status).toBe(200);
+
+    const created = await client.request('/api/quotes', {
+      method: 'POST',
+      cookie: admin.cookie,
+      csrf: admin.csrfToken,
+      body: noSize,
+    });
+    expect(created.status).toBe(422);
+    expect(created.data.error.fields['pricingOverrides.cover.sheetWidthMm']).toBeTruthy();
+
+    const ok = await client.request('/api/quotes', {
+      method: 'POST',
+      cookie: admin.cookie,
+      csrf: admin.csrfToken,
+      body,
+    });
+    expect(ok.status).toBe(201);
+  });
+
   it('پیش‌نمایش، ایجاد، نهایی‌سازی و snapshot', async () => {
     const admin = await client.setupAdmin();
     const rates = await seedRates(client, admin.cookie, admin.csrfToken);
@@ -625,6 +696,7 @@ describe('چرخه استعلام', () => {
         fourColorPrintRatePerBoxToman: 4500,
         fourColorZincPricePerPlateToman: 1_000_000,
         baseBoard: { sheetLengthMm: 1760 },
+        cover: { sheetWidthMm: 500, sheetLengthMm: 700 },
       },
     };
     const preview = await client.request('/api/quotes/preview', {

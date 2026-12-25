@@ -819,6 +819,7 @@ final class QuoteRoutes
         $body = Util::parseBody($request->json());
         $settings = Settings::load($app->db);
         ['input' => $input] = self::parseQuoteFields($body, $settings);
+        QuoteService::assertCoverSheetSizeChosen($input['pricingOverrides'] ?? null);
         self::ensureCustomer($app, (string) $input['customerId']);
 
         $id = self::insertQuote($app, [
@@ -860,6 +861,7 @@ final class QuoteRoutes
         $body = Util::parseBody($request->json());
         $settings = Settings::load($app->db);
         ['input' => $input] = self::parseQuoteFields($body, $settings);
+        QuoteService::assertCoverSheetSizeChosen($input['pricingOverrides'] ?? null);
         self::ensureCustomer($app, (string) $input['customerId']);
 
         $app->db->run(
@@ -1127,6 +1129,13 @@ final class QuoteRoutes
             (int) $existing['quantity'],
             $settings['boardWasteTiers'],
         );
+        // استعلام‌های قدیمی بدون سایز صریح: سایز نرخ روکشِ جدید کپی می‌شود تا پیش‌نویس جدید ذخیره شود
+        $dupCover = is_array($input['pricingOverrides']['cover'] ?? null) ? $input['pricingOverrides']['cover'] : [];
+        if (!isset($dupCover['sheetWidthMm']) || !isset($dupCover['sheetLengthMm'])) {
+            $dupCover['sheetWidthMm'] = $cover['sheet_width_mm'];
+            $dupCover['sheetLengthMm'] = $cover['sheet_length_mm'];
+            $input['pricingOverrides']['cover'] = $dupCover;
+        }
         // نرخ‌ها و شرایط نسخهٔ جدید باید دوباره توسط پرسنل بررسی شوند
         $input['manualCostsConfirmed'] = false;
         $input['internalNote'] = 'کپی از ' . $existing['number'];

@@ -135,6 +135,17 @@ export function runEngine(
 export type QuoteCalculationInput = QuoteEngineInput;
 
 /** اعتبارسنجی منطقی ورودی‌های سفارش که در لایه schema انجام نمی‌شود */
+/** ذخیره استعلام (پیش‌نویس یا ویرایش) باید با سایز شیت روکشِ صریحِ انتخاب‌شده باشد؛
+ * پیش‌نمایش عمداً بدون این الزام است تا حین پر کردن فرم، اعداد زنده دیده شوند. */
+export function assertCoverSheetSizeChosen(overrides: QuotePricingOverrides | null | undefined): void {
+  const cover = overrides?.cover;
+  if (cover?.sheetWidthMm === undefined || cover?.sheetLengthMm === undefined) {
+    throw validationError('سایز شیت روکش انتخاب نشده است.', {
+      'pricingOverrides.cover.sheetWidthMm': 'سایز شیت روکش را انتخاب کنید.',
+    });
+  }
+}
+
 export function validateQuoteInput(input: QuoteCalculationInput): void {
   const fields: Record<string, string> = {};
   if (!(input.widthMm > 0)) fields.widthMm = 'عرض جعبه باید بزرگ‌تر از صفر باشد.';

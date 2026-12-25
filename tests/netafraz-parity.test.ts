@@ -171,6 +171,7 @@ const previewPayload = {
   profitPercent: 20,
   taxEnabled: true,
   taxPercent: 9,
+  pricingOverrides: { cover: { sheetWidthMm: 700, sheetLengthMm: 1000 } },
 };
 
 /** بدنهٔ caseهای ماتریس: JSON ساده یا بدنهٔ خام (JSON خراب) */

@@ -1,4 +1,4 @@
-import type { BoardRate, CoverKind, CoverRate, Customer, QuoteStatus, Role } from '../../shared/types';
+import type { BoardRate, CoverKind, CoverRate, CoverSheetSize, Customer, QuoteStatus, Role } from '../../shared/types';
 import { nowIso, uuid } from './util';
 import { ALL_PERMISSIONS } from '../../shared/permissions';
 import { parseStoredPermissions } from './access';
@@ -15,6 +15,16 @@ export interface BoardRateRow {
   effective_from: string;
   active: number;
   note: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CoverSheetSizeRow {
+  id: string;
+  width_mm: number;
+  height_mm: number;
+  price_per_sheet_toman: number | null;
+  active: number;
   created_at: string;
   updated_at: string;
 }
@@ -68,6 +78,18 @@ export function mapBoardRate(row: BoardRateRow): BoardRate {
     effectiveFrom: row.effective_from,
     active: row.active === 1,
     note: row.note,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+export function mapCoverSheetSize(row: CoverSheetSizeRow): CoverSheetSize {
+  return {
+    id: row.id,
+    widthMm: row.width_mm,
+    heightMm: row.height_mm,
+    pricePerSheetToman: row.price_per_sheet_toman ?? null,
+    active: row.active === 1,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };

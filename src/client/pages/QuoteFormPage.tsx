@@ -6,7 +6,7 @@ import { useToast } from '../lib/toast-hooks';
 import { useAuth } from '../lib/auth-hooks';
 import { hasPermission } from '../../shared/permissions';
 import { tierForQuantity } from '../../shared/pricing';
-import type { AppSettings, BoardRate, CoverRate, Customer, Paginated } from '../../shared/types';
+import type { AppSettings, BoardRate, CoverRate, CoverSheetSize, Customer, Paginated } from '../../shared/types';
 import type {
   QuoteMutationResponse,
   QuotePreviewResponse,
@@ -14,6 +14,7 @@ import type {
 } from '../../shared/api-types';
 import {
   COVER_KIND_LABELS,
+  coverSheetSizeLabel,
   formatNumber,
   formatToman,
 } from '../lib/format';
@@ -55,6 +56,7 @@ export default function QuoteFormPage() {
   const customersApi = useApi<Paginated<Customer>>('/customers?page=1&pageSize=100');
   const boardApi = useApi<BoardRate[]>('/rates/board');
   const coverApi = useApi<CoverRate[]>('/rates/cover');
+  const coverSizesApi = useApi<CoverSheetSize[]>('/rates/cover-sizes');
   const settingsApi = useApi<AppSettings>('/settings');
   const selectedWasteTier = tierForQuantity(
     form.quantity === '' ? 1 : form.quantity,
@@ -147,6 +149,45 @@ export default function QuoteFormPage() {
     [boardRates],
   );
 
+  const coverSheetSizes = useMemo(() => coverSizesApi.data ?? [], [coverSizesApi.data]);
+
+  // سایز انتخاب‌شده از روی ابعاد ذخیره‌شده در همین استعلام مشتق می‌شود (بدون پیش‌فرض پنهان)
+  const selectedCoverSizeId = useMemo(() => {
+    const w = form.ovCoverSheetWidthMm;
+    const h = form.ovCoverSheetLengthMm;
+    if (w === '' && h === '') return '';
+    const match = coverSheetSizes.find((s) => s.widthMm === w && s.heightMm === h);
+    return match ? match.id : 'custom';
+  }, [form.ovCoverSheetWidthMm, form.ovCoverSheetLengthMm, coverSheetSizes]);
+
+  const coverSizeOptions = useMemo(
+    () => [
+      ...coverSheetSizes.map((s) => ({
+        value: s.id,
+        label: `${coverSheetSizeLabel(s.widthMm, s.heightMm)} (${formatNumber(s.widthMm)}×${formatNumber(s.heightMm)} mm)${
+          s.pricePerSheetToman !== null ? ` — هر شیت ${formatToman(s.pricePerSheetToman)}` : ''
+        }`,
+      })),
+      { value: 'custom', label: 'سایز دلخواه (وارد کردن میلی‌متر)' },
+    ],
+    [coverSheetSizes],
+  );
+
+  const onCoverSizeSelect = (value: string) => {
+    if (value === '') {
+      update('ovCoverSheetWidthMm', '');
+      update('ovCoverSheetLengthMm', '');
+      update('ovCoverPricePerSheetToman', '');
+      return;
+    }
+    if (value === 'custom') return;
+    const size = coverSheetSizes.find((s) => s.id === value);
+    if (!size) return;
+    update('ovCoverSheetWidthMm', size.widthMm);
+    update('ovCoverSheetLengthMm', size.heightMm);
+    update('ovCoverPricePerSheetToman', size.pricePerSheetToman ?? '');
+  };
+
   const coverOptions = useMemo(
     () =>
       coverRates.map((rate) => ({
@@ -215,6 +256,9 @@ export default function QuoteFormPage() {
     if (!form.boardRateId) errors.boardRateId = 'نرخ مقوای کفی را انتخاب کنید.';
     if (!form.lidBoardRateId) errors.lidBoardRateId = 'نرخ مقوای در را انتخاب کنید.';
     if (!form.coverRateId) errors.coverRateId = 'نرخ روکش را انتخاب کنید.';
+    if (form.ovCoverSheetWidthMm === '' || form.ovCoverSheetLengthMm === '') {
+      errors['pricingOverrides.cover.sheetWidthMm'] = 'سایز شیت روکش را انتخاب کنید.';
+    }
     if (form.widthMm === '' || form.widthMm <= 0) errors.widthMm = 'عرض داخلی باید مثبت باشد.';
     if (form.lengthMm === '' || form.lengthMm <= 0) errors.lengthMm = 'طول داخلی باید مثبت باشد.';
     if (form.baseHeightMm === '' || form.baseHeightMm <= 0) errors.baseHeightMm = 'ارتفاع کفی باید مثبت باشد.';
@@ -547,9 +591,23 @@ export default function QuoteFormPage() {
                 <NumberField label="ضخامت مقوای در" value={form.ovLidBoardThicknessMm} onChange={(value) => update('ovLidBoardThicknessMm', value)} suffix="mm" error={fieldErrors['pricingOverrides.lidBoard.thicknessMm']} />
               </div>
               <div className="grid grid--3">
-                <NumberField label="عرض شیت روکش" value={form.ovCoverSheetWidthMm} onChange={(value) => update('ovCoverSheetWidthMm', value)} suffix="mm" integer error={fieldErrors['pricingOverrides.cover.sheetWidthMm']} hint="سایز رایج: ۳۵×۵۰ سانتی‌متر" />
-                <NumberField label="طول شیت روکش" value={form.ovCoverSheetLengthMm} onChange={(value) => update('ovCoverSheetLengthMm', value)} suffix="mm" integer error={fieldErrors['pricingOverrides.cover.sheetLengthMm']} />
-                <NumberField label="قیمت هر شیت روکش" value={form.ovCoverPricePerSheetToman} onChange={(value) => update('ovCoverPricePerSheetToman', value)} suffix="تومان" integer error={fieldErrors['pricingOverrides.cover.pricePerSheetToman']} hint="برای روکش غیرگلاسه" />
+                <SelectField
+                  label="سایز شیت روکش"
+                  value={selectedCoverSizeId}
+                  onChange={onCoverSizeSelect}
+                  options={coverSizeOptions}
+                  placeholder={coverSizesApi.loading ? 'در حال دریافت…' : 'انتخاب سایز شیت روکش'}
+                  required
+                  error={fieldErrors['pricingOverrides.cover.sheetWidthMm']}
+                  hint="سایز شیت همین سفارش را انتخاب کنید؛ پیش‌فرض خودکار وجود ندارد. سایزها در بخش «نرخ‌ها» ثبت می‌شوند."
+                />
+                {selectedCoverSizeId === 'custom' ? (
+                  <>
+                    <NumberField label="عرض شیت روکش" value={form.ovCoverSheetWidthMm} onChange={(value) => update('ovCoverSheetWidthMm', value)} suffix="mm" integer error={fieldErrors['pricingOverrides.cover.sheetWidthMm']} />
+                    <NumberField label="طول شیت روکش" value={form.ovCoverSheetLengthMm} onChange={(value) => update('ovCoverSheetLengthMm', value)} suffix="mm" integer error={fieldErrors['pricingOverrides.cover.sheetLengthMm']} />
+                  </>
+                ) : null}
+                <NumberField label="قیمت هر شیت روکش" value={form.ovCoverPricePerSheetToman} onChange={(value) => update('ovCoverPricePerSheetToman', value)} suffix="تومان" integer error={fieldErrors['pricingOverrides.cover.pricePerSheetToman']} hint="برای روکش غیرگلاسه؛ اگر سایز انتخابی قیمت مخصوص خودش را داشت خودکار پر می‌شود. خالی یعنی قیمت نرخ روکش." />
               </div>
             </fieldset>
 

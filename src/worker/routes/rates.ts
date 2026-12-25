@@ -3,7 +3,7 @@ import type { Env, AuthContext } from '../types';
 import { conflict, notFound, validationError } from '../../shared/errors';
 import { nowIso, uuid } from '../lib/util';
 import { Validator, parseBody } from '../lib/validation';
-import { mapBoardRate, mapCoverRate, writeAudit, type BoardRateRow, type CoverRateRow } from '../lib/db';
+import { mapBoardRate, mapCoverRate, mapCoverSheetSize, writeAudit, type BoardRateRow, type CoverRateRow, type CoverSheetSizeRow } from '../lib/db';
 import { requirePermission } from '../lib/access';
 
 type AppEnv = { Bindings: Env; Variables: { auth: AuthContext } };
@@ -496,6 +496,103 @@ rates.delete('/cover/:id', async (c) => {
     entityType: 'cover_rate',
     entityId: id,
     details: { title: existing.title },
+  });
+  return c.json({ ok: true, data: { deleted: true } });
+});
+
+/* ------------------------- سایزهای شیت روکش ------------------------ */
+
+function parseCoverSheetSizeFields(
+  body: Record<string, unknown>,
+  previous?: CoverSheetSizeRow,
+): { widthMm: number; heightMm: number; pricePerSheetToman: number | null; active: boolean } {
+  const v = new Validator(body);
+  const widthMm = v.number('widthMm', 'عرض شیت روکش', { required: true, min: 1, max: 5000, integer: true });
+  const heightMm = v.number('heightMm', 'طول شیت روکش', { required: true, min: 1, max: 5000, integer: true });
+  const priceRaw = body.pricePerSheetToman;
+  const pricePerSheetToman =
+    priceRaw === undefined
+      ? previous
+        ? (previous.price_per_sheet_toman ?? null)
+        : null
+      : priceRaw === null || priceRaw === ''
+        ? null
+        : v.number('pricePerSheetToman', 'قیمت هر شیت روکش', { min: 0, max: 1_000_000_000, integer: true }) ?? null;
+  const active = v.boolean('active') ?? (previous ? previous.active === 1 : true);
+  v.throwIfInvalid();
+  return { widthMm: widthMm!, heightMm: heightMm!, pricePerSheetToman, active };
+}
+
+rates.get('/cover-sizes', async (c) => {
+  assertViewer(c);
+  const includeInactive = c.req.query('includeInactive') === '1';
+  const rows = await c.env.DB.prepare(
+    `SELECT * FROM cover_sheet_sizes ${includeInactive ? '' : 'WHERE active = 1'} ORDER BY active DESC, width_mm ASC, height_mm ASC`,
+  ).all<CoverSheetSizeRow>();
+  return c.json({ ok: true, data: (rows.results ?? []).map(mapCoverSheetSize) });
+});
+
+rates.post('/cover-sizes', async (c) => {
+  const auth = assertEditor(c);
+  const body = parseBody(await c.req.json().catch(() => null));
+  const fields = parseCoverSheetSizeFields(body);
+  const id = uuid();
+  const timestamp = nowIso();
+  await c.env.DB.prepare(
+    `INSERT INTO cover_sheet_sizes (id, width_mm, height_mm, price_per_sheet_toman, active, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+  )
+    .bind(id, fields.widthMm, fields.heightMm, fields.pricePerSheetToman, fields.active ? 1 : 0, timestamp, timestamp)
+    .run();
+  await writeAudit(c.env.DB, {
+    actorId: auth.user.id,
+    actorName: auth.user.fullName,
+    action: 'cover_sheet_size.create',
+    entityType: 'cover_sheet_size',
+    entityId: id,
+    details: fields,
+  });
+  const row = await c.env.DB.prepare('SELECT * FROM cover_sheet_sizes WHERE id = ?').bind(id).first<CoverSheetSizeRow>();
+  return c.json({ ok: true, data: mapCoverSheetSize(row!) }, 201);
+});
+
+rates.put('/cover-sizes/:id', async (c) => {
+  const auth = assertEditor(c);
+  const id = c.req.param('id');
+  const existing = await c.env.DB.prepare('SELECT * FROM cover_sheet_sizes WHERE id = ?').bind(id).first<CoverSheetSizeRow>();
+  if (!existing) throw notFound('سایز شیت روکش یافت نشد.');
+  const body = parseBody(await c.req.json().catch(() => null));
+  const fields = parseCoverSheetSizeFields(body, existing);
+  await c.env.DB.prepare(
+    `UPDATE cover_sheet_sizes SET width_mm = ?, height_mm = ?, price_per_sheet_toman = ?, active = ?, updated_at = ? WHERE id = ?`,
+  )
+    .bind(fields.widthMm, fields.heightMm, fields.pricePerSheetToman, fields.active ? 1 : 0, nowIso(), id)
+    .run();
+  await writeAudit(c.env.DB, {
+    actorId: auth.user.id,
+    actorName: auth.user.fullName,
+    action: 'cover_sheet_size.update',
+    entityType: 'cover_sheet_size',
+    entityId: id,
+    details: fields,
+  });
+  const row = await c.env.DB.prepare('SELECT * FROM cover_sheet_sizes WHERE id = ?').bind(id).first<CoverSheetSizeRow>();
+  return c.json({ ok: true, data: mapCoverSheetSize(row!) });
+});
+
+rates.delete('/cover-sizes/:id', async (c) => {
+  const auth = assertEditor(c);
+  const id = c.req.param('id');
+  const existing = await c.env.DB.prepare('SELECT * FROM cover_sheet_sizes WHERE id = ?').bind(id).first<CoverSheetSizeRow>();
+  if (!existing) throw notFound('سایز شیت روکش یافت نشد.');
+  await c.env.DB.prepare('DELETE FROM cover_sheet_sizes WHERE id = ?').bind(id).run();
+  await writeAudit(c.env.DB, {
+    actorId: auth.user.id,
+    actorName: auth.user.fullName,
+    action: 'cover_sheet_size.delete',
+    entityType: 'cover_sheet_size',
+    entityId: id,
+    details: { widthMm: existing.width_mm, heightMm: existing.height_mm },
   });
   return c.json({ ok: true, data: { deleted: true } });
 });

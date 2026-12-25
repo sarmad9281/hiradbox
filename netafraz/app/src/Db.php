@@ -212,6 +212,19 @@ final class Db
         ];
     }
 
+    public static function mapCoverSheetSize(array $row): array
+    {
+        return [
+            'id' => $row['id'],
+            'widthMm' => $row['width_mm'],
+            'heightMm' => $row['height_mm'],
+            'pricePerSheetToman' => $row['price_per_sheet_toman'] ?? null,
+            'active' => (int) $row['active'] === 1,
+            'createdAt' => $row['created_at'],
+            'updatedAt' => $row['updated_at'],
+        ];
+    }
+
     /** شماره استعلام بعدی — UPDATE+SELECT در یک تراکنش (معادل RETURNING منبع) */
     public function nextQuoteNumber(string $jalaliYear): string
     {
