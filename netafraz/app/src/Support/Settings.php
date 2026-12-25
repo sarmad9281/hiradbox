@@ -368,7 +368,7 @@ final class Settings
             'contactWhatsappUrl' => self::contactValue($get('contact_whatsapp_url'), $defaults['contactWhatsappUrl']),
             'contactInstagramUrl' => self::contactValue($get('contact_instagram_url'), $defaults['contactInstagramUrl']),
             'contactTelegramUrl' => self::contactValue($get('contact_telegram_url'), $defaults['contactTelegramUrl']),
-            'contactWebsiteUrl' => self::contactValue($get('contact_website_url'), $defaults['contactWebsiteUrl'],
+            'contactWebsiteUrl' => self::contactValue($get('contact_website_url'), $defaults['contactWebsiteUrl']),
             'invoiceDetailEnabled' => in_array($get('invoice_detail_enabled'), ['1', 'true'], true),
             'invoiceShowBoard' => $get('invoice_show_board') === null ? $defaults['invoiceShowBoard'] : in_array($get('invoice_show_board'), ['1', 'true'], true),
             'invoiceShowCoverPaper' => $get('invoice_show_cover_paper') === null ? $defaults['invoiceShowCoverPaper'] : in_array($get('invoice_show_cover_paper'), ['1', 'true'], true),
