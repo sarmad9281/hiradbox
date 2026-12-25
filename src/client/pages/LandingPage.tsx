@@ -164,7 +164,10 @@ export default function LandingPage() {
           <span className="landing__logo" aria-hidden="true">هـ</span>
           <span>هیراد باکس</span>
         </div>
-        <Link to="/login" className="landing__login">ورود</Link>
+        <div className="landing__topbar-actions">
+          <a href="#landing-contact" className="landing__topbar-contact">تماس با ما</a>
+          <Link to="/login" className="landing__login">ورود</Link>
+        </div>
       </header>
 
       <main className="landing__main">
@@ -178,6 +181,7 @@ export default function LandingPage() {
             </p>
             <div className="landing__cta">
               <Link to="/login" className="landing__btn landing__btn--primary">ورود به سامانه</Link>
+              <a href="#landing-contact" className="landing__btn landing__btn--ghost">ارتباط با ما</a>
               <a href="#landing-features" className="landing__btn landing__btn--ghost">دیدن امکانات</a>
             </div>
           </div>
@@ -220,7 +224,7 @@ export default function LandingPage() {
         </section>
       </main>
 
-      <footer className="landing__footer landing-footer">
+      <footer className="landing__footer landing-footer" id="landing-contact">
         <div className="landing-footer__inner">
           {info.introText?.trim() ? <p className="landing-footer__intro">{info.introText}</p> : null}
           {info.footerText?.trim() ? <p className="landing-footer__copyright">{info.footerText}</p> : null}
