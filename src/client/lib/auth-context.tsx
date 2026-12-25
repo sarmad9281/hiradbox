@@ -1,5 +1,5 @@
 import { sessionRequest } from './session-request';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { AppSettings, SessionUser } from '../../shared/types';
 import { normalizePackageFlags, type PackageFlags } from '../../shared/packages';
@@ -15,6 +15,8 @@ const ALL_PACKAGES: PackageFlags = { base: true, customer: true, invoice: true, 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<SessionUser | null>(null);
   const [packages, setPackages] = useState<PackageFlags>(ALL_PACKAGES);
+  // حساب اصلی با هیچ پکیجی محدود نمی‌شود؛ همیشه همه بخش‌ها برایش باز است.
+  const primaryRef = useRef(false);
   const [loading, setLoading] = useState(true);
   const [connectionError, setConnectionError] = useState<ConnectionErrorInfo | null>(null);
   const [setupRequired, setSetupRequired] = useState(false);
@@ -25,6 +27,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
    * پیش‌فرض «همه فعال» می‌ماند.
    */
   const loadPackages = useCallback(async () => {
+    if (primaryRef.current) {
+      setPackages(ALL_PACKAGES);
+      return;
+    }
     try {
       const settings = await apiRequest<AppSettings>('/settings');
       setPackages(
@@ -49,16 +55,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setConnectionError(null);
     try {
       const me = await sessionRequest<MeResponse>('/auth/me');
+      primaryRef.current = me.user.isPrimary;
       setUser(me.user);
       setCsrfToken(me.csrfToken);
       setSetupRequired(false);
       await loadPackages();
     } catch (error) {
       if (error instanceof ApiError && error.code === 'UNAUTHORIZED') {
+        primaryRef.current = false;
         setUser(null);
         setCsrfToken(null);
-        setUser(null);
-        setCsrfToken(null);
+        setPackages(ALL_PACKAGES);
         try {
           const status = await sessionRequest<{ setupRequired: boolean }>('/auth/setup/status');
           setSetupRequired(status.setupRequired);
@@ -91,6 +98,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       body: { username, password },
     });
     setCsrfToken(data.csrfToken);
+    primaryRef.current = data.user.isPrimary;
     setUser(data.user);
     setConnectionError(null);
     setSetupRequired(false);
@@ -104,6 +112,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       body: { fullName, username, password },
     });
     setCsrfToken(data.csrfToken);
+    primaryRef.current = data.user.isPrimary;
     setUser(data.user);
     setConnectionError(null);
     setSetupRequired(false);
@@ -117,6 +126,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // خروج محلی در هر صورت انجام می‌شود
     }
     setCsrfToken(null);
+    primaryRef.current = false;
     setUser(null);
     setPackages(ALL_PACKAGES);
   }, []);

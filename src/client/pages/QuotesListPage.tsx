@@ -10,7 +10,7 @@ import { formatJalaliDate, formatNumber, formatToman, jalaliStringToIso } from '
 import { EmptyState, ErrorState, Loading, PageHeader, SelectField, StatusBadge, TextField } from '../components/ui';
 
 export default function QuotesListPage() {
-  const { user } = useAuth();
+  const { user, packages } = useAuth();
   const toast = useToast();
   const can = (permission: PermissionKey) => (user ? hasPermission(user, permission) : false);
   const [query, setQuery] = useState('');
@@ -58,7 +58,7 @@ export default function QuotesListPage() {
     <>
       <PageHeader
         title="استعلام‌ها"
-        subtitle="جست‌وجو با شماره استعلام، نام مشتری، تلفن و تاریخ"
+        subtitle={packages.customer ? 'جست‌وجو با شماره استعلام، نام مشتری، تلفن و تاریخ' : 'فهرست استعلام‌ها بر اساس وضعیت و تاریخ'}
         actions={
           <Link to="/quotes/new" className="btn btn--primary">
             ＋ استعلام جدید
@@ -68,13 +68,15 @@ export default function QuotesListPage() {
 
       <div className="card">
         <div className="grid grid--2">
-          <TextField
-            label="جست‌وجو"
-            value={query}
-            onChange={setQuery}
-            placeholder="شماره استعلام، نام مشتری یا تلفن…"
-            type="search"
-          />
+          {packages.customer ? (
+            <TextField
+              label="جست‌وجو"
+              value={query}
+              onChange={setQuery}
+              placeholder="شماره استعلام، نام مشتری یا تلفن…"
+              type="search"
+            />
+          ) : null}
           <SelectField
             label="وضعیت"
             value={status}
@@ -158,8 +160,8 @@ export default function QuotesListPage() {
                 <thead>
                   <tr>
                     <th>شماره</th>
-                    <th>مشتری</th>
-                    <th>تلفن</th>
+                    {packages.customer ? <th>مشتری</th> : null}
+                    {packages.customer ? <th>تلفن</th> : null}
                     <th>تیراژ</th>
                     <th>مبلغ نهایی</th>
                     <th>وضعیت</th>
@@ -173,8 +175,8 @@ export default function QuotesListPage() {
                       <td className="mono nowrap">
                         <Link to={`/quotes/${quote.id}`}>{quote.number}</Link>
                       </td>
-                      <td>{quote.customerName}</td>
-                      <td className="mono tiny">{quote.customerPhone ?? '—'}</td>
+                      {packages.customer ? <td>{quote.customerName}</td> : null}
+                      {packages.customer ? <td className="mono tiny">{quote.customerPhone ?? '—'}</td> : null}
                       <td className="num">{formatNumber(quote.quantity)}</td>
                       <td className="num">
                         {quote.finalTotalToman === null ? '—' : formatToman(quote.finalTotalToman)}

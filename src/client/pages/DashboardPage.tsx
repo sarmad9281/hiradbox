@@ -15,7 +15,7 @@ import { Alert, EmptyState, ErrorState, Loading, PageHeader, StatusBadge } from 
  */
 export default function DashboardPage() {
   const { data, loading, error, reload } = useApi<DashboardSummary>('/dashboard');
-  const { user } = useAuth();
+  const { user, packages } = useAuth();
   const can = (permission: Parameters<typeof hasPermission>[1]) => (user ? hasPermission(user, permission) : false);
 
   const canViewQuotes = can('view_quotes');
@@ -33,7 +33,7 @@ export default function DashboardPage() {
     statCards.push({ label: 'استعلام‌های امروز', value: data.todayQuotes });
     if (data.monthQuotes !== null) statCards.push({ label: 'استعلام‌های این ماه', value: data.monthQuotes });
   }
-  if (canViewCustomers && data.totalCustomers !== null) {
+  if (canViewCustomers && packages.customer && data.totalCustomers !== null) {
     statCards.push({
       label: 'مشتریان',
       value: data.totalCustomers,
@@ -52,7 +52,7 @@ export default function DashboardPage() {
     });
   }
 
-  const hasAnySection = canViewQuotes || canViewCustomers || canViewRates;
+  const hasAnySection = canViewQuotes || (canViewCustomers && packages.customer) || canViewRates;
 
   return (
     <>
@@ -148,7 +148,7 @@ export default function DashboardPage() {
                 <thead>
                   <tr>
                     <th>شماره</th>
-                    <th>مشتری</th>
+                    {packages.customer ? <th>مشتری</th> : null}
                     <th>تیراژ</th>
                     <th>مبلغ نهایی</th>
                     <th>وضعیت</th>
@@ -161,7 +161,7 @@ export default function DashboardPage() {
                       <td className="mono">
                         <Link to={`/quotes/${quote.id}`}>{quote.number}</Link>
                       </td>
-                      <td>{quote.customerName}</td>
+                      {packages.customer ? <td>{quote.customerName}</td> : null}
                       <td className="num">{formatNumber(quote.quantity)}</td>
                       <td className="num">{quote.finalTotalToman === null ? '—' : formatToman(quote.finalTotalToman)}</td>
                       <td>

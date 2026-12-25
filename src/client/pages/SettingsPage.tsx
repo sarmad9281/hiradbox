@@ -9,7 +9,7 @@ import { Alert, Button, CheckboxField, ErrorState, Loading, NumberField, PageHea
 import { formatJalaliDateTime } from '../lib/format';
 
 export default function SettingsPage() {
-  const { user, reloadPackages } = useAuth();
+  const { user, packages, reloadPackages } = useAuth();
   const { data, loading, error, reload } = useApi<AppSettings>('/settings');
   const toast = useToast();
   const [draft, setDraft] = useState<AppSettings | null>(null);
@@ -120,9 +120,11 @@ export default function SettingsPage() {
         title="تنظیمات پایه و قیمت‌گذاری"
         subtitle="پیش‌فرض‌های اولیهٔ فرم استعلام — فقط مدیر؛ مقادیر هر استعلام در خود فرم قابل ویرایش‌اند و نرخ‌های مقوا/روکش در بخش «نرخ‌ها» ثبت می‌شوند"
         actions={
-          <Link to="/audit" className="btn btn--sm">
-            گزارش تغییرات
-          </Link>
+          packages.professional ? (
+            <Link to="/audit" className="btn btn--sm">
+              گزارش تغییرات
+            </Link>
+          ) : undefined
         }
       />
 
@@ -140,7 +142,8 @@ export default function SettingsPage() {
               این بخش فقط در حساب اصلی دیده می‌شود. پکیج‌ها به‌ترتیب فعال می‌شوند: با فعال‌کردن پکیج کسب‌وکار
               (۴)، پکیج‌های پایه، مشتری و فاکتور خودکار فعال می‌شوند و پکیج کارگاهی ـ حرفه‌ای (۵) روی آن‌ها سوار
               می‌شود. برای نمایش دمو به مشتری، پکیج پایین‌تر را انتخاب کنید تا بخش‌های بالاتر در منو و صفحه‌ها
-              مخفی شوند؛ پیش‌فرض کارخانه، فعال بودن هر ۵ پکیج است.
+              برای کاربران غیراصلی مخفی شوند؛ حساب اصلی (مالک) با هیچ پکیجی محدود نمی‌شود و همه گزینه‌ها همیشه
+              برایش باز است. پیش‌فرض کارخانه، فعال بودن هر ۵ پکیج است.
             </p>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
               <CheckboxField
