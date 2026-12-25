@@ -1,4 +1,4 @@
-import { useState, type JSX } from 'react';
+import { useEffect, useState, type JSX } from 'react';
 import { Link } from 'react-router-dom';
 import { useApi } from '../lib/useApi';
 
@@ -160,6 +160,20 @@ export default function LandingPage() {
   ].filter((channel) => channel.url.trim() !== '');
   const phones = [info.phone1, info.phone2, info.phone3].map((phone) => phone.trim()).filter(Boolean);
   const [makerOpen, setMakerOpen] = useState(false);
+  // بستن پنل سازنده با Escape و قفل اسکرول پشت مودال
+  useEffect(() => {
+    if (!makerOpen) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setMakerOpen(false);
+    };
+    document.addEventListener('keydown', onKey);
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [makerOpen]);
   const makerChannels: { kind: ChannelKind; label: string; url: string; Icon: () => JSX.Element }[] = [
     { kind: 'telegram' as ChannelKind, label: 'تلگرام', url: info.makerTelegramUrl ?? '', Icon: TelegramIcon },
     { kind: 'whatsapp' as ChannelKind, label: 'واتساپ', url: info.makerWhatsappUrl ?? '', Icon: WhatsAppIcon },
@@ -256,20 +270,36 @@ export default function LandingPage() {
                 </svg>
               </button>
               {makerOpen ? (
-                <div className="landing-footer__maker-panel" role="dialog" aria-label="راه‌های ارتباطی سازنده">
-                  {makerChannels.length > 0 ? makerChannels.map(({ kind, label, url, Icon }) => (
-                    <a
-                      key={kind}
-                      className="landing-footer__maker-row"
-                      href={channelHref(kind, url)}
-                      target="_blank"
-                      rel="noreferrer noopener"
-                    >
-                      <span className={`landing-footer__maker-icon landing-footer__maker-icon--${kind}`} aria-hidden="true"><Icon /></span>
-                      <span className="landing-footer__maker-label">{label}</span>
-                      <span className="landing-footer__maker-url" dir="ltr">{channelDisplay(kind, url)}</span>
-                    </a>
-                  )) : <p className="landing-footer__maker-empty">راه‌های ارتباطی سازنده به‌زودی اعلام می‌شود.</p>}
+                <div className="landing-footer__maker-overlay" onClick={() => setMakerOpen(false)}>
+                  <div
+                    className="landing-footer__maker-modal"
+                    role="dialog"
+                    aria-modal="true"
+                    aria-label="ارتباط با سازنده"
+                    onClick={(event) => event.stopPropagation()}
+                  >
+                    <h3 className="landing-footer__maker-title">ارتباط با سازنده</h3>
+                    {makerChannels.length > 0 ? makerChannels.map(({ kind, label, url, Icon }) => (
+                      <a
+                        key={kind}
+                        className="landing-footer__maker-row"
+                        href={channelHref(kind, url)}
+                        target="_blank"
+                        rel="noreferrer noopener"
+                        aria-label={label}
+                        title={channelDisplay(kind, url)}
+                      >
+                        <span className={`landing-footer__maker-icon landing-footer__maker-icon--${kind}`} aria-hidden="true"><Icon /></span>
+                        <span className="landing-footer__maker-label">{label}</span>
+                        <span className="landing-footer__maker-arrow" aria-hidden="true">
+                          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="m14 6-6 6 6 6" /></svg>
+                        </span>
+                      </a>
+                    )) : <p className="landing-footer__maker-empty">راه‌های ارتباطی سازنده به‌زودی اعلام می‌شود.</p>}
+                    <button type="button" className="landing-footer__maker-close" onClick={() => setMakerOpen(false)}>
+                      بستن
+                    </button>
+                  </div>
                 </div>
               ) : null}
             </>
