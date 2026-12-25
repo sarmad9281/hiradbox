@@ -1834,7 +1834,7 @@ table.data td.actions {
   padding: 12px;
   border-radius: 20px;
   border: 1px solid rgba(255, 255, 255, 0.26);
-  background: rgba(9, 32, 52, 0.78);
+  background: rgba(9, 32, 52, 0.96);
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
   box-shadow: 0 26px 60px rgba(0, 0, 0, 0.45);
@@ -1943,8 +1943,8 @@ table.data td.actions {
 .landing__footer {
   display: block;
   padding: 0;
-  background: rgba(3, 16, 28, 0.42);
-  border-top: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(3, 16, 28, 0.78);
+  border-top: 1px solid rgba(255, 255, 255, 0.18);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
 }
