@@ -11,6 +11,7 @@ import { Loading } from './components/ui';
 import LoginPage from './pages/LoginPage';
 import SetupPage from './pages/SetupPage';
 import DashboardPage from './pages/DashboardPage';
+import LandingPage from './pages/LandingPage';
 
 const QuotesListPage = lazy(() => import('./pages/QuotesListPage'));
 const QuoteFormPage = lazy(() => import('./pages/QuoteFormPage'));
@@ -78,9 +79,15 @@ function AppRoutes() {
       <Route
         path="/"
         element={
-          <RequireAuth>
-            <DashboardPage />
-          </RequireAuth>
+          setupRequired ? (
+            <Navigate to="/setup" replace />
+          ) : user ? (
+            <RequireAuth>
+              <DashboardPage />
+            </RequireAuth>
+          ) : (
+            <LandingPage />
+          )
         }
       />
       <Route

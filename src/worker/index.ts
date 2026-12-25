@@ -15,6 +15,7 @@ import auditRoutes from './routes/audit';
 import accessRoutes from './routes/access';
 import projectProgressRoutes from './routes/project-progress';
 import healthRoutes from './routes/health';
+import { loadSettings } from './lib/settings';
 
 type AppEnv = { Bindings: Env; Variables: { auth: AuthContext } };
 
@@ -85,6 +86,22 @@ api.get('/', (c) =>
 
 api.route('/health', healthRoutes);
 api.route('/auth', authRoutes);
+
+// اطلاعات صفحه اول عمومی (جمله پایین صفحه و راه‌های ارتباطی) بدون ورود خوانده می‌شود؛
+// فقط همین پنج فیلد برمی‌گردد و هیچ داده داخلی دیگری فاش نمی‌شود.
+api.get('/public/site-info', async (c) => {
+  const settings = await loadSettings(c.env.DB);
+  return c.json({
+    ok: true,
+    data: {
+      footerText: settings.contactFooterText,
+      whatsappUrl: settings.contactWhatsappUrl,
+      instagramUrl: settings.contactInstagramUrl,
+      telegramUrl: settings.contactTelegramUrl,
+      websiteUrl: settings.contactWebsiteUrl,
+    },
+  });
+});
 
 /* ---------------------------- احراز هویت برای بقیه --------------------------- */
 

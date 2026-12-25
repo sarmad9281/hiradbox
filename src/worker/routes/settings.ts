@@ -167,6 +167,18 @@ settings.put('/', async (c) => {
   const companyAddress = v.string('companyAddress', 'آدرس شرکت', { max: 300 });
   const companyNationalId = v.string('companyNationalId', 'شناسه ملی', { max: 40 });
   const companyNote = v.string('companyNote', 'توضیح سربرگ', { max: 500 });
+  // راه‌های ارتباطی صفحه اول عمومی: فقط حساب اصلی تغییرشان می‌دهد و وجود کلید در بدنه
+  // یعنی مقدار جدید (حتی خالی برای حذف لینک)؛ نبودنش یعنی دست‌نخورده بماند.
+  const contactField = (field: string, label: string, previousValue: string, max: number): string => {
+    if (!auth.user.isPrimary) return previousValue;
+    if (!(field in body)) return previousValue;
+    return v.string(field, label, { max }) ?? '';
+  };
+  const contactFooterText = contactField('contactFooterText', 'جمله پایین صفحه اول', previous.contactFooterText, 120);
+  const contactWhatsappUrl = contactField('contactWhatsappUrl', 'لینک واتساپ', previous.contactWhatsappUrl, 400);
+  const contactInstagramUrl = contactField('contactInstagramUrl', 'لینک اینستاگرام', previous.contactInstagramUrl, 400);
+  const contactTelegramUrl = contactField('contactTelegramUrl', 'لینک تلگرام', previous.contactTelegramUrl, 400);
+  const contactWebsiteUrl = contactField('contactWebsiteUrl', 'لینک وب‌سایت', previous.contactWebsiteUrl, 400);
   const invoiceDetailEnabled = v.boolean('invoiceDetailEnabled') ?? previous.invoiceDetailEnabled;
   const invoiceShowBoard = v.boolean('invoiceShowBoard') ?? previous.invoiceShowBoard;
   const invoiceShowCoverPaper = v.boolean('invoiceShowCoverPaper') ?? previous.invoiceShowCoverPaper;
@@ -226,6 +238,11 @@ settings.put('/', async (c) => {
     companyAddress: companyAddress ?? '',
     companyNationalId: companyNationalId ?? '',
     companyNote: companyNote ?? '',
+    contactFooterText,
+    contactWhatsappUrl,
+    contactInstagramUrl,
+    contactTelegramUrl,
+    contactWebsiteUrl,
     invoiceDetailEnabled: invoiceDetailEnabled!,
     invoiceShowBoard: invoiceShowBoard!,
     invoiceShowCoverPaper: invoiceShowCoverPaper!,
