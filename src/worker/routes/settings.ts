@@ -176,6 +176,7 @@ settings.put('/', async (c) => {
   };
   const contactFooterText = contactField('contactFooterText', 'جمله بالای راه‌های ارتباطی', previous.contactFooterText, 300);
   const landingIntroText = contactField('landingIntroText', 'متن معرفی پایین صفحه اول', previous.landingIntroText, 600);
+  const landingContactButtonText = contactField('landingContactButtonText', 'متن گزینه ارتباط با ما', previous.landingContactButtonText, 80);
   const contactAddress = contactField('contactAddress', 'آدرس مجموعه', previous.contactAddress, 400);
   const contactPhone1 = contactField('contactPhone1', 'تلفن ۱', previous.contactPhone1, 40);
   const contactPhone2 = contactField('contactPhone2', 'تلفن ۲', previous.contactPhone2, 40);
@@ -245,6 +246,7 @@ settings.put('/', async (c) => {
     companyNote: companyNote ?? '',
     contactFooterText,
     landingIntroText,
+    landingContactButtonText,
     contactAddress,
     contactPhone1,
     contactPhone2,

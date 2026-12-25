@@ -217,6 +217,8 @@ export interface AppSettings {
   contactFooterText: string;
   /** متن معرفی بالای بخش تماس در پایین صفحه اول عمومی */
   landingIntroText: string;
+  /** متن گزینه «ارتباط با ما» در بالای صفحه اول عمومی؛ با کلیک روی آن راه‌های ارتباطی فوتر نمایش داده می‌شود (خالی یعنی پنهان شود) */
+  landingContactButtonText: string;
   /** آدرس مجموعه برای نمایش در پایین صفحه اول */
   contactAddress: string;
   /** شماره‌های تماس برای نمایش در پایین صفحه اول (خالی یعنی نمایش داده نشود) */

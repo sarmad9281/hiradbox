@@ -420,6 +420,7 @@ describe('مشتریان و نرخ‌ها', () => {
     expect(guest.status).toBe(200);
     expect(guest.data.data.footerText).toContain('۱۴۰۵ هیراد باکس');
     expect(guest.data.data.introText).toContain('۱۳۹۳');
+    expect(guest.data.data.contactButtonText).toBe('ارتباط با ما');
     expect(guest.data.data.address).toContain('ورامین');
     expect(guest.data.data.phone1).toBe('09337777987');
     expect(guest.data.data.whatsappUrl).toBe('');
@@ -433,6 +434,7 @@ describe('مشتریان و نرخ‌ها', () => {
         ...current.data.data,
         contactFooterText: '© ۱۴۰۵ هیراد باکس — تمامی حقوق محفوظ است.',
         landingIntroText: 'متن معرفی تازه هیراد.',
+        landingContactButtonText: 'گفتگو با هیراد',
         contactAddress: 'آدرس تازه مجموعه',
         contactPhone1: '09000000000',
         contactWhatsappUrl: 'https://wa.me/989121234567',
@@ -447,6 +449,7 @@ describe('مشتریان و نرخ‌ها', () => {
     const afterUpdate = await client.request('/api/public/site-info');
     expect(afterUpdate.data.data.footerText).toContain('تمامی حقوق محفوظ است');
     expect(afterUpdate.data.data.introText).toBe('متن معرفی تازه هیراد.');
+    expect(afterUpdate.data.data.contactButtonText).toBe('گفتگو با هیراد');
     expect(afterUpdate.data.data.address).toBe('آدرس تازه مجموعه');
     expect(afterUpdate.data.data.phone1).toBe('09000000000');
     expect(afterUpdate.data.data.telegramUrl).toBe('https://t.me/hiradbox');
@@ -465,6 +468,7 @@ describe('مشتریان و نرخ‌ها', () => {
         contactAddress: 'آدرس دستکاری',
         contactPhone1: '09999999999',
         landingIntroText: 'متن دستکاری',
+        landingContactButtonText: 'دستکاری',
       },
     });
     expect(hijack.status).toBe(200);
@@ -473,17 +477,19 @@ describe('مشتریان و نرخ‌ها', () => {
     expect(hijack.data.data.contactAddress).toBe('آدرس تازه مجموعه');
     expect(hijack.data.data.contactPhone1).toBe('09000000000');
     expect(hijack.data.data.landingIntroText).toBe('متن معرفی تازه هیراد.');
+    expect(hijack.data.data.landingContactButtonText).toBe('گفتگو با هیراد');
 
     // مالک می‌تواند یک لینک را خالی کند تا دیگر نمایش داده نشود.
     const cleared = await client.request('/api/settings', {
       method: 'PUT',
       cookie: admin.cookie,
       csrf: admin.csrfToken,
-      body: { ...updated.data.data, contactWhatsappUrl: '' },
+      body: { ...updated.data.data, contactWhatsappUrl: '', landingContactButtonText: '' },
     });
     expect(cleared.data.data.contactWhatsappUrl).toBe('');
     const afterClear = await client.request('/api/public/site-info');
     expect(afterClear.data.data.whatsappUrl).toBe('');
+    expect(afterClear.data.data.contactButtonText).toBe('');
   });
 
   it('مقادیر تماس تستی شخصی در دیتابیس با مشخصات کارفرما جایگزین می‌شوند', async () => {

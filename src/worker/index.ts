@@ -96,6 +96,7 @@ api.get('/public/site-info', async (c) => {
     data: {
       footerText: settings.contactFooterText,
       introText: settings.landingIntroText,
+      contactButtonText: settings.landingContactButtonText,
       address: settings.contactAddress,
       phone1: settings.contactPhone1,
       phone2: settings.contactPhone2,
