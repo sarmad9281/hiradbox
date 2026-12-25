@@ -24,6 +24,13 @@ describe('public deploy status page', () => {
     expect(source).not.toContain('password');
   });
 
+  it('shows the last-result time in Iran time as a Jalali date', () => {
+    expect(source).toContain("new DateTimeZone('Asia/Tehran')");
+    expect(source).toContain('(به وقت ایران)');
+    expect(source).toContain('dsToJalaali');
+    expect(source).toContain('dsFaDigits');
+  });
+
   it('tells the owner to remove the temporary Cron after success', () => {
     expect(source).toContain('انتشار با موفقیت انجام شده است');
     expect(source).toContain('job موقت را از DirectAdmin');
