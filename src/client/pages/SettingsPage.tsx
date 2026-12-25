@@ -193,15 +193,15 @@ export default function SettingsPage() {
               value={form.landingIntroText}
               onChange={(value) => update('landingIntroText', value)}
               rows={3}
-              hint="پاراگرافی که بالای بخش «راه‌های ارتباطی» در پایین صفحه اول دیده می‌شود."
+              hint="پاراگرافی که بالای راه‌های ارتباطی در پایین صفحه اول دیده می‌شود."
             />
             <div className="grid grid--2">
               <TextField
-                label="جمله بالای راه‌های ارتباطی (کپی‌رایت)"
+                label="جمله کپی‌رایت پایین صفحه اول"
                 value={form.contactFooterText}
                 onChange={(value) => update('contactFooterText', value)}
                 placeholder="© ۱۴۰۵ هیراد باکس — تمامی حقوق این وب‌سایت متعلق به … است."
-                hint="این جمله بالای عنوان «راه‌های ارتباطی» در پایین صفحه اول نمایش داده می‌شود."
+                hint="این جمله در پایین‌ترین بخش صفحه اول (خط کپی‌رایت) نمایش داده می‌شود."
               />
               <TextField
                 label="آدرس مجموعه"
