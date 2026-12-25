@@ -57,6 +57,11 @@ final class Settings
         'package_invoice_enabled',
         'package_business_enabled',
         'package_professional_enabled',
+        'contact_footer_text',
+        'contact_whatsapp_url',
+        'contact_instagram_url',
+        'contact_telegram_url',
+        'contact_website_url',
     ];
 
     public const LABELS = [
@@ -105,6 +110,11 @@ final class Settings
         'package_invoice_enabled' => 'پکیج فاکتور ـ خروجی چاپی',
         'package_business_enabled' => 'پکیج کسب‌وکار ـ ترکیبی',
         'package_professional_enabled' => 'پکیج کارگاهی ـ حرفه‌ای',
+        'contact_footer_text' => 'جمله پایین صفحه اول',
+        'contact_whatsapp_url' => 'لینک واتساپ',
+        'contact_instagram_url' => 'لینک اینستاگرام',
+        'contact_telegram_url' => 'لینک تلگرام',
+        'contact_website_url' => 'لینک وب‌سایت',
     ];
 
     public const DEFAULT_WASTE_TIERS = [
@@ -166,6 +176,11 @@ final class Settings
             'packageInvoiceEnabled' => true,
             'packageBusinessEnabled' => true,
             'packageProfessionalEnabled' => true,
+            'contactFooterText' => 'ارتباط با هیرادباکس',
+            'contactWhatsappUrl' => '',
+            'contactInstagramUrl' => '',
+            'contactTelegramUrl' => '',
+            'contactWebsiteUrl' => '',
             'updatedAt' => '1970-01-01T00:00:00.000Z',
         ];
     }
@@ -303,6 +318,11 @@ final class Settings
             'companyAddress' => $get('company_address') ?? $defaults['companyAddress'],
             'companyNationalId' => $get('company_national_id') ?? $defaults['companyNationalId'],
             'companyNote' => $get('company_note') ?? $defaults['companyNote'],
+            'contactFooterText' => $get('contact_footer_text') ?? $defaults['contactFooterText'],
+            'contactWhatsappUrl' => $get('contact_whatsapp_url') ?? $defaults['contactWhatsappUrl'],
+            'contactInstagramUrl' => $get('contact_instagram_url') ?? $defaults['contactInstagramUrl'],
+            'contactTelegramUrl' => $get('contact_telegram_url') ?? $defaults['contactTelegramUrl'],
+            'contactWebsiteUrl' => $get('contact_website_url') ?? $defaults['contactWebsiteUrl'],
             'invoiceDetailEnabled' => in_array($get('invoice_detail_enabled'), ['1', 'true'], true),
             'invoiceShowBoard' => $get('invoice_show_board') === null ? $defaults['invoiceShowBoard'] : in_array($get('invoice_show_board'), ['1', 'true'], true),
             'invoiceShowCoverPaper' => $get('invoice_show_cover_paper') === null ? $defaults['invoiceShowCoverPaper'] : in_array($get('invoice_show_cover_paper'), ['1', 'true'], true),
@@ -363,6 +383,11 @@ final class Settings
             'company_address' => (string) $settings['companyAddress'],
             'company_national_id' => (string) $settings['companyNationalId'],
             'company_note' => (string) $settings['companyNote'],
+            'contact_footer_text' => (string) ($settings['contactFooterText'] ?? ''),
+            'contact_whatsapp_url' => (string) ($settings['contactWhatsappUrl'] ?? ''),
+            'contact_instagram_url' => (string) ($settings['contactInstagramUrl'] ?? ''),
+            'contact_telegram_url' => (string) ($settings['contactTelegramUrl'] ?? ''),
+            'contact_website_url' => (string) ($settings['contactWebsiteUrl'] ?? ''),
             'invoice_detail_enabled' => ($settings['invoiceDetailEnabled'] ?? false) ? '1' : '0',
             'invoice_show_board' => ($settings['invoiceShowBoard'] ?? false) ? '1' : '0',
             'invoice_show_cover_paper' => ($settings['invoiceShowCoverPaper'] ?? false) ? '1' : '0',

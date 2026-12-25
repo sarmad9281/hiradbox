@@ -412,6 +412,61 @@ describe('مشتریان و نرخ‌ها', () => {
     expect(hijack.data.data.packageProfessionalEnabled).toBe(true);
   });
 
+  it('اطلاعات تماس صفحه اول عمومی است و فقط حساب اصلی تغییرش می‌دهد', async () => {
+    const admin = await client.setupAdmin();
+
+    // بدون ورود هم خوانده می‌شود و فقط همان پنج فیلد عمومی را برمی‌گرداند.
+    const guest = await client.request('/api/public/site-info');
+    expect(guest.status).toBe(200);
+    expect(guest.data.data.footerText).toBe('ارتباط با هیرادباکس');
+    expect(guest.data.data.whatsappUrl).toBe('');
+
+    const current = await client.request('/api/settings', { cookie: admin.cookie });
+    const updated = await client.request('/api/settings', {
+      method: 'PUT',
+      cookie: admin.cookie,
+      csrf: admin.csrfToken,
+      body: {
+        ...current.data.data,
+        contactFooterText: 'با ما در تماس باشید',
+        contactWhatsappUrl: 'https://wa.me/989121234567',
+        contactInstagramUrl: 'https://instagram.com/hiradbox',
+        contactTelegramUrl: 'https://t.me/hiradbox',
+        contactWebsiteUrl: 'https://hiradbox2.ir',
+      },
+    });
+    expect(updated.status).toBe(200);
+    expect(updated.data.data.contactWhatsappUrl).toBe('https://wa.me/989121234567');
+
+    const afterUpdate = await client.request('/api/public/site-info');
+    expect(afterUpdate.data.data.footerText).toBe('با ما در تماس باشید');
+    expect(afterUpdate.data.data.telegramUrl).toBe('https://t.me/hiradbox');
+
+    // مدیر غیراصلی نمی‌تواند راه‌های ارتباطی را عوض کند.
+    const other = await client.createAdminWith(admin, 'contactadmin', ['manage_settings']);
+    const otherView = await client.request('/api/settings', { cookie: other.cookie });
+    const hijack = await client.request('/api/settings', {
+      method: 'PUT',
+      cookie: other.cookie,
+      csrf: other.csrfToken,
+      body: { ...otherView.data.data, contactWhatsappUrl: 'https://wa.me/10000000000', contactFooterText: 'دستکاری' },
+    });
+    expect(hijack.status).toBe(200);
+    expect(hijack.data.data.contactWhatsappUrl).toBe('https://wa.me/989121234567');
+    expect(hijack.data.data.contactFooterText).toBe('با ما در تماس باشید');
+
+    // مالک می‌تواند یک لینک را خالی کند تا دیگر نمایش داده نشود.
+    const cleared = await client.request('/api/settings', {
+      method: 'PUT',
+      cookie: admin.cookie,
+      csrf: admin.csrfToken,
+      body: { ...updated.data.data, contactWhatsappUrl: '' },
+    });
+    expect(cleared.data.data.contactWhatsappUrl).toBe('');
+    const afterClear = await client.request('/api/public/site-info');
+    expect(afterClear.data.data.whatsappUrl).toBe('');
+  });
+
   it('تنظیمات فقط با مدیر تغییر می‌کند و audit می‌شود', async () => {
     const admin = await client.setupAdmin();
     const current = await client.request('/api/settings', { cookie: admin.cookie });

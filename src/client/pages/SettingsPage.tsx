@@ -181,6 +181,54 @@ export default function SettingsPage() {
           </div>
         ) : null}
 
+        {user?.isPrimary ? (
+          <div className="card">
+            <h2 className="card__title">صفحه اول و راه‌های ارتباطی</h2>
+            <p className="card__subtitle">
+              این اطلاعات در صفحه اول عمومی سایت (بدون ورود) نمایش داده می‌شود و فقط حساب اصلی می‌تواند
+              تغییرشان دهد. جمله پایین صفحه با کلیک کاربر، راه‌های ارتباطی را باز می‌کند؛ لینک خالی نمایش
+              داده نمی‌شود.
+            </p>
+            <div className="grid grid--2">
+              <TextField
+                label="جمله پایین صفحه اول"
+                value={form.contactFooterText}
+                onChange={(value) => update('contactFooterText', value)}
+                placeholder="ارتباط با هیرادباکس"
+                hint="متن دکمه/جمله‌ای که پایین صفحه اول دیده می‌شود و با کلیک روی آن راه‌های ارتباطی باز می‌شود."
+              />
+              <TextField
+                label="لینک واتساپ"
+                value={form.contactWhatsappUrl}
+                onChange={(value) => update('contactWhatsappUrl', value)}
+                placeholder="https://wa.me/989121234567"
+                dir="ltr"
+              />
+              <TextField
+                label="لینک اینستاگرام"
+                value={form.contactInstagramUrl}
+                onChange={(value) => update('contactInstagramUrl', value)}
+                placeholder="https://instagram.com/…"
+                dir="ltr"
+              />
+              <TextField
+                label="لینک تلگرام"
+                value={form.contactTelegramUrl}
+                onChange={(value) => update('contactTelegramUrl', value)}
+                placeholder="https://t.me/…"
+                dir="ltr"
+              />
+              <TextField
+                label="لینک وب‌سایت"
+                value={form.contactWebsiteUrl}
+                onChange={(value) => update('contactWebsiteUrl', value)}
+                placeholder="https://hiradbox2.ir"
+                dir="ltr"
+              />
+            </div>
+          </div>
+        ) : null}
+
         <div className="card">
           <h2 className="card__title">ثابت‌های فرمول ابعاد</h2>
           <div className="grid grid--3">

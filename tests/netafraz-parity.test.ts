@@ -241,6 +241,7 @@ d('parity: D1 (wrangler) vs PHP (MariaDB)', () => {
       ['POST', '/api/auth/login', { raw: '[]' }],
       ['POST', '/api/quotes/preview', {}],
       ['GET', '/api/settings'],
+      ['GET', '/api/public/site-info'],
       ['GET', '/api/audit'],
       ['GET', '/api/users'],
       ['GET', '/api/access/summary'],

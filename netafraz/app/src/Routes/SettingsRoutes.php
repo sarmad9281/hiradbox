@@ -25,6 +25,20 @@ final class SettingsRoutes
     {
         $router->get('/api/settings', static fn (App $a, Request $r, array $p) => self::get($a));
         $router->put('/api/settings', static fn (App $a, Request $r, array $p) => self::put($a, $r));
+        // اطلاعات صفحه اول عمومی بدون ورود (معادل api.get('/public/site-info') در منبع)
+        $router->get('/api/public/site-info', static fn (App $a, Request $r, array $p) => self::publicSiteInfo($a));
+    }
+
+    private static function publicSiteInfo(App $app): Response
+    {
+        $settings = Settings::load($app->db);
+        return Response::json(['ok' => true, 'data' => [
+            'footerText' => $settings['contactFooterText'],
+            'whatsappUrl' => $settings['contactWhatsappUrl'],
+            'instagramUrl' => $settings['contactInstagramUrl'],
+            'telegramUrl' => $settings['contactTelegramUrl'],
+            'websiteUrl' => $settings['contactWebsiteUrl'],
+        ]]);
     }
 
     private static function get(App $app): Response
@@ -83,6 +97,21 @@ final class SettingsRoutes
         $companyAddress = $v->string('companyAddress', 'آدرس شرکت', ['max' => 300]);
         $companyNationalId = $v->string('companyNationalId', 'شناسه ملی', ['max' => 40]);
         $companyNote = $v->string('companyNote', 'توضیح سربرگ', ['max' => 500]);
+        // راه‌های ارتباطی صفحه اول: فقط حساب اصلی؛ وجود کلید در بدنه یعنی مقدار جدید (حتی خالی).
+        $contactField = static function (string $field, string $label, string $previousValue, int $max) use ($v, $body, $auth): string {
+            if (($auth['user']['isPrimary'] ?? false) !== true) {
+                return $previousValue;
+            }
+            if (!array_key_exists($field, $body)) {
+                return $previousValue;
+            }
+            return $v->string($field, $label, ['max' => $max]) ?? '';
+        };
+        $contactFooterText = $contactField('contactFooterText', 'جمله پایین صفحه اول', $previous['contactFooterText'], 120);
+        $contactWhatsappUrl = $contactField('contactWhatsappUrl', 'لینک واتساپ', $previous['contactWhatsappUrl'], 400);
+        $contactInstagramUrl = $contactField('contactInstagramUrl', 'لینک اینستاگرام', $previous['contactInstagramUrl'], 400);
+        $contactTelegramUrl = $contactField('contactTelegramUrl', 'لینک تلگرام', $previous['contactTelegramUrl'], 400);
+        $contactWebsiteUrl = $contactField('contactWebsiteUrl', 'لینک وب‌سایت', $previous['contactWebsiteUrl'], 400);
         $invoiceDetailEnabled = $v->boolean('invoiceDetailEnabled') ?? $previous['invoiceDetailEnabled'];
         $invoiceShowBoard = $v->boolean('invoiceShowBoard') ?? $previous['invoiceShowBoard'];
         $invoiceShowCoverPaper = $v->boolean('invoiceShowCoverPaper') ?? $previous['invoiceShowCoverPaper'];
@@ -134,6 +163,11 @@ final class SettingsRoutes
             'companyAddress' => $companyAddress ?? '',
             'companyNationalId' => $companyNationalId ?? '',
             'companyNote' => $companyNote ?? '',
+            'contactFooterText' => $contactFooterText,
+            'contactWhatsappUrl' => $contactWhatsappUrl,
+            'contactInstagramUrl' => $contactInstagramUrl,
+            'contactTelegramUrl' => $contactTelegramUrl,
+            'contactWebsiteUrl' => $contactWebsiteUrl,
             'invoiceDetailEnabled' => $invoiceDetailEnabled,
             'invoiceShowBoard' => $invoiceShowBoard,
             'invoiceShowCoverPaper' => $invoiceShowCoverPaper,

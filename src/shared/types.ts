@@ -213,6 +213,16 @@ export interface AppSettings {
   packageBusinessEnabled: boolean;
   /** پکیج ۵ ـ کارگاهی (حرفه‌ای)؛ روی پکیج ترکیبی سوار می‌شود */
   packageProfessionalEnabled: boolean;
+  /** جمله پایین صفحه اول عمومی؛ با کلیک روی آن راه‌های ارتباطی باز می‌شود (فقط مالک ویرایش می‌کند) */
+  contactFooterText: string;
+  /** لینک واتساپ برای صفحه اول عمومی؛ خالی یعنی نمایش داده نشود */
+  contactWhatsappUrl: string;
+  /** لینک اینستاگرام */
+  contactInstagramUrl: string;
+  /** لینک تلگرام */
+  contactTelegramUrl: string;
+  /** لینک وب‌سایت */
+  contactWebsiteUrl: string;
   updatedAt: string;
 }
 

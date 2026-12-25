@@ -48,6 +48,11 @@ export const SETTING_KEYS = [
   'package_invoice_enabled',
   'package_business_enabled',
   'package_professional_enabled',
+  'contact_footer_text',
+  'contact_whatsapp_url',
+  'contact_instagram_url',
+  'contact_telegram_url',
+  'contact_website_url',
 ] as const;
 
 export type SettingKey = (typeof SETTING_KEYS)[number];
@@ -98,6 +103,11 @@ export const SETTING_LABELS: Record<SettingKey, string> = {
   package_invoice_enabled: 'پکیج فاکتور ـ خروجی چاپی',
   package_business_enabled: 'پکیج کسب‌وکار ـ ترکیبی',
   package_professional_enabled: 'پکیج کارگاهی ـ حرفه‌ای',
+  contact_footer_text: 'جمله پایین صفحه اول',
+  contact_whatsapp_url: 'لینک واتساپ',
+  contact_instagram_url: 'لینک اینستاگرام',
+  contact_telegram_url: 'لینک تلگرام',
+  contact_website_url: 'لینک وب‌سایت',
 };
 
 export const DEFAULT_COVER_WASTE_TIERS: QuantityPercentTier[] = [
@@ -157,6 +167,11 @@ export const DEFAULT_SETTINGS: AppSettings = {
   packageInvoiceEnabled: true,
   packageBusinessEnabled: true,
   packageProfessionalEnabled: true,
+  contactFooterText: 'ارتباط با هیرادباکس',
+  contactWhatsappUrl: '',
+  contactInstagramUrl: '',
+  contactTelegramUrl: '',
+  contactWebsiteUrl: '',
   updatedAt: new Date(0).toISOString(),
 };
 
@@ -292,6 +307,11 @@ export function settingsFromRows(rows: { key: string; value: string; updated_at:
     companyAddress: get('company_address') ?? DEFAULT_SETTINGS.companyAddress,
     companyNationalId: get('company_national_id') ?? DEFAULT_SETTINGS.companyNationalId,
     companyNote: get('company_note') ?? DEFAULT_SETTINGS.companyNote,
+    contactFooterText: get('contact_footer_text') ?? DEFAULT_SETTINGS.contactFooterText,
+    contactWhatsappUrl: get('contact_whatsapp_url') ?? DEFAULT_SETTINGS.contactWhatsappUrl,
+    contactInstagramUrl: get('contact_instagram_url') ?? DEFAULT_SETTINGS.contactInstagramUrl,
+    contactTelegramUrl: get('contact_telegram_url') ?? DEFAULT_SETTINGS.contactTelegramUrl,
+    contactWebsiteUrl: get('contact_website_url') ?? DEFAULT_SETTINGS.contactWebsiteUrl,
     invoiceDetailEnabled: get('invoice_detail_enabled') === '1' || get('invoice_detail_enabled') === 'true',
     invoiceShowBoard: get('invoice_show_board') === undefined ? DEFAULT_SETTINGS.invoiceShowBoard : get('invoice_show_board') === '1' || get('invoice_show_board') === 'true',
     invoiceShowCoverPaper: get('invoice_show_cover_paper') === undefined ? DEFAULT_SETTINGS.invoiceShowCoverPaper : get('invoice_show_cover_paper') === '1' || get('invoice_show_cover_paper') === 'true',
@@ -346,6 +366,11 @@ export function settingsToRowValues(settings: AppSettings): Record<SettingKey, s
     company_address: settings.companyAddress,
     company_national_id: settings.companyNationalId,
     company_note: settings.companyNote,
+    contact_footer_text: settings.contactFooterText,
+    contact_whatsapp_url: settings.contactWhatsappUrl,
+    contact_instagram_url: settings.contactInstagramUrl,
+    contact_telegram_url: settings.contactTelegramUrl,
+    contact_website_url: settings.contactWebsiteUrl,
     invoice_detail_enabled: settings.invoiceDetailEnabled ? '1' : '0',
     invoice_show_board: settings.invoiceShowBoard ? '1' : '0',
     invoice_show_cover_paper: settings.invoiceShowCoverPaper ? '1' : '0',
