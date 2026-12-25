@@ -19,6 +19,8 @@ export function parseNumericInput(value: string): number | null {
   const normalized = value
     .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
     .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+    // جداکننده اعشار فارسی/عربی (ممیز روی صفحه‌کلید فارسی)
+    .replace(/٫/g, '.')
     .replace(/[,٬\s]/g, '')
     .trim();
   if (normalized === '') return null;

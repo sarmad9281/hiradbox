@@ -99,6 +99,19 @@ export default function QuoteDetailPage() {
     });
   };
 
+  const remove = async () => {
+    if (!window.confirm(`استعلام ${quote.number} برای همیشه حذف شود؟ این کار قابل برگشت نیست.`)) return;
+    setPending('delete');
+    try {
+      await api.delete(`/quotes/${quote.id}`);
+      toast.success('استعلام حذف شد.');
+      navigate('/quotes');
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : 'حذف استعلام ناموفق بود.');
+      setPending(null);
+    }
+  };
+
   const duplicate = async () => {
     setPending('duplicate');
     try {
@@ -389,6 +402,11 @@ export default function QuoteDetailPage() {
                     لغو استعلام
                   </button>
                 ) : null}
+                {can('delete_quotes') ? (
+                  <button type="button" className="btn btn--danger" onClick={() => void remove()} disabled={pending !== null}>
+                    {pending === 'delete' ? 'در حال حذف…' : 'حذف استعلام'}
+                  </button>
+                ) : null}
               </div>
             </div>
           ) : (
@@ -407,6 +425,11 @@ export default function QuoteDetailPage() {
                     disabled={pending !== null}
                   >
                     لغو استعلام
+                  </button>
+                ) : null}
+                {can('delete_quotes') ? (
+                  <button type="button" className="btn btn--danger" onClick={() => void remove()} disabled={pending !== null}>
+                    {pending === 'delete' ? 'در حال حذف…' : 'حذف استعلام'}
                   </button>
                 ) : null}
               </div>

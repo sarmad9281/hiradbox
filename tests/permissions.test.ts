@@ -36,8 +36,8 @@ async function seedQuote() {
   return { primary, rates, quoteId: created.data.data.quote.id as string };
 }
 
-describe('فهرست ۱۴ مجوز', () => {
-  it('دقیقاً همان ۱۴ کلید خواسته‌شده را دارد', () => {
+describe('فهرست ۱۵ مجوز', () => {
+  it('دقیقاً همان ۱۵ کلید خواسته‌شده را دارد', () => {
     expect(ALL_PERMISSIONS).toEqual([
       'manage_users',
       'view_customers',
@@ -49,12 +49,13 @@ describe('فهرست ۱۴ مجوز', () => {
       'edit_drafts',
       'finalize_quotes',
       'cancel_quotes',
+      'delete_quotes',
       'print_customer_quote',
       'view_workshop_analysis',
       'view_audit',
       'manage_settings',
     ]);
-    expect(PERMISSIONS).toHaveLength(14);
+    expect(PERMISSIONS).toHaveLength(15);
   });
 
   it('«کنترل دسترسی» مجوز قابل واگذاری نیست', () => {
@@ -538,6 +539,29 @@ describe('۱۰ تا ۱۶ — استعلام‌ها و تفکیک اطلاعات'
     expect(cancel.status).toBe(403);
   });
 
+  it('حذف کامل استعلام: بدون مجوز ۴۰۳، با مجوز حذف می‌شود و دیگر یافت نمی‌شود', async () => {
+    const { primary, quoteId } = await seedQuote();
+    const manager = await client.createAdminWith(primary, 'qdeluser', ['view_quotes', 'cancel_quotes']);
+
+    const blocked = await client.request(`/api/quotes/${quoteId}`, {
+      method: 'DELETE',
+      cookie: manager.cookie,
+      csrf: manager.csrfToken,
+    });
+    expect(blocked.status).toBe(403);
+
+    const removed = await client.request(`/api/quotes/${quoteId}`, {
+      method: 'DELETE',
+      cookie: primary.cookie,
+      csrf: primary.csrfToken,
+    });
+    expect(removed.status).toBe(200);
+    expect(removed.data.data.deleted).toBe(true);
+
+    const gone = await client.request(`/api/quotes/${quoteId}`, { cookie: primary.cookie });
+    expect(gone.status).toBe(404);
+  });
+
   it('۱۵) فاقد print_customer_quote به چاپ مشتری دسترسی ندارد', async () => {
     const { primary, quoteId } = await seedQuote();
     const manager = await client.createAdminWith(primary, 'q6user', ['view_quotes']);
@@ -884,7 +908,7 @@ describe('۲۱ — داشبورد مجوزمحور', () => {
 });
 
 describe('۲۳ — مجوزهای پیش‌فرض مدیر تازه‌ساخته‌شده', () => {
-  /** مدیر تازه دقیقاً ۱۳ مجوز دارد: همه به‌جز manage_users */
+  /** مدیر تازه دقیقاً ۱۴ مجوز دارد: همه به‌جز manage_users */
   const EXPECTED: (typeof ALL_PERMISSIONS)[number][] = [
     'view_customers',
     'manage_customers',
@@ -895,6 +919,7 @@ describe('۲۳ — مجوزهای پیش‌فرض مدیر تازه‌ساخته
     'edit_drafts',
     'finalize_quotes',
     'cancel_quotes',
+    'delete_quotes',
     'print_customer_quote',
     'view_workshop_analysis',
     'view_audit',
@@ -905,8 +930,8 @@ describe('۲۳ — مجوزهای پیش‌فرض مدیر تازه‌ساخته
     expect(DEFAULT_ADMIN_EXCLUDED).toEqual(['manage_users']);
   });
 
-  it('فهرست پیش‌فرض دقیقاً ۱۳ مجوز است (همه به‌جز manage_users)', () => {
-    expect(DEFAULT_ADMIN_PERMISSIONS).toHaveLength(13);
+  it('فهرست پیش‌فرض دقیقاً ۱۴ مجوز است (همه به‌جز manage_users)', () => {
+    expect(DEFAULT_ADMIN_PERMISSIONS).toHaveLength(14);
     expect([...DEFAULT_ADMIN_PERMISSIONS].sort()).toEqual([...EXPECTED].sort());
     // ترتیب رسمی فهرست حفظ می‌شود
     expect(DEFAULT_ADMIN_PERMISSIONS).toEqual(ALL_PERMISSIONS.filter((p) => p !== 'manage_users'));

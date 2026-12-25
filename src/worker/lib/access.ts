@@ -94,6 +94,7 @@ function messageFor(permission: PermissionKey): string {
     edit_drafts: 'ویرایش پیش‌نویس برای شما مجاز نشده است.',
     finalize_quotes: 'نهایی‌سازی استعلام برای شما مجاز نشده است.',
     cancel_quotes: 'لغو استعلام برای شما مجاز نشده است.',
+  delete_quotes: 'حذف استعلام برای شما مجاز نشده است.',
     print_customer_quote: 'چاپ پیش‌فاکتور مشتری برای شما مجاز نشده است.',
     view_workshop_analysis: 'مشاهده تحلیل کارگاه برای شما مجاز نشده است.',
     view_audit: 'مشاهده گزارش فعالیت‌ها برای شما مجاز نشده است.',

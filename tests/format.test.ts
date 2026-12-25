@@ -10,6 +10,7 @@ import {
   toJalaliParts,
   toPersianDigits,
 } from '../src/shared/jalali';
+import { parseNumericInput } from '../src/client/lib/format';
 
 describe('قالب‌بندی اعداد', () => {
   it('جداکننده هزارگان و ارقام فارسی', () => {
@@ -65,5 +66,24 @@ describe('تاریخ شمسی', () => {
     expect(parts.hour).toBe(0);
     expect(parts.minute).toBe(0);
     expect(formatJalaliDateTime('2026-03-20T20:30:00.000Z')).toBe('۱۴۰۵/۰۱/۰۱ - ۰۰:۰۰');
+  });
+});
+
+describe('تبدیل ورودی عددی کاربر', () => {
+  it('ممیز اعشار لاتین و فارسی پذیرفته می‌شود', () => {
+    expect(parseNumericInput('12.5')).toBe(12.5);
+    expect(parseNumericInput('۱۲٫۵')).toBe(12.5);
+    expect(parseNumericInput('۱۲.۵')).toBe(12.5);
+    expect(parseNumericInput('0.25')).toBe(0.25);
+  });
+
+  it('ارقام فارسی و جداکننده هزارگان عدد صحیح می‌دهند', () => {
+    expect(parseNumericInput('۱٬۲۵۰')).toBe(1250);
+    expect(parseNumericInput('1250')).toBe(1250);
+  });
+
+  it('ورودی نامعتبر null می‌دهد', () => {
+    expect(parseNumericInput('abc')).toBeNull();
+    expect(parseNumericInput('')).toBeNull();
   });
 });

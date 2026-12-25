@@ -21,6 +21,7 @@ export type PermissionKey =
   | 'edit_drafts'
   | 'finalize_quotes'
   | 'cancel_quotes'
+  | 'delete_quotes'
   | 'print_customer_quote'
   | 'view_workshop_analysis'
   | 'view_audit'
@@ -34,7 +35,7 @@ export interface PermissionDefinition {
   description: string;
 }
 
-/** فهرست ثابت ۱۴ مجوز؛ ترتیب همین آرایه در رابط کاربری حفظ می‌شود. */
+/** فهرست ثابت ۱۵ مجوز؛ ترتیب همین آرایه در رابط کاربری حفظ می‌شود. */
 export const PERMISSIONS: PermissionDefinition[] = [
   {
     key: 'manage_users',
@@ -97,6 +98,12 @@ export const PERMISSIONS: PermissionDefinition[] = [
     description: 'لغو استعلام نهایی‌شده.',
   },
   {
+    key: 'delete_quotes',
+    label: 'حذف کامل استعلام',
+    group: 'استعلام‌ها',
+    description: 'حذف دائمی استعلام (پیش‌نویس یا نهایی)؛ قابل برگشت نیست و در گزارش فعالیت‌ها ثبت می‌شود.',
+  },
+  {
     key: 'print_customer_quote',
     label: 'چاپ پیش‌فاکتور مشتری',
     group: 'خروجی‌ها',
@@ -127,13 +134,13 @@ export const ALL_PERMISSIONS: PermissionKey[] = PERMISSIONS.map((permission) => 
 /**
  * مجوزی که مدیر تازه‌ساخته‌شده به‌طور پیش‌فرض ندارد.
  *
- * مدیر تازه همه مجوزها را دارد به‌جز `manage_users`؛ یعنی از ۱۴ مجوز، ۱۳ مجوز را
+ * مدیر تازه همه مجوزها را دارد به‌جز `manage_users`؛ یعنی از ۱۵ مجوز، ۱۴ مجوز را
  * می‌گیرد. مدیریت کاربران فقط با واگذاری صریح حساب اصلی داده می‌شود.
  * «کنترل دسترسی» هم اصلاً مجوز نیست و فقط به حساب اصلی تعلق دارد.
  */
 export const DEFAULT_ADMIN_EXCLUDED: PermissionKey[] = ['manage_users'];
 
-/** مجوزهای پیش‌فرض مدیر تازه: دقیقاً ۱۳ مجوز (همه به‌جز `manage_users`)، با ترتیب رسمی فهرست. */
+/** مجوزهای پیش‌فرض مدیر تازه: دقیقاً ۱۴ مجوز (همه به‌جز `manage_users`)، با ترتیب رسمی فهرست. */
 export const DEFAULT_ADMIN_PERMISSIONS: PermissionKey[] = ALL_PERMISSIONS.filter(
   (permission) => !DEFAULT_ADMIN_EXCLUDED.includes(permission),
 );
