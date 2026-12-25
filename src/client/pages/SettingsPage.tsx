@@ -197,6 +197,13 @@ export default function SettingsPage() {
             />
             <div className="grid grid--2">
               <TextField
+                label="متن گزینه ارتباط با ما"
+                value={form.landingContactButtonText}
+                onChange={(value) => update('landingContactButtonText', value)}
+                placeholder="ارتباط با ما"
+                hint="متن گزینه‌ای که بالای صفحه اول دیده می‌شود و با کلیک روی آن راه‌های ارتباطی پایین صفحه نمایش داده می‌شود. خالی‌کردن آن، گزینه را پنهان می‌کند."
+              />
+              <TextField
                 label="جمله کپی‌رایت پایین صفحه اول"
                 value={form.contactFooterText}
                 onChange={(value) => update('contactFooterText', value)}

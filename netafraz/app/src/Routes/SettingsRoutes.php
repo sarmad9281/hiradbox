@@ -35,6 +35,7 @@ final class SettingsRoutes
         return Response::json(['ok' => true, 'data' => [
             'footerText' => $settings['contactFooterText'],
             'introText' => $settings['landingIntroText'],
+            'contactButtonText' => $settings['landingContactButtonText'],
             'address' => $settings['contactAddress'],
             'phone1' => $settings['contactPhone1'],
             'phone2' => $settings['contactPhone2'],
@@ -114,6 +115,7 @@ final class SettingsRoutes
         };
         $contactFooterText = $contactField('contactFooterText', 'جمله بالای راه‌های ارتباطی', $previous['contactFooterText'], 300);
         $landingIntroText = $contactField('landingIntroText', 'متن معرفی پایین صفحه اول', $previous['landingIntroText'], 600);
+        $landingContactButtonText = $contactField('landingContactButtonText', 'متن گزینه ارتباط با ما', $previous['landingContactButtonText'], 80);
         $contactAddress = $contactField('contactAddress', 'آدرس مجموعه', $previous['contactAddress'], 400);
         $contactPhone1 = $contactField('contactPhone1', 'تلفن ۱', $previous['contactPhone1'], 40);
         $contactPhone2 = $contactField('contactPhone2', 'تلفن ۲', $previous['contactPhone2'], 40);
@@ -175,6 +177,7 @@ final class SettingsRoutes
             'companyNote' => $companyNote ?? '',
             'contactFooterText' => $contactFooterText,
             'landingIntroText' => $landingIntroText,
+            'landingContactButtonText' => $landingContactButtonText,
             'contactAddress' => $contactAddress,
             'contactPhone1' => $contactPhone1,
             'contactPhone2' => $contactPhone2,

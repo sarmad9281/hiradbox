@@ -48,6 +48,7 @@
 
 html,
 body {
+  scroll-behavior: smooth;
   margin: 0;
   padding: 0;
   background: var(--bg);
@@ -1535,6 +1536,20 @@ table.data td.actions {
   box-shadow: 0 10px 26px rgba(240, 154, 46, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.65);
 }
 
+.landing__topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+
+.landing__topbar-contact {
+  color: #dbeafe;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.landing__topbar-contact:hover { color: #ffd76a; text-decoration: none; }
+
 .landing__login {
   padding: 0.62rem 1.7rem;
   border-radius: 999px;
@@ -1938,6 +1953,10 @@ table.data td.actions {
   .landing-cube__shadow {
     animation: none;
   }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
 }
 
 /* فوتر صفحه اول: فقط مشخصات کارفرما — معرفی، کپی‌رایت و راه‌های ارتباطی (بدون دسترسی سریع) */

@@ -5,6 +5,7 @@ import { useApi } from '../lib/useApi';
 interface SiteInfo {
   footerText: string;
   introText: string;
+  contactButtonText: string;
   address: string;
   phone1: string;
   phone2: string;
@@ -19,6 +20,7 @@ interface SiteInfo {
 const FALLBACK_INFO: SiteInfo = {
   footerText: '© ۱۴۰۵ هیراد باکس — تمامی حقوق این وب‌سایت متعلق به علی شاهوندی، مدیر فروشگاه هیرادباکس است.',
   introText: 'مجموعه جعبه‌سازی هیراد از سال ۱۳۹۳ با هدف ارائه بسته‌بندی‌های باکیفیت و خلاقانه فعالیت خود را آغاز کرده و همواره در تلاش برای جلب رضایت مشتریان است.',
+  contactButtonText: 'ارتباط با ما',
   address: 'خیرآباد ورامین، خیابان بهرام مصیری، بعد از خط آهن، بعد از چهارراه سوم، اولین سوله سمت راست',
   phone1: '09337777987',
   phone2: '02136230270',
@@ -149,6 +151,7 @@ export default function LandingPage() {
     { kind: 'website' as ChannelKind, label: 'وب‌سایت', url: info.websiteUrl, Icon: WebsiteIcon },
   ].filter((channel) => channel.url.trim() !== '');
   const phones = [info.phone1, info.phone2, info.phone3].map((phone) => phone.trim()).filter(Boolean);
+  const contactButtonText = info.contactButtonText?.trim() ?? '';
 
   return (
     <div className="landing">
@@ -164,7 +167,10 @@ export default function LandingPage() {
           <span className="landing__logo" aria-hidden="true">هـ</span>
           <span>هیراد باکس</span>
         </div>
-        <Link to="/login" className="landing__login">ورود</Link>
+        <div className="landing__topbar-actions">
+          {contactButtonText ? <a href="#landing-contact" className="landing__topbar-contact">{contactButtonText}</a> : null}
+          <Link to="/login" className="landing__login">ورود</Link>
+        </div>
       </header>
 
       <main className="landing__main">
@@ -178,6 +184,7 @@ export default function LandingPage() {
             </p>
             <div className="landing__cta">
               <Link to="/login" className="landing__btn landing__btn--primary">ورود به سامانه</Link>
+              {contactButtonText ? <a href="#landing-contact" className="landing__btn landing__btn--ghost">{contactButtonText}</a> : null}
               <a href="#landing-features" className="landing__btn landing__btn--ghost">دیدن امکانات</a>
             </div>
           </div>
@@ -220,7 +227,7 @@ export default function LandingPage() {
         </section>
       </main>
 
-      <footer className="landing__footer landing-footer">
+      <footer className="landing__footer landing-footer" id="landing-contact">
         <div className="landing-footer__inner">
           {info.introText?.trim() ? <p className="landing-footer__intro">{info.introText}</p> : null}
           {info.footerText?.trim() ? <p className="landing-footer__copyright">{info.footerText}</p> : null}
