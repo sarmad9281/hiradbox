@@ -274,10 +274,30 @@ final class Settings
         return $tiers;
     }
 
-    /** جمله قدیمی پیش‌فرض («ارتباط با هیرادباکس») با جمله کپی‌رایت جدید جایگزین می‌شود؛ بدون نیاز به SQL. */
+    /**
+     * مقادیر تماسِ هنگام تست با اطلاعات شخصی توسعه‌دهنده ذخیره شده بود؛ روی سایت کارفرما نباید با
+     * مشخصات هیراد قاطی شوند. اگر مقدار ذخیره‌شده نشانه آن داده تستی را داشته باشد، پیش‌فرض کارفرما
+     * برگردانده می‌شود تا بدون SQL پاک شود (مثل TS).
+     */
+    private static function contactValue(?string $stored, string $fallback): string
+    {
+        if ($stored === null) {
+            return $fallback;
+        }
+        $lowered = strtolower($stored);
+        if (str_contains($lowered, 'sarmad') || str_contains($lowered, 'fallahzadeh') || str_contains($lowered, '9167347075')) {
+            return $fallback;
+        }
+        return $stored;
+    }
+
+    /** جمله قدیمی پیش‌فرض («ارتباط با هیرادباکس») و متن تستی شخصی با جمله کپی‌رایت جایگزین می‌شوند؛ بدون نیاز به SQL. */
     private static function contactFooterDefault(?string $stored, string $fallback): string
     {
-        return ($stored === null || $stored === 'ارتباط با هیرادباکس') ? $fallback : $stored;
+        if ($stored === 'ارتباط با هیرادباکس') {
+            return $fallback;
+        }
+        return self::contactValue($stored, $fallback);
     }
 
     /** پرچم یک کلید پکیج با پیش‌فرض «روشن» وقتی ردیف وجود ندارد (مثل TS). */
@@ -340,15 +360,15 @@ final class Settings
             'companyNationalId' => $get('company_national_id') ?? $defaults['companyNationalId'],
             'companyNote' => $get('company_note') ?? $defaults['companyNote'],
             'contactFooterText' => self::contactFooterDefault($get('contact_footer_text'), $defaults['contactFooterText']),
-            'landingIntroText' => $get('landing_intro_text') ?? $defaults['landingIntroText'],
-            'contactAddress' => $get('contact_address') ?? $defaults['contactAddress'],
-            'contactPhone1' => $get('contact_phone_1') ?? $defaults['contactPhone1'],
-            'contactPhone2' => $get('contact_phone_2') ?? $defaults['contactPhone2'],
-            'contactPhone3' => $get('contact_phone_3') ?? $defaults['contactPhone3'],
-            'contactWhatsappUrl' => $get('contact_whatsapp_url') ?? $defaults['contactWhatsappUrl'],
-            'contactInstagramUrl' => $get('contact_instagram_url') ?? $defaults['contactInstagramUrl'],
-            'contactTelegramUrl' => $get('contact_telegram_url') ?? $defaults['contactTelegramUrl'],
-            'contactWebsiteUrl' => $get('contact_website_url') ?? $defaults['contactWebsiteUrl'],
+            'landingIntroText' => self::contactValue($get('landing_intro_text'), $defaults['landingIntroText']),
+            'contactAddress' => self::contactValue($get('contact_address'), $defaults['contactAddress']),
+            'contactPhone1' => self::contactValue($get('contact_phone_1'), $defaults['contactPhone1']),
+            'contactPhone2' => self::contactValue($get('contact_phone_2'), $defaults['contactPhone2']),
+            'contactPhone3' => self::contactValue($get('contact_phone_3'), $defaults['contactPhone3']),
+            'contactWhatsappUrl' => self::contactValue($get('contact_whatsapp_url'), $defaults['contactWhatsappUrl']),
+            'contactInstagramUrl' => self::contactValue($get('contact_instagram_url'), $defaults['contactInstagramUrl']),
+            'contactTelegramUrl' => self::contactValue($get('contact_telegram_url'), $defaults['contactTelegramUrl']),
+            'contactWebsiteUrl' => self::contactValue($get('contact_website_url'), $defaults['contactWebsiteUrl'],
             'invoiceDetailEnabled' => in_array($get('invoice_detail_enabled'), ['1', 'true'], true),
             'invoiceShowBoard' => $get('invoice_show_board') === null ? $defaults['invoiceShowBoard'] : in_array($get('invoice_show_board'), ['1', 'true'], true),
             'invoiceShowCoverPaper' => $get('invoice_show_cover_paper') === null ? $defaults['invoiceShowCoverPaper'] : in_array($get('invoice_show_cover_paper'), ['1', 'true'], true),

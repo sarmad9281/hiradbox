@@ -282,6 +282,21 @@ function packageSettingsFromRows(get: (key: SettingKey) => string | undefined): 
   };
 }
 
+/**
+ * مقادیر تماسِ هنگام تست با اطلاعات شخصی توسعه‌دهنده ذخیره شده بود (مثلاً اینستاگرام/تلگرام/وب‌سایت
+ * شخصی و شماره موبایل شخصی)؛ روی سایت کارفرما نباید با مشخصات هیراد قاطی شوند. اگر مقدار ذخیره‌شده
+ * نشانه آن داده تستی را داشته باشد، پیش‌فرض کارفرما برگردانده می‌شود تا بدون SQL پاک شود؛
+ * مالک بعداً از تنظیمات هرچه بخواهد ذخیره می‌کند.
+ */
+function contactValue(stored: string | undefined, fallback: string): string {
+  if (stored === undefined) return fallback;
+  const lowered = stored.toLowerCase();
+  if (lowered.includes('sarmad') || lowered.includes('fallahzadeh') || lowered.includes('9167347075')) {
+    return fallback;
+  }
+  return stored;
+}
+
 export function settingsFromRows(rows: { key: string; value: string; updated_at: string }[]): AppSettings {
   const map = new Map(rows.map((row) => [row.key, row]));
   const get = (key: SettingKey) => map.get(key)?.value;
@@ -322,21 +337,23 @@ export function settingsFromRows(rows: { key: string; value: string; updated_at:
     companyAddress: get('company_address') ?? DEFAULT_SETTINGS.companyAddress,
     companyNationalId: get('company_national_id') ?? DEFAULT_SETTINGS.companyNationalId,
     companyNote: get('company_note') ?? DEFAULT_SETTINGS.companyNote,
-    // جمله قدیمی پیش‌فرض دکمه تماس («ارتباط با هیرادباکس») اگر قبلاً ذخیره شده باشد،
-    // با جمله کپی‌رایت جدید جایگزین می‌شود تا نیازی به SQL نباشد.
+    // جمله قدیمی پیش‌فرض دکمه تماس («ارتباط با هیرادباکس») و متن تستی شخصی،
+    // با جمله کپی‌رایت جایگزین می‌شوند تا نیازی به SQL نباشد.
     contactFooterText: (() => {
       const stored = get('contact_footer_text');
-      return stored === undefined || stored === 'ارتباط با هیرادباکس' ? DEFAULT_SETTINGS.contactFooterText : stored;
+      return stored === 'ارتباط با هیرادباکس'
+        ? DEFAULT_SETTINGS.contactFooterText
+        : contactValue(stored, DEFAULT_SETTINGS.contactFooterText);
     })(),
-    landingIntroText: get('landing_intro_text') ?? DEFAULT_SETTINGS.landingIntroText,
-    contactAddress: get('contact_address') ?? DEFAULT_SETTINGS.contactAddress,
-    contactPhone1: get('contact_phone_1') ?? DEFAULT_SETTINGS.contactPhone1,
-    contactPhone2: get('contact_phone_2') ?? DEFAULT_SETTINGS.contactPhone2,
-    contactPhone3: get('contact_phone_3') ?? DEFAULT_SETTINGS.contactPhone3,
-    contactWhatsappUrl: get('contact_whatsapp_url') ?? DEFAULT_SETTINGS.contactWhatsappUrl,
-    contactInstagramUrl: get('contact_instagram_url') ?? DEFAULT_SETTINGS.contactInstagramUrl,
-    contactTelegramUrl: get('contact_telegram_url') ?? DEFAULT_SETTINGS.contactTelegramUrl,
-    contactWebsiteUrl: get('contact_website_url') ?? DEFAULT_SETTINGS.contactWebsiteUrl,
+    landingIntroText: contactValue(get('landing_intro_text'), DEFAULT_SETTINGS.landingIntroText),
+    contactAddress: contactValue(get('contact_address'), DEFAULT_SETTINGS.contactAddress),
+    contactPhone1: contactValue(get('contact_phone_1'), DEFAULT_SETTINGS.contactPhone1),
+    contactPhone2: contactValue(get('contact_phone_2'), DEFAULT_SETTINGS.contactPhone2),
+    contactPhone3: contactValue(get('contact_phone_3'), DEFAULT_SETTINGS.contactPhone3),
+    contactWhatsappUrl: contactValue(get('contact_whatsapp_url'), DEFAULT_SETTINGS.contactWhatsappUrl),
+    contactInstagramUrl: contactValue(get('contact_instagram_url'), DEFAULT_SETTINGS.contactInstagramUrl),
+    contactTelegramUrl: contactValue(get('contact_telegram_url'), DEFAULT_SETTINGS.contactTelegramUrl),
+    contactWebsiteUrl: contactValue(get('contact_website_url'), DEFAULT_SETTINGS.contactWebsiteUrl),
     invoiceDetailEnabled: get('invoice_detail_enabled') === '1' || get('invoice_detail_enabled') === 'true',
     invoiceShowBoard: get('invoice_show_board') === undefined ? DEFAULT_SETTINGS.invoiceShowBoard : get('invoice_show_board') === '1' || get('invoice_show_board') === 'true',
     invoiceShowCoverPaper: get('invoice_show_cover_paper') === undefined ? DEFAULT_SETTINGS.invoiceShowCoverPaper : get('invoice_show_cover_paper') === '1' || get('invoice_show_cover_paper') === 'true',
