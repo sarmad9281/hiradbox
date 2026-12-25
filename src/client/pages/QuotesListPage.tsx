@@ -1,11 +1,18 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useApi } from '../lib/useApi';
+import { api, ApiError } from '../lib/api';
+import { useAuth } from '../lib/auth-hooks';
+import { useToast } from '../lib/toast-hooks';
 import type { Paginated, QuoteListItem } from '../../shared/types';
-import { formatJalaliDate, formatNumber, formatToman } from '../lib/format';
+import { hasPermission, type PermissionKey } from '../../shared/permissions';
+import { formatJalaliDate, formatNumber, formatToman, jalaliStringToIso } from '../lib/format';
 import { EmptyState, ErrorState, Loading, PageHeader, SelectField, StatusBadge, TextField } from '../components/ui';
 
 export default function QuotesListPage() {
+  const { user } = useAuth();
+  const toast = useToast();
+  const can = (permission: PermissionKey) => (user ? hasPermission(user, permission) : false);
   const [query, setQuery] = useState('');
   const [debounced, setDebounced] = useState('');
   const [status, setStatus] = useState('');
@@ -25,13 +32,26 @@ export default function QuotesListPage() {
     const params = new URLSearchParams({ page: String(page), pageSize: '20' });
     if (debounced) params.set('q', debounced);
     if (status) params.set('status', status);
-    // تاریخ‌ها در رابط کاربری میلادی از input date گرفته می‌شوند و به ISO تبدیل می‌گردند
-    if (dateFrom) params.set('from', new Date(`${dateFrom}T00:00:00Z`).toISOString());
-    if (dateTo) params.set('to', new Date(`${dateTo}T00:00:00Z`).toISOString());
+    // تاریخ‌ها در رابط کاربری شمسی وارد می‌شوند و به ISO تبدیل می‌گردند؛ ورودی نامعتبر یعنی بدون فیلتر تاریخ
+    const fromIso = dateFrom ? jalaliStringToIso(dateFrom) : null;
+    if (fromIso) params.set('from', fromIso);
+    const toIso = dateTo ? jalaliStringToIso(dateTo) : null;
+    if (toIso) params.set('to', toIso);
     return `/quotes?${params.toString()}`;
   }, [page, debounced, status, dateFrom, dateTo]);
 
   const { data, loading, error, reload } = useApi<Paginated<QuoteListItem>>(path);
+
+  const removeQuote = async (quote: QuoteListItem) => {
+    if (!window.confirm(`استعلام ${quote.number} برای همیشه حذف شود؟ این کار قابل برگشت نیست.`)) return;
+    try {
+      await api.delete(`/quotes/${quote.id}`);
+      toast.success('استعلام حذف شد.');
+      reload();
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : 'حذف استعلام ناموفق بود.');
+    }
+  };
   const totalPages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1;
 
   return (
@@ -78,9 +98,11 @@ export default function QuotesListPage() {
               setDateFrom(value);
               setPage(1);
             }}
-            type="date"
+            type="text"
             dir="ltr"
-            hint="تاریخ میلادی؛ نمایش نتایج بر اساس همان بازه"
+            inputMode="numeric"
+            placeholder="۱۴۰۵/۰۱/۰۱"
+            hint="تاریخ شمسی؛ مثل ۱۴۰۵/۰۳/۱۵"
           />
           <TextField
             label="تا تاریخ"
@@ -89,8 +111,11 @@ export default function QuotesListPage() {
               setDateTo(value);
               setPage(1);
             }}
-            type="date"
+            type="text"
             dir="ltr"
+            inputMode="numeric"
+            placeholder="۱۴۰۵/۱۲/۲۹"
+            hint="تاریخ شمسی؛ مثل ۱۴۰۵/۰۳/۱۵"
           />
           <div style={{ display: 'flex', alignItems: 'flex-end', paddingBottom: '0.85rem' }}>
             <button
@@ -162,6 +187,15 @@ export default function QuotesListPage() {
                         <Link to={`/quotes/${quote.id}`} className="btn btn--sm">
                           جزئیات
                         </Link>
+                        {can('delete_quotes') ? (
+                          <button
+                            type="button"
+                            className="btn btn--sm btn--danger"
+                            onClick={() => void removeQuote(quote)}
+                          >
+                            حذف
+                          </button>
+                        ) : null}
                       </td>
                     </tr>
                   ))}

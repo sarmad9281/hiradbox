@@ -1,5 +1,5 @@
 import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, SelectHTMLAttributes, TextareaHTMLAttributes } from 'react';
-import { useId } from 'react';
+import { useId, useState } from 'react';
 import { parseNumericInput, formatInputNumber } from '../lib/format';
 
 /* ------------------------------ Field wrapper ----------------------------- */
@@ -106,6 +106,11 @@ export function NumberField({
 }: NumberFieldProps) {
   const autoId = useId();
   const id = explicitId ?? autoId;
+  // هنگام تایپ، متن دقیق کاربر (با ممیز و جداکننده) نگه داشته می‌شود تا نقطه اعشار
+  // در لحظه تایپ پاک نشود؛ فرمت خوانا فقط خارج از فوکوس نمایش داده می‌شود.
+  const [focused, setFocused] = useState(false);
+  const [text, setText] = useState('');
+  const shown = focused ? text : value === '' ? '' : formatInputNumber(value);
   return (
     <Field label={label} htmlFor={id} required={required} hint={hint} error={error}>
       <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
@@ -114,25 +119,27 @@ export function NumberField({
           className={`input input--numeric${error ? ' input--error' : ''}`}
           inputMode={integer ? 'numeric' : 'decimal'}
           type="text"
-          value={value === '' ? '' : formatInputNumber(value)}
+          value={shown}
           placeholder={placeholder}
           disabled={disabled}
           aria-invalid={error ? true : undefined}
+          onFocus={() => {
+            setText(value === '' ? '' : formatInputNumber(value));
+            setFocused(true);
+          }}
           onChange={(event) => {
             const raw = event.target.value;
+            setText(raw);
             if (raw.trim() === '') {
               onChange('');
               return;
             }
             const parsed = parseNumericInput(raw);
             if (parsed === null) return;
-            if (integer && !Number.isInteger(parsed)) {
-              onChange(Math.trunc(parsed));
-              return;
-            }
-            onChange(parsed);
+            onChange(integer ? Math.trunc(parsed) : parsed);
           }}
           onBlur={() => {
+            setFocused(false);
             if (value === '') return;
             let next = value;
             if (min !== undefined && next < min) next = min;

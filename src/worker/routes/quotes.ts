@@ -1051,6 +1051,32 @@ quotes.post('/:id/cancel', async (c) => {
   return c.json({ ok: true, data: toQuoteMutationResponse(row!) });
 });
 
+/* -------------------------------- حذف کامل --------------------------------- */
+
+quotes.delete('/:id', async (c) => {
+  guard(c, 'delete_quotes');
+  const auth = c.get('auth');
+  const id = c.req.param('id');
+  const existing = await c.env.DB.prepare('SELECT * FROM quotes WHERE id = ?').bind(id).first<QuoteFullRow>();
+  if (!existing) throw notFound('استعلام یافت نشد.');
+
+  // snapshot با ON DELETE CASCADE حذف می‌شود؛ ارجاع‌های revision_of با SET NULL خنثی می‌شوند
+  await c.env.DB.prepare('DELETE FROM quotes WHERE id = ?').bind(id).run();
+  await writeAudit(c.env.DB, {
+    actorId: auth.user.id,
+    actorName: auth.user.fullName,
+    action: 'quote.delete',
+    entityType: 'quote',
+    entityId: id,
+    details: {
+      number: existing.number,
+      previousStatus: existing.status,
+      finalTotalToman: existing.final_total_toman ?? null,
+    },
+  });
+  return c.json({ ok: true, data: { deleted: true } });
+});
+
 /* --------------------- کپی به پیش‌نویس جدید با نرخ‌های روز --------------------- */
 
 quotes.post('/:id/duplicate', async (c) => {

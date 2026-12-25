@@ -38,6 +38,7 @@ final class QuoteRoutes
         $router->put('/api/quotes/:id', static fn (App $a, Request $r, array $p) => self::put($a, $r, $p));
         $router->post('/api/quotes/:id/finalize', static fn (App $a, Request $r, array $p) => self::finalize($a, $r, $p));
         $router->post('/api/quotes/:id/cancel', static fn (App $a, Request $r, array $p) => self::cancel($a, $r, $p));
+        $router->delete('/api/quotes/:id', static fn (App $a, Request $r, array $p) => self::remove($a, $r, $p));
         $router->post('/api/quotes/:id/duplicate', static fn (App $a, Request $r, array $p) => self::duplicate($a, $r, $p));
     }
 
@@ -1058,6 +1059,34 @@ final class QuoteRoutes
 
         $row = $app->db->first(QuoteSelect::SQL . ' WHERE q.id = ?', [$id]);
         return Response::json(['ok' => true, 'data' => QuotePayloads::toQuoteMutationResponse($row ?? [])]);
+    }
+
+    /* -------------------------------- حذف کامل --------------------------------- */
+
+    private static function remove(App $app, Request $request, array $params): Response
+    {
+        $auth = self::guard($app, 'delete_quotes');
+        $id = (string) $params['id'];
+        $existing = $app->db->first('SELECT * FROM quotes WHERE id = ?', [$id]);
+        if (!$existing) {
+            throw AppError::notFound('استعلام یافت نشد.');
+        }
+
+        // snapshot با ON DELETE CASCADE حذف می‌شود؛ ارجاع‌های revision_of با SET NULL خنثی می‌شوند
+        $app->db->run('DELETE FROM quotes WHERE id = ?', [$id]);
+        Db::writeAudit($app->db, [
+            'actorId' => $auth['user']['id'],
+            'actorName' => $auth['user']['fullName'],
+            'action' => 'quote.delete',
+            'entityType' => 'quote',
+            'entityId' => $id,
+            'details' => [
+                'number' => $existing['number'],
+                'previousStatus' => $existing['status'],
+                'finalTotalToman' => $existing['final_total_toman'] ?? null,
+            ],
+        ]);
+        return Response::json(['ok' => true, 'data' => ['deleted' => true]]);
     }
 
     /* --------------------- کپی به پیش‌نویس جدید با نرخ‌های روز --------------------- */

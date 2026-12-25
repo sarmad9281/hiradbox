@@ -1,7 +1,7 @@
 <?php
 /**
  * مجوزها — معادل دقیق src/shared/permissions.ts
- * فهرست ثابت ۱۴ مجوز، ترتیب رسمی، پیش‌فرض‌ها و مؤثرسازی.
+ * فهرست ثابت ۱۵ مجوز، ترتیب رسمی، پیش‌فرض‌ها و مؤثرسازی.
  */
 declare(strict_types=1);
 
@@ -21,6 +21,7 @@ final class Permissions
         'edit_drafts',
         'finalize_quotes',
         'cancel_quotes',
+        'delete_quotes',
         'print_customer_quote',
         'view_workshop_analysis',
         'view_audit',
