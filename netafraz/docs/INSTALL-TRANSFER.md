@@ -69,10 +69,11 @@
    0006_employer_confirmed_defaults.sql
    0007_quote_pricing_overrides.sql
    0008_mold_cost_on_board_rate.sql
+   0009_cover_sheet_sizes.sql
    ```
-   phpMyAdmin: انتخاب دیتابیس → تب Import → انتخاب فایل → Go (به‌ترتیب، هشت بار). روی دیتابیس production موجود، فقط `0006`، `0007` و `0008` را یک‌بار اجرا کنید.
+   phpMyAdmin: انتخاب دیتابیس → تب Import → انتخاب فایل → Go (به‌ترتیب، نه بار). روی دیتابیس production موجود، فقط `0006`، `0007`، `0008` و `0009` را یک‌بار اجرا کنید.
    ⚠️ اجرای SQL فقط روی دیتابیس **خودتان**؛ این فایل‌ها را هرگز به دیتابیس دیگری وصل نکنید.
-4. پس از اجرا، جدول‌های `users`, `sessions`, `customers`, `board_rates`, `cover_rates`, `app_settings`, `quotes`, `quote_snapshots`, `audit_logs`, `login_attempts`, `counters` باید موجود باشند.
+4. پس از اجرا، جدول‌های `users`, `sessions`, `customers`, `board_rates`, `cover_rates`, `app_settings`, `quotes`, `quote_snapshots`, `audit_logs`, `login_attempts`, `counters` و `cover_sheet_sizes` باید موجود باشند.
 
 ### ۱.۴. تنظیمات (`~/app/app/config/config.local.php`)
 

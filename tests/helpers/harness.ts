@@ -196,5 +196,6 @@ export function referenceQuoteBody(customerId: string, boardRateId: string, cove
     manualCostsConfirmed: true,
     internalNote: null,
     customerNote: null,
+    pricingOverrides: { cover: { sheetWidthMm: 500, sheetLengthMm: 700 } },
   };
 }

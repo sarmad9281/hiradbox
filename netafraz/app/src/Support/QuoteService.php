@@ -149,6 +149,17 @@ final class QuoteService
     }
 
     /** اعتبارسنجی منطقی ورودی‌های سفارش — پورت validateQuoteInput */
+    /** ذخیره استعلام باید با سایز شیت روکشِ صریحِ انتخاب‌شده باشد (پیش‌نمایش مستثنی است). */
+    public static function assertCoverSheetSizeChosen(?array $overrides): void
+    {
+        $cover = is_array($overrides) ? ($overrides['cover'] ?? null) : null;
+        if (!is_array($cover) || !isset($cover['sheetWidthMm']) || !isset($cover['sheetLengthMm'])) {
+            throw AppError::validation('سایز شیت روکش انتخاب نشده است.', [
+                'pricingOverrides.cover.sheetWidthMm' => 'سایز شیت روکش را انتخاب کنید.',
+            ]);
+        }
+    }
+
     public static function validateQuoteInput(array $input): void
     {
         $fields = [];

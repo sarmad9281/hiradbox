@@ -17,7 +17,7 @@ import {
   type QuoteSnapshotRow,
 } from '../lib/db';
 import { formulaConstantsFromSettings, loadSettings } from '../lib/settings';
-import { assertDualRatesUsable, materialsForEngine, runEngine, validateQuoteInput, withMaterialOverrides, type LoadedMaterials } from '../lib/quote-service';
+import { assertCoverSheetSizeChosen, assertDualRatesUsable, materialsForEngine, runEngine, validateQuoteInput, withMaterialOverrides, type LoadedMaterials } from '../lib/quote-service';
 import type { QuoteInput } from '../../shared/api-types';
 import { resolveEffectivePricing, wastePercentForQuantity, type QuoteEngineInput, type QuoteEngineResult } from '../../shared/quote-engine';
 import type { AppSettings, QuotePricingOverrides, QuoteStatus } from '../../shared/types';
@@ -805,6 +805,7 @@ quotes.post('/', async (c) => {
   const body = parseBody(await c.req.json().catch(() => null));
   const settings = await loadSettings(c.env.DB);
   const { input } = parseQuoteFields(body, settings);
+  assertCoverSheetSizeChosen(input.pricingOverrides);
   await ensureCustomer(c.env.DB, input.customerId);
 
   const id = await insertQuote(c.env.DB, { input, userId: auth.user.id, status: 'draft' });
@@ -840,6 +841,7 @@ quotes.put('/:id', async (c) => {
   const body = parseBody(await c.req.json().catch(() => null));
   const settings = await loadSettings(c.env.DB);
   const { input } = parseQuoteFields(body, settings);
+  assertCoverSheetSizeChosen(input.pricingOverrides);
   await ensureCustomer(c.env.DB, input.customerId);
 
   await c.env.DB.prepare(
@@ -1142,6 +1144,18 @@ quotes.post('/:id/duplicate', async (c) => {
     internalNote: `کپی از ${existing.number}`,
     customerNote: existing.customer_note,
   };
+
+  // استعلام‌های قدیمی بدون سایز صریح: سایز نرخ روکشِ جدید کپی می‌شود تا پیش‌نویس جدید ذخیره شود
+  if (input.pricingOverrides?.cover?.sheetWidthMm === undefined || input.pricingOverrides?.cover?.sheetLengthMm === undefined) {
+    input.pricingOverrides = {
+      ...(input.pricingOverrides ?? {}),
+      cover: {
+        ...(input.pricingOverrides?.cover ?? {}),
+        sheetWidthMm: cover.sheet_width_mm,
+        sheetLengthMm: cover.sheet_length_mm,
+      },
+    };
+  }
 
   const newId = await insertQuote(c.env.DB, {
     input,

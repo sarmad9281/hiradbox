@@ -465,6 +465,21 @@ describe('۸ تا ۹ — نرخ‌ها', () => {
     });
     expect(create.status).toBe(201);
   });
+
+  it('سایزهای شیت روکش: مشاهده با view_rates و مدیریت فقط با manage_rates', async () => {
+    const { primary } = await seedQuote();
+    const viewer = await client.createAdminWith(primary, 'svuser', ['view_rates']);
+    const list = await client.request('/api/rates/cover-sizes', { cookie: viewer.cookie });
+    expect(list.status).toBe(200);
+
+    const blocked = await client.request('/api/rates/cover-sizes', {
+      method: 'POST',
+      cookie: viewer.cookie,
+      csrf: viewer.csrfToken,
+      body: { widthMm: 350, heightMm: 500 },
+    });
+    expect(blocked.status).toBe(403);
+  });
 });
 
 describe('۱۰ تا ۱۶ — استعلام‌ها و تفکیک اطلاعات', () => {

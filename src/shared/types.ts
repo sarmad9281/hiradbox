@@ -65,6 +65,18 @@ export interface CoverRate {
   updatedAt: string;
 }
 
+/** سایز شیت روکش ثبت‌شده در بخش نرخ‌ها؛ در هر استعلام انتخاب می‌شود (بدون پیش‌فرض پنهان). */
+export interface CoverSheetSize {
+  id: string;
+  widthMm: number;
+  heightMm: number;
+  /** قیمت هر شیت مخصوص این سایز؛ null یعنی قیمت نرخ روکش ملاک است */
+  pricePerSheetToman: number | null;
+  active: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface Customer {
   id: string;
   name: string;

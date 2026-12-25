@@ -33,6 +33,10 @@ final class RateRoutes
         $router->put('/api/rates/cover/:id', static fn (App $a, Request $r, array $p) => self::putCover($a, $r, $p));
         $router->post('/api/rates/cover/:id/version', static fn (App $a, Request $r, array $p) => self::versionCover($a, $r, $p));
         $router->delete('/api/rates/cover/:id', static fn (App $a, Request $r, array $p) => self::deleteCover($a, $p));
+        $router->get('/api/rates/cover-sizes', static fn (App $a, Request $r, array $p) => self::listCoverSizes($a, $r));
+        $router->post('/api/rates/cover-sizes', static fn (App $a, Request $r, array $p) => self::createCoverSize($a, $r));
+        $router->put('/api/rates/cover-sizes/:id', static fn (App $a, Request $r, array $p) => self::putCoverSize($a, $r, $p));
+        $router->delete('/api/rates/cover-sizes/:id', static fn (App $a, Request $r, array $p) => self::deleteCoverSize($a, $p));
     }
 
     private static function viewer(App $app): void
@@ -521,6 +525,123 @@ final class RateRoutes
             'entityType' => 'cover_rate',
             'entityId' => $id,
             'details' => ['title' => $existing['title']],
+        ]);
+        return Response::json(['ok' => true, 'data' => ['deleted' => true]]);
+    }
+
+    /* ------------------------- سایزهای شیت روکش ------------------------- */
+
+    /** @return array{widthMm:int,heightMm:int,pricePerSheetToman:?int,active:bool} */
+    private static function coverSheetSizeFields(array $body, ?array $previous = null): array
+    {
+        $v = new Validation($body);
+        $priceRaw = $body['pricePerSheetToman'] ?? null;
+        $price = null;
+        if (!array_key_exists('pricePerSheetToman', $body)) {
+            $price = $previous['price_per_sheet_toman'] ?? null;
+        } elseif ($priceRaw === null || $priceRaw === '') {
+            $price = null;
+        } else {
+            $priceFloat = $v->number('pricePerSheetToman', 'قیمت هر شیت روکش', ['min' => 0, 'max' => 1000000000, 'integer' => true]);
+            $price = $priceFloat === null ? null : (int) $priceFloat;
+        }
+        $fields = [
+            'widthMm' => (int) ($v->number('widthMm', 'عرض شیت روکش', ['required' => true, 'min' => 1, 'max' => 5000, 'integer' => true]) ?? 0),
+            'heightMm' => (int) ($v->number('heightMm', 'طول شیت روکش', ['required' => true, 'min' => 1, 'max' => 5000, 'integer' => true]) ?? 0),
+            'pricePerSheetToman' => $price,
+            'active' => $v->boolean('active') ?? ($previous !== null ? (int) $previous['active'] === 1 : true),
+        ];
+        $v->throwIfInvalid();
+        return $fields;
+    }
+
+    private static function listCoverSizes(App $app, Request $request): Response
+    {
+        self::viewer($app);
+        $includeInactive = ($request->query('includeInactive') ?? '') === '1';
+        $rows = $app->db->all(
+            'SELECT * FROM cover_sheet_sizes' . ($includeInactive ? '' : ' WHERE active = 1') . ' ORDER BY active DESC, width_mm ASC, height_mm ASC',
+        );
+        return Response::json(['ok' => true, 'data' => array_map(static fn (array $r): array => Db::mapCoverSheetSize($r), $rows)]);
+    }
+
+    private static function createCoverSize(App $app, Request $request): Response
+    {
+        $auth = self::editor($app);
+        $body = Util::parseBody($request->json());
+        $fields = self::coverSheetSizeFields($body);
+        $id = Util::uuid();
+        $timestamp = Util::nowIso();
+        $app->db->run(
+            'INSERT INTO cover_sheet_sizes (id, width_mm, height_mm, price_per_sheet_toman, active, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?)',
+            $id,
+            $fields['widthMm'],
+            $fields['heightMm'],
+            $fields['pricePerSheetToman'],
+            $fields['active'] ? 1 : 0,
+            $timestamp,
+            $timestamp,
+        );
+        Db::writeAudit($app->db, [
+            'actorId' => $auth['user']['id'],
+            'actorName' => $auth['user']['fullName'],
+            'action' => 'cover_sheet_size.create',
+            'entityType' => 'cover_sheet_size',
+            'entityId' => $id,
+            'details' => $fields,
+        ]);
+        $row = $app->db->first('SELECT * FROM cover_sheet_sizes WHERE id = ?', [$id]);
+        return Response::json(['ok' => true, 'data' => Db::mapCoverSheetSize($row ?? [])], 201);
+    }
+
+    private static function putCoverSize(App $app, Request $request, array $params): Response
+    {
+        $auth = self::editor($app);
+        $id = (string) $params['id'];
+        $existing = $app->db->first('SELECT * FROM cover_sheet_sizes WHERE id = ?', [$id]);
+        if (!$existing) {
+            throw AppError::notFound('سایز شیت روکش یافت نشد.');
+        }
+        $body = Util::parseBody($request->json());
+        $fields = self::coverSheetSizeFields($body, $existing);
+        $app->db->run(
+            'UPDATE cover_sheet_sizes SET width_mm = ?, height_mm = ?, price_per_sheet_toman = ?, active = ?, updated_at = ? WHERE id = ?',
+            $fields['widthMm'],
+            $fields['heightMm'],
+            $fields['pricePerSheetToman'],
+            $fields['active'] ? 1 : 0,
+            Util::nowIso(),
+            $id,
+        );
+        Db::writeAudit($app->db, [
+            'actorId' => $auth['user']['id'],
+            'actorName' => $auth['user']['fullName'],
+            'action' => 'cover_sheet_size.update',
+            'entityType' => 'cover_sheet_size',
+            'entityId' => $id,
+            'details' => $fields,
+        ]);
+        $row = $app->db->first('SELECT * FROM cover_sheet_sizes WHERE id = ?', [$id]);
+        return Response::json(['ok' => true, 'data' => Db::mapCoverSheetSize($row ?? [])]);
+    }
+
+    private static function deleteCoverSize(App $app, array $params): Response
+    {
+        $auth = self::editor($app);
+        $id = (string) $params['id'];
+        $existing = $app->db->first('SELECT * FROM cover_sheet_sizes WHERE id = ?', [$id]);
+        if (!$existing) {
+            throw AppError::notFound('سایز شیت روکش یافت نشد.');
+        }
+        $app->db->run('DELETE FROM cover_sheet_sizes WHERE id = ?', [$id]);
+        Db::writeAudit($app->db, [
+            'actorId' => $auth['user']['id'],
+            'actorName' => $auth['user']['fullName'],
+            'action' => 'cover_sheet_size.delete',
+            'entityType' => 'cover_sheet_size',
+            'entityId' => $id,
+            'details' => ['widthMm' => $existing['width_mm'], 'heightMm' => $existing['height_mm']],
         ]);
         return Response::json(['ok' => true, 'data' => ['deleted' => true]]);
     }

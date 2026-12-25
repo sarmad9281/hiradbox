@@ -1,3 +1,5 @@
+import { formatNumber } from '../../shared/jalali';
+
 export {
   formatJalaliDate,
   formatJalaliDateLong,
@@ -13,6 +15,14 @@ export {
   toPersianDigits,
   todayJalaliInput,
 } from '../../shared/jalali';
+
+/** برچسب خوانای سایز شیت روکش: سانتی‌متر اگر دقیق تقسیم شود، وگرنه میلی‌متر */
+export function coverSheetSizeLabel(widthMm: number, heightMm: number): string {
+  if (widthMm % 10 === 0 && heightMm % 10 === 0) {
+    return `${formatNumber(widthMm / 10)}×${formatNumber(heightMm / 10)} سانتی‌متر`;
+  }
+  return `${formatNumber(widthMm)}×${formatNumber(heightMm)} میلی‌متر`;
+}
 
 /** تبدیل ورودی متنی کاربر (با جداکننده یا ارقام فارسی) به عدد */
 export function parseNumericInput(value: string): number | null {

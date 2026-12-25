@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { useApi } from '../lib/useApi';
 import { api, ApiError } from '../lib/api';
-import type { BoardRate, CoverRate } from '../../shared/types';
+import type { BoardRate, CoverRate, CoverSheetSize } from '../../shared/types';
 import {
   COVER_KIND_LABELS,
+  coverSheetSizeLabel,
   formatJalaliDate,
   formatNumber,
   formatToman,
@@ -123,7 +124,10 @@ export default function RatesPage() {
       {tab === 'board' ? (
         <BoardRatesSection isAdmin={isAdmin} includeInactive={includeInactive} />
       ) : (
-        <CoverRatesSection isAdmin={isAdmin} includeInactive={includeInactive} />
+        <>
+          <CoverRatesSection isAdmin={isAdmin} includeInactive={includeInactive} />
+          <CoverSheetSizesSection isAdmin={isAdmin} includeInactive={includeInactive} />
+        </>
       )}
     </>
   );
@@ -804,6 +808,254 @@ function CoverRatesSection({ isAdmin, includeInactive }: { isAdmin: boolean; inc
                           {rate.active ? 'غیرفعال' : 'فعال'}
                         </button>{' '}
                         <button type="button" className="btn btn--sm btn--danger" onClick={() => void remove(rate)}>
+                          حذف
+                        </button>
+                      </td>
+                    ) : null}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </>
+  );
+}
+
+/* ------------------------- سایزهای شیت روکش ------------------------- */
+
+interface CoverSheetSizeForm {
+  widthMm: number | '';
+  heightMm: number | '';
+  pricePerSheetToman: number | '';
+  active: boolean;
+}
+
+const emptyCoverSheetSizeForm: CoverSheetSizeForm = {
+  widthMm: '',
+  heightMm: '',
+  pricePerSheetToman: '',
+  active: true,
+};
+
+function CoverSheetSizesSection({ isAdmin, includeInactive }: { isAdmin: boolean; includeInactive: boolean }) {
+  const path = `/rates/cover-sizes${includeInactive ? '?includeInactive=1' : ''}`;
+  const { data, loading, error, reload } = useApi<CoverSheetSize[]>(path);
+  const [form, setForm] = useState<CoverSheetSizeForm>(emptyCoverSheetSizeForm);
+  const [editing, setEditing] = useState<CoverSheetSize | null>(null);
+  const [open, setOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const toast = useToast();
+
+  const startCreate = () => {
+    setEditing(null);
+    setForm(emptyCoverSheetSizeForm);
+    setFieldErrors({});
+    setFormError(null);
+    setOpen(true);
+  };
+
+  const startEdit = (size: CoverSheetSize) => {
+    setEditing(size);
+    setForm({
+      widthMm: size.widthMm,
+      heightMm: size.heightMm,
+      pricePerSheetToman: size.pricePerSheetToman ?? '',
+      active: size.active,
+    });
+    setFieldErrors({});
+    setFormError(null);
+    setOpen(true);
+  };
+
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    const errs: Record<string, string> = {};
+    if (form.widthMm === '' || form.widthMm <= 0) errs.widthMm = 'عرض شیت را وارد کنید.';
+    if (form.heightMm === '' || form.heightMm <= 0) errs.heightMm = 'طول شیت را وارد کنید.';
+    setFieldErrors(errs);
+    if (Object.keys(errs).length > 0) return;
+    setSaving(true);
+    setFormError(null);
+    const body = {
+      widthMm: form.widthMm,
+      heightMm: form.heightMm,
+      pricePerSheetToman: form.pricePerSheetToman === '' ? null : form.pricePerSheetToman,
+      active: form.active,
+    };
+    try {
+      if (editing) {
+        await api.put(`/rates/cover-sizes/${editing.id}`, body);
+        toast.success('سایز شیت به‌روز شد.');
+      } else {
+        await api.post('/rates/cover-sizes', body);
+        toast.success('سایز شیت ثبت شد.');
+      }
+      setOpen(false);
+      reload();
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setFormError(err.message);
+        setFieldErrors(err.fieldErrors);
+      } else {
+        setFormError('ثبت سایز شیت ناموفق بود.');
+      }
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const toggleActive = async (size: CoverSheetSize) => {
+    try {
+      await api.put(`/rates/cover-sizes/${size.id}`, {
+        widthMm: size.widthMm,
+        heightMm: size.heightMm,
+        pricePerSheetToman: size.pricePerSheetToman,
+        active: !size.active,
+      });
+      toast.success(size.active ? 'سایز غیرفعال شد.' : 'سایز فعال شد.');
+      reload();
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : 'تغییر وضعیت سایز ناموفق بود.');
+    }
+  };
+
+  const remove = async (size: CoverSheetSize) => {
+    if (!window.confirm(`حذف سایز شیت «${coverSheetSizeLabel(size.widthMm, size.heightMm)}»؟ استعلام‌های قبلی تغییری نمی‌کنند.`)) return;
+    try {
+      await api.delete(`/rates/cover-sizes/${size.id}`);
+      toast.success('سایز شیت حذف شد.');
+      reload();
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : 'حذف سایز شیت ناموفق بود.');
+    }
+  };
+
+  return (
+    <>
+      {isAdmin ? (
+        <div className="card">
+          <div className="card__header">
+            <h2 className="card__title">{editing ? 'ویرایش سایز شیت روکش' : 'سایزهای شیت روکش'}</h2>
+            {!open ? (
+              <button type="button" className="btn btn--primary btn--sm" onClick={startCreate}>
+                ＋ سایز جدید
+              </button>
+            ) : (
+              <button type="button" className="btn btn--sm btn--ghost" onClick={() => setOpen(false)}>
+                بستن
+              </button>
+            )}
+          </div>
+          <p className="tiny muted">
+            این سایزها در فرم استعلام برای انتخاب «سایز شیت روکش همین سفارش» استفاده می‌شوند؛ پیش‌فرض خودکار وجود ندارد.
+            قیمت هر شیت اختیاری است: اگر برای یک سایز قیمت بنویسید، همان سایز با همان قیمت حساب می‌شود؛ اگر خالی باشد، قیمت نرخ روکش ملاک است.
+          </p>
+          {open ? (
+            <>
+              {formError ? <Alert kind="error">{formError}</Alert> : null}
+              <form onSubmit={submit} noValidate>
+                <div className="grid grid--3">
+                  <NumberField
+                    label="عرض شیت"
+                    value={form.widthMm}
+                    onChange={(value) => setForm((prev) => ({ ...prev, widthMm: value }))}
+                    suffix="mm"
+                    integer
+                    required
+                    error={fieldErrors.widthMm}
+                    hint="سایز رایج: ۳۰×۴۵، ۳۵×۵۰، ۴۵×۶۰، ۵۰×۷۰، ۳۵×۷۰، ۳۰×۶۰ سانتی‌متر"
+                  />
+                  <NumberField
+                    label="طول شیت"
+                    value={form.heightMm}
+                    onChange={(value) => setForm((prev) => ({ ...prev, heightMm: value }))}
+                    suffix="mm"
+                    integer
+                    required
+                    error={fieldErrors.heightMm}
+                  />
+                  <NumberField
+                    label="قیمت هر شیت (اختیاری)"
+                    value={form.pricePerSheetToman}
+                    onChange={(value) => setForm((prev) => ({ ...prev, pricePerSheetToman: value }))}
+                    suffix="تومان"
+                    integer
+                    error={fieldErrors.pricePerSheetToman}
+                    hint="خالی یعنی قیمت نرخ روکش استفاده شود."
+                  />
+                </div>
+                <CheckboxField
+                  label="سایز فعال است"
+                  checked={form.active}
+                  onChange={(checked) => setForm((prev) => ({ ...prev, active: checked }))}
+                />
+                <div className="row mt-1">
+                  <button type="submit" className="btn btn--primary" disabled={saving}>
+                    {saving ? 'در حال ذخیره…' : editing ? 'ذخیره تغییرات' : 'ثبت سایز'}
+                  </button>
+                  <button type="button" className="btn" onClick={() => setOpen(false)}>
+                    انصراف
+                  </button>
+                </div>
+              </form>
+            </>
+          ) : null}
+        </div>
+      ) : (
+        <Alert kind="info">ثبت و تغییر سایزهای شیت روکش فقط توسط مدیر انجام می‌شود.</Alert>
+      )}
+
+      <div className="card card--flush">
+        {loading ? (
+          <Loading />
+        ) : error ? (
+          <ErrorState message={error} onRetry={reload} />
+        ) : !data || data.length === 0 ? (
+          <EmptyState
+            icon="📏"
+            title="هیچ سایز شیت روکشی ثبت نشده است"
+            text="برای انتخاب سایز شیت در استعلام، سایزهای رایج (مثل ۳۵×۵۰ سانتی‌متر) را همین‌جا ثبت کنید."
+          />
+        ) : (
+          <div className="table-wrap">
+            <table className="data">
+              <thead>
+                <tr>
+                  <th>سایز شیت</th>
+                  <th>ابعاد (mm)</th>
+                  <th>قیمت هر شیت این سایز</th>
+                  <th>وضعیت</th>
+                  {isAdmin ? <th /> : null}
+                </tr>
+              </thead>
+              <tbody>
+                {data.map((size) => (
+                  <tr key={size.id}>
+                    <td className="num">{coverSheetSizeLabel(size.widthMm, size.heightMm)}</td>
+                    <td className="num">
+                      {formatNumber(size.widthMm)}×{formatNumber(size.heightMm)}
+                    </td>
+                    <td className="num">
+                      {size.pricePerSheetToman === null ? 'قیمت نرخ روکش' : formatToman(size.pricePerSheetToman)}
+                    </td>
+                    <td>
+                      <span className={`badge badge--${size.active ? 'active' : 'inactive'}`}>
+                        {size.active ? 'فعال' : 'غیرفعال'}
+                      </span>
+                    </td>
+                    {isAdmin ? (
+                      <td className="actions">
+                        <button type="button" className="btn btn--sm" onClick={() => startEdit(size)}>
+                          ویرایش
+                        </button>{' '}
+                        <button type="button" className="btn btn--sm" onClick={() => void toggleActive(size)}>
+                          {size.active ? 'غیرفعال' : 'فعال'}
+                        </button>{' '}
+                        <button type="button" className="btn btn--sm btn--danger" onClick={() => void remove(size)}>
                           حذف
                         </button>
                       </td>
