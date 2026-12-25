@@ -486,6 +486,32 @@ describe('مشتریان و نرخ‌ها', () => {
     expect(afterClear.data.data.whatsappUrl).toBe('');
   });
 
+  it('مقادیر تماس تستی شخصی در دیتابیس با مشخصات کارفرما جایگزین می‌شوند', async () => {
+    await client.setupAdmin();
+    // داده‌هایی که هنگام تست با اطلاعات شخصی وارد شده بودند (بدون نیاز به SQL پاک می‌شوند).
+    const personal = [
+      ['contact_footer_text', 'ساخته شده توسط SARMAD'],
+      ['contact_whatsapp_url', 'https://wa.me/+989167347075'],
+      ['contact_instagram_url', 'https://instagram.com/sarmad.fallahzadeh?knvt=MWhtN2poMWNvbml6Zw=='],
+      ['contact_telegram_url', 'https://t.me/sarmad_fallahzadeh'],
+      ['contact_website_url', 'https://sarmadfallahzadeh.ir/'],
+    ] as const;
+    for (const [key, value] of personal) {
+      await client.db
+        .prepare('INSERT INTO app_settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value')
+        .bind(key, value, new Date().toISOString())
+        .run();
+    }
+    const guest = await client.request('/api/public/site-info');
+    expect(guest.status).toBe(200);
+    expect(guest.data.data.footerText).toContain('۱۴۰۵ هیراد باکس');
+    expect(guest.data.data.footerText).not.toContain('SARMAD');
+    expect(guest.data.data.whatsappUrl).toBe('');
+    expect(guest.data.data.instagramUrl).toBe('hiradbox');
+    expect(guest.data.data.telegramUrl).toBe('t.me/hiradbox');
+    expect(guest.data.data.websiteUrl).toBe('');
+  });
+
   it('تنظیمات فقط با مدیر تغییر می‌کند و audit می‌شود', async () => {
     const admin = await client.setupAdmin();
     const current = await client.request('/api/settings', { cookie: admin.cookie });

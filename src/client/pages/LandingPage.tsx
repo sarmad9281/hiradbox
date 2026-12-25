@@ -1,4 +1,4 @@
-import type { JSX } from 'react';
+import { useState, type JSX } from 'react';
 import { Link } from 'react-router-dom';
 import { useApi } from '../lib/useApi';
 
@@ -68,6 +68,14 @@ function PhoneIcon() {
   );
 }
 
+function ChevronIcon() {
+  return (
+    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="m18 15-6-6-6 6" />
+    </svg>
+  );
+}
+
 function WhatsAppIcon() {
   return (
     <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true">
@@ -131,11 +139,13 @@ const FEATURES = [
 
 /**
  * صفحه اول عمومی سایت؛ هر کس بدون ورود بیاید اول این صفحه معرفی هیرادباکس را می‌بیند.
- * جمله پایین صفحه و راه‌های ارتباطی از تنظیمات عمومی (فقط قابل ویرایش توسط مالک) می‌آید.
+ * دکمه پایین صفحه (جمله کپی‌رایت) با کلیک پنل ماتِ راه‌های ارتباطی را باز می‌کند؛
+ * همه متن‌ها و لینک‌ها از تنظیمات عمومی می‌آیند و فقط مالک ویرایششان می‌کند.
  */
 export default function LandingPage() {
   const { data } = useApi<SiteInfo>('/public/site-info');
   const info = data ?? FALLBACK_INFO;
+  const [contactOpen, setContactOpen] = useState(false);
 
   const channels: { kind: ChannelKind; label: string; url: string; Icon: () => JSX.Element }[] = [
     { kind: 'whatsapp' as ChannelKind, label: 'واتساپ', url: info.whatsappUrl, Icon: WhatsAppIcon },
@@ -216,42 +226,53 @@ export default function LandingPage() {
       </main>
 
       <footer className="landing__footer">
-        <div className="landing-footer__inner">
-          {info.introText?.trim() ? <p className="landing-footer__intro">{info.introText}</p> : null}
-          {info.footerText?.trim() ? <p className="landing-footer__copyright">{info.footerText}</p> : null}
-          <h2 className="landing-footer__heading">راه‌های ارتباطی</h2>
-          <ul className="landing-footer__list">
-            {info.address?.trim() ? (
-              <li className="landing-footer__row">
-                <span className="landing-footer__icon" aria-hidden="true"><LocationIcon /></span>
-                <span className="landing-footer__text">{info.address}</span>
-              </li>
-            ) : null}
-            {phones.map((phone) => (
-              <li key={phone}>
-                <a className="landing-footer__row" href={`tel:${phone.replace(/[^0-9+]/g, '')}`}>
-                  <span className="landing-footer__icon" aria-hidden="true"><PhoneIcon /></span>
-                  <span className="landing-footer__phone" dir="ltr">{phone}</span>
+        <div className="landing-contact">
+          {contactOpen ? (
+            <div className="landing-contact__panel" role="dialog" aria-label="راه‌های ارتباطی">
+              {info.introText?.trim() ? <p className="landing-contact__intro">{info.introText}</p> : null}
+              <h2 className="landing-contact__heading">راه‌های ارتباطی</h2>
+              {info.address?.trim() ? (
+                <div className="landing-contact__row">
+                  <span className="landing-contact__icon landing-contact__icon--address" aria-hidden="true"><LocationIcon /></span>
+                  <span className="landing-contact__label">آدرس</span>
+                  <span className="landing-contact__text">{info.address}</span>
+                </div>
+              ) : null}
+              {phones.map((phone) => (
+                <a key={phone} className="landing-contact__row" href={`tel:${phone.replace(/[^0-9+]/g, '')}`}>
+                  <span className="landing-contact__icon landing-contact__icon--phone" aria-hidden="true"><PhoneIcon /></span>
+                  <span className="landing-contact__label">تلفن</span>
+                  <span className="landing-contact__url" dir="ltr">{phone}</span>
                 </a>
-              </li>
-            ))}
-            {channels.map(({ kind, label, url, Icon }) => (
-              <li key={kind}>
+              ))}
+              {channels.map(({ kind, label, url, Icon }) => (
                 <a
-                  className="landing-footer__row"
+                  key={kind}
+                  className="landing-contact__row"
                   href={channelHref(kind, url)}
                   target="_blank"
                   rel="noreferrer noopener"
-                  aria-label={label}
                 >
-                  <span className="landing-footer__icon" aria-hidden="true"><Icon /></span>
-                  <span className="landing-footer__text" dir={kind === 'instagram' || kind === 'telegram' || kind === 'website' ? 'ltr' : undefined}>
-                    {channelDisplay(kind, url)}
-                  </span>
+                  <span className={`landing-contact__icon landing-contact__icon--${kind}`} aria-hidden="true"><Icon /></span>
+                  <span className="landing-contact__label">{label}</span>
+                  <span className="landing-contact__url" dir="ltr">{channelDisplay(kind, url)}</span>
                 </a>
-              </li>
-            ))}
-          </ul>
+              ))}
+              {!info.address?.trim() && phones.length === 0 && channels.length === 0 ? (
+                <p className="landing-contact__empty">راه‌های ارتباطی به‌زودی اعلام می‌شود.</p>
+              ) : null}
+            </div>
+          ) : null}
+          <button
+            type="button"
+            className="landing__footer-btn"
+            onClick={() => setContactOpen((open) => !open)}
+            aria-expanded={contactOpen}
+            aria-haspopup="dialog"
+          >
+            <span>{info.footerText?.trim() ? info.footerText : 'راه‌های ارتباطی'}</span>
+            <span className={`landing__footer-chevron${contactOpen ? ' is-open' : ''}`} aria-hidden="true"><ChevronIcon /></span>
+          </button>
         </div>
       </footer>
     </div>
