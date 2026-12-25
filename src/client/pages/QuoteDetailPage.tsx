@@ -209,17 +209,19 @@ export default function QuoteDetailPage() {
 
       <div className="split split--form-aside">
         <div>
-          <div className="card">
-            <h2 className="card__title">مشخصات مشتری</h2>
-            <dl className="print-kv">
-              <dt>نام</dt>
-              <dd>{customer?.name ?? '—'}</dd>
-              <dt>تلفن</dt>
-              <dd className="mono">{customer?.phone ?? '—'}</dd>
-              <dt>آدرس</dt>
-              <dd>{customer?.address ?? '—'}</dd>
-            </dl>
-          </div>
+          {packages.customer ? (
+            <div className="card">
+              <h2 className="card__title">مشخصات مشتری</h2>
+              <dl className="print-kv">
+                <dt>نام</dt>
+                <dd>{customer?.name ?? '—'}</dd>
+                <dt>تلفن</dt>
+                <dd className="mono">{customer?.phone ?? '—'}</dd>
+                <dt>آدرس</dt>
+                <dd>{customer?.address ?? '—'}</dd>
+              </dl>
+            </div>
+          ) : null}
 
           <div className="card">
             <h2 className="card__title">ورودی‌های سفارش</h2>
