@@ -277,18 +277,20 @@ export function CheckboxField({
   onChange,
   hint,
   id: explicitId,
+  disabled,
 }: {
   label: string;
   checked: boolean;
   onChange: (checked: boolean) => void;
   hint?: string;
   id?: string;
+  disabled?: boolean;
 }) {
   const autoId = useId();
   const id = explicitId ?? autoId;
   return (
     <div className="checkbox-row">
-      <input id={id} type="checkbox" checked={checked} onChange={(event) => onChange(event.target.checked)} />
+      <input id={id} type="checkbox" checked={checked} disabled={disabled} onChange={(event) => onChange(event.target.checked)} />
       <div>
         <label htmlFor={id} style={{ fontWeight: 600, cursor: 'pointer' }}>
           {label}

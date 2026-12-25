@@ -52,6 +52,11 @@ final class Settings
         'invoice_show_profit',
         'invoice_show_discount',
         'invoice_show_tax',
+        'package_base_enabled',
+        'package_customer_enabled',
+        'package_invoice_enabled',
+        'package_business_enabled',
+        'package_professional_enabled',
     ];
 
     public const LABELS = [
@@ -95,6 +100,11 @@ final class Settings
         'invoice_show_profit' => 'سود (درصدی)',
         'invoice_show_discount' => 'تخفیف',
         'invoice_show_tax' => 'مالیات',
+        'package_base_enabled' => 'پکیج پایه ـ استعلام قیمت',
+        'package_customer_enabled' => 'پکیج مشتری ـ پرونده و سابقه',
+        'package_invoice_enabled' => 'پکیج فاکتور ـ خروجی چاپی',
+        'package_business_enabled' => 'پکیج کسب‌وکار ـ ترکیبی',
+        'package_professional_enabled' => 'پکیج کارگاهی ـ حرفه‌ای',
     ];
 
     public const DEFAULT_WASTE_TIERS = [
@@ -151,6 +161,11 @@ final class Settings
             'invoiceShowProfit' => false,
             'invoiceShowDiscount' => true,
             'invoiceShowTax' => true,
+            'packageBaseEnabled' => true,
+            'packageCustomerEnabled' => true,
+            'packageInvoiceEnabled' => true,
+            'packageBusinessEnabled' => true,
+            'packageProfessionalEnabled' => true,
             'updatedAt' => '1970-01-01T00:00:00.000Z',
         ];
     }
@@ -229,6 +244,27 @@ final class Settings
         return $tiers;
     }
 
+    /** پرچم یک کلید پکیج با پیش‌فرض «روشن» وقتی ردیف وجود ندارد (مثل TS). */
+    private static function packageFlag(callable $get, string $key): bool
+    {
+        $raw = $get($key);
+        return $raw === null ? true : in_array($raw, ['1', 'true'], true);
+    }
+
+    /** نرمال‌سازی به‌ترتیب در خواندن: ترکیبی نیازمند مشتری+فاکتور است. */
+    private static function packageBusiness(callable $get): bool
+    {
+        return self::packageFlag($get, 'package_customer_enabled')
+            && self::packageFlag($get, 'package_invoice_enabled')
+            && self::packageFlag($get, 'package_business_enabled');
+    }
+
+    /** حرفه‌ای نیازمند ترکیبی است. */
+    private static function packageProfessional(callable $get): bool
+    {
+        return self::packageBusiness($get) && self::packageFlag($get, 'package_professional_enabled');
+    }
+
     /** @param list<array{key:string,value:string,updated_at:string}> $rows */
     public static function fromRows(array $rows): array
     {
@@ -285,6 +321,11 @@ final class Settings
             'invoiceShowProfit' => in_array($get('invoice_show_profit'), ['1', 'true'], true),
             'invoiceShowDiscount' => $get('invoice_show_discount') === null ? $defaults['invoiceShowDiscount'] : in_array($get('invoice_show_discount'), ['1', 'true'], true),
             'invoiceShowTax' => $get('invoice_show_tax') === null ? $defaults['invoiceShowTax'] : in_array($get('invoice_show_tax'), ['1', 'true'], true),
+            'packageBaseEnabled' => true,
+            'packageCustomerEnabled' => $get('package_customer_enabled') === null ? true : in_array($get('package_customer_enabled'), ['1', 'true'], true),
+            'packageInvoiceEnabled' => $get('package_invoice_enabled') === null ? true : in_array($get('package_invoice_enabled'), ['1', 'true'], true),
+            'packageBusinessEnabled' => self::packageBusiness($get),
+            'packageProfessionalEnabled' => self::packageProfessional($get),
             'updatedAt' => $updatedAt,
         ];
     }
@@ -340,6 +381,11 @@ final class Settings
             'invoice_show_profit' => ($settings['invoiceShowProfit'] ?? false) ? '1' : '0',
             'invoice_show_discount' => ($settings['invoiceShowDiscount'] ?? false) ? '1' : '0',
             'invoice_show_tax' => ($settings['invoiceShowTax'] ?? false) ? '1' : '0',
+            'package_base_enabled' => '1',
+            'package_customer_enabled' => ($settings['packageCustomerEnabled'] ?? true) ? '1' : '0',
+            'package_invoice_enabled' => ($settings['packageInvoiceEnabled'] ?? true) ? '1' : '0',
+            'package_business_enabled' => ($settings['packageBusinessEnabled'] ?? false) ? '1' : '0',
+            'package_professional_enabled' => ($settings['packageProfessionalEnabled'] ?? false) ? '1' : '0',
         ];
     }
 

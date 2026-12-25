@@ -44,6 +44,13 @@ function RequirePrimary({ children }: { children: React.ReactNode }) {
   return <>{children}</>;
 }
 
+/** محافظ صفحه بر اساس پکیج فعال (نمایش دمو به مشتری؛ از تنظیمات حساب اصلی) */
+function RequirePackage({ packageKey, children }: { packageKey: 'customer' | 'invoice' | 'professional'; children: React.ReactNode }) {
+  const { packages } = useAuth();
+  if (!packages[packageKey]) return <Navigate to="/" replace />;
+  return <>{children}</>;
+}
+
 /** محافظ صفحه بر اساس مجوز */
 function RequirePermission({ permission, children }: { permission: PermissionKey; children: React.ReactNode }) {
   const { user } = useAuth();
@@ -81,9 +88,11 @@ function AppRoutes() {
         element={
           <RequireAuth>
             <RequirePrimary>
-              <Suspense fallback={<Loading />}>
-                <ProjectProgressPage />
-              </Suspense>
+              <RequirePackage packageKey="professional">
+                <Suspense fallback={<Loading />}>
+                  <ProjectProgressPage />
+                </Suspense>
+              </RequirePackage>
             </RequirePrimary>
           </RequireAuth>
         }
@@ -141,9 +150,11 @@ function AppRoutes() {
         element={
           <RequireAuth>
             <RequirePermission permission="view_customers">
-              <Suspense fallback={<Loading />}>
-                <CustomersPage />
-              </Suspense>
+              <RequirePackage packageKey="customer">
+                <Suspense fallback={<Loading />}>
+                  <CustomersPage />
+                </Suspense>
+              </RequirePackage>
             </RequirePermission>
           </RequireAuth>
         }
@@ -177,9 +188,11 @@ function AppRoutes() {
         element={
           <RequireAuth>
             <RequirePermission permission="manage_users">
-              <Suspense fallback={<Loading />}>
-                <UsersPage />
-              </Suspense>
+              <RequirePackage packageKey="professional">
+                <Suspense fallback={<Loading />}>
+                  <UsersPage />
+                </Suspense>
+              </RequirePackage>
             </RequirePermission>
           </RequireAuth>
         }
@@ -189,9 +202,11 @@ function AppRoutes() {
         element={
           <RequireAuth>
             <RequirePermission permission="view_audit">
-              <Suspense fallback={<Loading />}>
-                <AuditPage />
-              </Suspense>
+              <RequirePackage packageKey="professional">
+                <Suspense fallback={<Loading />}>
+                  <AuditPage />
+                </Suspense>
+              </RequirePackage>
             </RequirePermission>
           </RequireAuth>
         }
@@ -201,9 +216,11 @@ function AppRoutes() {
         element={
           <RequireAuth>
             <RequirePrimary>
-              <Suspense fallback={<Loading />}>
-                <AccessPage />
-              </Suspense>
+              <RequirePackage packageKey="professional">
+                <Suspense fallback={<Loading />}>
+                  <AccessPage />
+                </Suspense>
+              </RequirePackage>
             </RequirePrimary>
           </RequireAuth>
         }
@@ -215,9 +232,11 @@ function AppRoutes() {
         element={
           <RequireAuth bare>
             <RequirePermission permission="print_customer_quote">
-              <Suspense fallback={<Loading />}>
-                <PrintQuotePage />
-              </Suspense>
+              <RequirePackage packageKey="invoice">
+                <Suspense fallback={<Loading />}>
+                  <PrintQuotePage />
+                </Suspense>
+              </RequirePackage>
             </RequirePermission>
           </RequireAuth>
         }
@@ -227,9 +246,11 @@ function AppRoutes() {
         element={
           <RequireAuth bare>
             <RequirePermission permission="view_workshop_analysis">
-              <Suspense fallback={<Loading />}>
-                <PrintAnalysisPage />
-              </Suspense>
+              <RequirePackage packageKey="professional">
+                <Suspense fallback={<Loading />}>
+                  <PrintAnalysisPage />
+                </Suspense>
+              </RequirePackage>
             </RequirePermission>
           </RequireAuth>
         }

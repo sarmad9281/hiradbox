@@ -101,6 +101,14 @@ final class SettingsRoutes
         $invoiceShowProfit = $v->boolean('invoiceShowProfit') ?? $previous['invoiceShowProfit'];
         $invoiceShowDiscount = $v->boolean('invoiceShowDiscount') ?? $previous['invoiceShowDiscount'];
         $invoiceShowTax = $v->boolean('invoiceShowTax') ?? $previous['invoiceShowTax'];
+        // پکیج‌ها فقط توسط حساب اصلی تغییر می‌کنند و به‌ترتیب نرمال می‌شوند (مثل routes/settings.ts).
+        $isPrimary = ($auth['user']['isPrimary'] ?? false) === true;
+        $pkgCustomer = $isPrimary ? ($v->boolean('packageCustomerEnabled') ?? $previous['packageCustomerEnabled']) : $previous['packageCustomerEnabled'];
+        $pkgInvoice = $isPrimary ? ($v->boolean('packageInvoiceEnabled') ?? $previous['packageInvoiceEnabled']) : $previous['packageInvoiceEnabled'];
+        $pkgBusiness = $isPrimary ? ($v->boolean('packageBusinessEnabled') ?? $previous['packageBusinessEnabled']) : $previous['packageBusinessEnabled'];
+        $pkgProfessional = $isPrimary ? ($v->boolean('packageProfessionalEnabled') ?? $previous['packageProfessionalEnabled']) : $previous['packageProfessionalEnabled'];
+        $pkgBusiness = $pkgCustomer && $pkgInvoice && $pkgBusiness;
+        $pkgProfessional = $pkgBusiness && $pkgProfessional;
         $v->throwIfInvalid();
 
         $next = [
@@ -144,6 +152,11 @@ final class SettingsRoutes
             'invoiceShowProfit' => $invoiceShowProfit,
             'invoiceShowDiscount' => $invoiceShowDiscount,
             'invoiceShowTax' => $invoiceShowTax,
+            'packageBaseEnabled' => true,
+            'packageCustomerEnabled' => $pkgCustomer,
+            'packageInvoiceEnabled' => $pkgInvoice,
+            'packageBusinessEnabled' => $pkgBusiness,
+            'packageProfessionalEnabled' => $pkgProfessional,
             'updatedAt' => Util::nowIso(),
         ];
 

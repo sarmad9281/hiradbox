@@ -359,6 +359,59 @@ describe('مشتریان و نرخ‌ها', () => {
     expect(legacyUpdate.data.data.boardWasteTiers).toEqual(boardWasteTiers);
   });
 
+  it('پکیج‌ها به‌ترتیب فعال می‌شوند و فقط حساب اصلی می‌تواند تغییرشان دهد', async () => {
+    const admin = await client.setupAdmin();
+    const current = await client.request('/api/settings', { cookie: admin.cookie });
+    // پیش‌فرض: هر ۵ پکیج فعال
+    expect(current.data.data.packageBaseEnabled).toBe(true);
+    expect(current.data.data.packageCustomerEnabled).toBe(true);
+    expect(current.data.data.packageInvoiceEnabled).toBe(true);
+    expect(current.data.data.packageBusinessEnabled).toBe(true);
+    expect(current.data.data.packageProfessionalEnabled).toBe(true);
+
+    const put = (body: Record<string, unknown>) =>
+      client.request('/api/settings', { method: 'PUT', cookie: admin.cookie, csrf: admin.csrfToken, body });
+
+    // خاموش‌کردن مشتری، ترکیبی و حرفه‌ای را هم خاموش می‌کند؛ فاکتور مستقل می‌ماند.
+    const withoutCustomer = await put({ ...current.data.data, packageCustomerEnabled: false });
+    expect(withoutCustomer.status).toBe(200);
+    expect(withoutCustomer.data.data.packageCustomerEnabled).toBe(false);
+    expect(withoutCustomer.data.data.packageInvoiceEnabled).toBe(true);
+    expect(withoutCustomer.data.data.packageBusinessEnabled).toBe(false);
+    expect(withoutCustomer.data.data.packageProfessionalEnabled).toBe(false);
+
+    // حرفه‌ای بدون ترکیبی فعال نمی‌شود.
+    const professionalAlone = await put({
+      ...withoutCustomer.data.data,
+      packageBusinessEnabled: false,
+      packageProfessionalEnabled: true,
+    });
+    expect(professionalAlone.data.data.packageProfessionalEnabled).toBe(false);
+
+    // با فعال بودن ۱ تا ۳، ترکیبی و سپس حرفه‌ای فعال می‌شوند.
+    const combined = await put({
+      ...professionalAlone.data.data,
+      packageCustomerEnabled: true,
+      packageBusinessEnabled: true,
+      packageProfessionalEnabled: true,
+    });
+    expect(combined.data.data.packageBusinessEnabled).toBe(true);
+    expect(combined.data.data.packageProfessionalEnabled).toBe(true);
+
+    // مدیر غیراصلی هرچقدر هم در فرم بفرستد، پکیج‌ها تغییر نمی‌کنند.
+    const other = await client.createAdminWith(admin, 'secondadmin', ['manage_settings']);
+    const otherView = await client.request('/api/settings', { cookie: other.cookie });
+    const hijack = await client.request('/api/settings', {
+      method: 'PUT',
+      cookie: other.cookie,
+      csrf: other.csrfToken,
+      body: { ...otherView.data.data, packageCustomerEnabled: false, packageProfessionalEnabled: false },
+    });
+    expect(hijack.status).toBe(200);
+    expect(hijack.data.data.packageCustomerEnabled).toBe(true);
+    expect(hijack.data.data.packageProfessionalEnabled).toBe(true);
+  });
+
   it('تنظیمات فقط با مدیر تغییر می‌کند و audit می‌شود', async () => {
     const admin = await client.setupAdmin();
     const current = await client.request('/api/settings', { cookie: admin.cookie });

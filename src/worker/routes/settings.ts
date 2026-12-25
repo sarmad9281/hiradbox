@@ -15,6 +15,7 @@ import {
 } from '../lib/settings';
 import { writeAudit } from '../lib/db';
 import type { AppSettings, QuantityPercentTier, QuantityRateTier } from '../../shared/types';
+import { normalizePackageFlags } from '../../shared/packages';
 
 type AppEnv = { Bindings: Env; Variables: { auth: AuthContext } };
 
@@ -184,6 +185,22 @@ settings.put('/', async (c) => {
   const invoiceShowProfit = v.boolean('invoiceShowProfit') ?? previous.invoiceShowProfit;
   const invoiceShowDiscount = v.boolean('invoiceShowDiscount') ?? previous.invoiceShowDiscount;
   const invoiceShowTax = v.boolean('invoiceShowTax') ?? previous.invoiceShowTax;
+  // پکیج‌ها فقط توسط حساب اصلی تغییر می‌کنند؛ مدیر دیگر با ارسال فرم تنظیمات،
+  // مقادیر قبلی پکیج‌ها دست‌نخورده می‌ماند. فعال‌سازی به‌ترتیب نرمال می‌شود:
+  // ترکیبی نیازمند مشتری+فاکتور و حرفه‌ای نیازمند ترکیبی است.
+  const packageFlags = auth.user.isPrimary
+    ? normalizePackageFlags({
+        customer: v.boolean('packageCustomerEnabled') ?? previous.packageCustomerEnabled,
+        invoice: v.boolean('packageInvoiceEnabled') ?? previous.packageInvoiceEnabled,
+        business: v.boolean('packageBusinessEnabled') ?? previous.packageBusinessEnabled,
+        professional: v.boolean('packageProfessionalEnabled') ?? previous.packageProfessionalEnabled,
+      })
+    : normalizePackageFlags({
+        customer: previous.packageCustomerEnabled,
+        invoice: previous.packageInvoiceEnabled,
+        business: previous.packageBusinessEnabled,
+        professional: previous.packageProfessionalEnabled,
+      });
   v.throwIfInvalid();
 
   const next: AppSettings = {
@@ -227,6 +244,11 @@ settings.put('/', async (c) => {
     invoiceShowProfit: invoiceShowProfit!,
     invoiceShowDiscount: invoiceShowDiscount!,
     invoiceShowTax: invoiceShowTax!,
+    packageBaseEnabled: packageFlags.base,
+    packageCustomerEnabled: packageFlags.customer,
+    packageInvoiceEnabled: packageFlags.invoice,
+    packageBusinessEnabled: packageFlags.business,
+    packageProfessionalEnabled: packageFlags.professional,
     updatedAt: nowIso(),
   };
 

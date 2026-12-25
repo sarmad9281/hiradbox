@@ -13,18 +13,20 @@ interface NavItem {
   permission?: PermissionKey;
   /** فقط برای حساب اصلی */
   primaryOnly?: boolean;
+  /** پکیج لازم برای نمایش این گزینه در دمو (از تنظیمات حساب اصلی می‌آید) */
+  packageKey?: 'customer' | 'invoice' | 'professional';
 }
 
 const NAV_ITEMS: NavItem[] = [
   { to: '/', label: 'داشبورد', icon: '▦' },
   { to: '/quotes/new', label: 'استعلام جدید', icon: '✚', permission: 'create_quotes' },
   { to: '/quotes', label: 'استعلام‌ها', icon: '☰', permission: 'view_quotes' },
-  { to: '/customers', label: 'مشتریان', icon: '👤', permission: 'view_customers' },
+  { to: '/customers', label: 'مشتریان', icon: '👤', permission: 'view_customers', packageKey: 'customer' },
   { to: '/rates', label: 'نرخ‌ها', icon: '💰', permission: 'view_rates' },
   { to: '/settings', label: 'تنظیمات', icon: '⚙', permission: 'manage_settings' },
-  { to: '/users', label: 'مدیریت کاربران', icon: '👥', permission: 'manage_users' },
-  { to: '/access', label: 'کنترل دسترسی', icon: '🔑' },
-  { to: '/project-progress', label: 'پیشرفت پروژه', icon: '▰', primaryOnly: true },
+  { to: '/users', label: 'مدیریت کاربران', icon: '👥', permission: 'manage_users', packageKey: 'professional' },
+  { to: '/access', label: 'کنترل دسترسی', icon: '🔑', packageKey: 'professional' },
+  { to: '/project-progress', label: 'پیشرفت پروژه', icon: '▰', primaryOnly: true, packageKey: 'professional' },
 ];
 
 /**
@@ -35,20 +37,22 @@ const MOBILE_ITEMS: NavItem[] = [
   { to: '/', label: 'داشبورد', icon: '▦' },
   { to: '/quotes', label: 'استعلام‌ها', icon: '☰', permission: 'view_quotes' },
   { to: '/quotes/new', label: 'جدید', icon: '✚', permission: 'create_quotes' },
-  { to: '/customers', label: 'مشتریان', icon: '👤', permission: 'view_customers' },
+  { to: '/customers', label: 'مشتریان', icon: '👤', permission: 'view_customers', packageKey: 'customer' },
   { to: '/rates', label: 'نرخ‌ها', icon: '💰', permission: 'view_rates' },
 ];
 
 export function Layout({ children, bare = false }: { children: ReactNode; bare?: boolean }) {
-  const { user, logout } = useAuth();
+  const { user, logout, packages } = useAuth();
   const online = useOnline();
   // «کنترل دسترسی» فقط برای حساب اصلی دیده می‌شود
   const items = NAV_ITEMS.filter((item) => {
+    if (item.packageKey && !packages[item.packageKey]) return false;
     if (item.primaryOnly || item.to === '/access') return Boolean(user?.isPrimary);
     return !item.permission || (user ? hasPermission(user, item.permission) : false);
   });
   // همان قاعده منوی اصلی: بدون مجوز، آیتم در منوی موبایل هم ساخته نمی‌شود
   const mobileItems = MOBILE_ITEMS.filter((item) => {
+    if (item.packageKey && !packages[item.packageKey]) return false;
     if (item.primaryOnly || item.to === '/access') return Boolean(user?.isPrimary);
     return !item.permission || (user ? hasPermission(user, item.permission) : false);
   });

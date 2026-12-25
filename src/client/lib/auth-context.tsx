@@ -1,7 +1,8 @@
 import { sessionRequest } from './session-request';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
-import type { SessionUser } from '../../shared/types';
+import type { AppSettings, SessionUser } from '../../shared/types';
+import { normalizePackageFlags, type PackageFlags } from '../../shared/packages';
 import type { MeResponse } from '../../shared/api-types';
 import { ApiError, apiRequest, setCsrfToken } from './api';
 import { AuthContext } from './auth-session';
@@ -9,11 +10,35 @@ import type { AuthContextValue } from './auth-session';
 import { classifyLoadError, LOAD_ERRORS } from './load-error';
 import type { ConnectionErrorInfo } from './load-error';
 
+const ALL_PACKAGES: PackageFlags = { base: true, customer: true, invoice: true, business: true, professional: true };
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<SessionUser | null>(null);
+  const [packages, setPackages] = useState<PackageFlags>(ALL_PACKAGES);
   const [loading, setLoading] = useState(true);
   const [connectionError, setConnectionError] = useState<ConnectionErrorInfo | null>(null);
   const [setupRequired, setSetupRequired] = useState(false);
+
+  /**
+   * وضعیت پکیج‌ها از تنظیمات خوانده می‌شود تا منو و صفحه‌ها برای نمایش دمو
+   * به مشتری طبق پکیج فعال چیده شوند. خطا در خواندن، مانع ورود نیست و
+   * پیش‌فرض «همه فعال» می‌ماند.
+   */
+  const loadPackages = useCallback(async () => {
+    try {
+      const settings = await apiRequest<AppSettings>('/settings');
+      setPackages(
+        normalizePackageFlags({
+          customer: settings.packageCustomerEnabled !== false,
+          invoice: settings.packageInvoiceEnabled !== false,
+          business: settings.packageBusinessEnabled !== false,
+          professional: settings.packageProfessionalEnabled !== false,
+        }),
+      );
+    } catch {
+      setPackages(ALL_PACKAGES);
+    }
+  }, []);
 
   /**
    * initial=false برای «تلاش دوباره» است: صفحهٔ جاری (و فرم پرکردهٔ کاربر) حفظ می‌شود
@@ -27,6 +52,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setUser(me.user);
       setCsrfToken(me.csrfToken);
       setSetupRequired(false);
+      await loadPackages();
     } catch (error) {
       if (error instanceof ApiError && error.code === 'UNAUTHORIZED') {
         setUser(null);
@@ -48,7 +74,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [loadPackages]);
 
   useEffect(() => {
     // This is a network operation; state changes occur after its asynchronous boundary.
@@ -68,7 +94,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(data.user);
     setConnectionError(null);
     setSetupRequired(false);
-  }, []);
+    await loadPackages();
+  }, [loadPackages]);
 
   const setup = useCallback(async (fullName: string, username: string, password: string) => {
     setConnectionError(null);
@@ -80,7 +107,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(data.user);
     setConnectionError(null);
     setSetupRequired(false);
-  }, []);
+    await loadPackages();
+  }, [loadPackages]);
 
   const logout = useCallback(async () => {
     try {
@@ -90,6 +118,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     setCsrfToken(null);
     setUser(null);
+    setPackages(ALL_PACKAGES);
   }, []);
 
   const value = useMemo<AuthContextValue>(
@@ -98,13 +127,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       loading,
       connectionError,
       setupRequired,
+      packages,
+      reloadPackages: loadPackages,
       login,
       setup,
       logout,
       // تلاش مجدد بی‌صداست تا فرم ورود از بین نرود
       refresh: () => load(false),
     }),
-    [user, loading, connectionError, setupRequired, login, setup, logout, load],
+    [user, loading, connectionError, setupRequired, packages, loadPackages, login, setup, logout, load],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
