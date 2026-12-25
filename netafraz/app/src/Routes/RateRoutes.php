@@ -28,15 +28,16 @@ final class RateRoutes
         $router->post('/api/rates/board/:id/version', static fn (App $a, Request $r, array $p) => self::versionBoard($a, $r, $p));
         $router->delete('/api/rates/board/:id', static fn (App $a, Request $r, array $p) => self::deleteBoard($a, $p));
         $router->get('/api/rates/cover', static fn (App $a, Request $r, array $p) => self::listCover($a, $r));
+        // سایزهای شیت روکش قبل از cover/:id ثبت می‌شوند؛ روتر PHP اولین تطابق را برمی‌گرداند
+        $router->get('/api/rates/cover-sizes', static fn (App $a, Request $r, array $p) => self::listCoverSizes($a, $r));
+        $router->post('/api/rates/cover-sizes', static fn (App $a, Request $r, array $p) => self::createCoverSize($a, $r));
+        $router->put('/api/rates/cover-sizes/:id', static fn (App $a, Request $r, array $p) => self::putCoverSize($a, $r, $p));
+        $router->delete('/api/rates/cover-sizes/:id', static fn (App $a, Request $r, array $p) => self::deleteCoverSize($a, $p));
         $router->get('/api/rates/cover/:id', static fn (App $a, Request $r, array $p) => self::getCover($a, $p));
         $router->post('/api/rates/cover', static fn (App $a, Request $r, array $p) => self::createCover($a, $r));
         $router->put('/api/rates/cover/:id', static fn (App $a, Request $r, array $p) => self::putCover($a, $r, $p));
         $router->post('/api/rates/cover/:id/version', static fn (App $a, Request $r, array $p) => self::versionCover($a, $r, $p));
         $router->delete('/api/rates/cover/:id', static fn (App $a, Request $r, array $p) => self::deleteCover($a, $p));
-        $router->get('/api/rates/cover-sizes', static fn (App $a, Request $r, array $p) => self::listCoverSizes($a, $r));
-        $router->post('/api/rates/cover-sizes', static fn (App $a, Request $r, array $p) => self::createCoverSize($a, $r));
-        $router->put('/api/rates/cover-sizes/:id', static fn (App $a, Request $r, array $p) => self::putCoverSize($a, $r, $p));
-        $router->delete('/api/rates/cover-sizes/:id', static fn (App $a, Request $r, array $p) => self::deleteCoverSize($a, $p));
     }
 
     private static function viewer(App $app): void
@@ -558,7 +559,7 @@ final class RateRoutes
     private static function listCoverSizes(App $app, Request $request): Response
     {
         self::viewer($app);
-        $includeInactive = ($request->query('includeInactive') ?? '') === '1';
+        $includeInactive = ($request->query['includeInactive'] ?? '') === '1';
         $rows = $app->db->all(
             'SELECT * FROM cover_sheet_sizes' . ($includeInactive ? '' : ' WHERE active = 1') . ' ORDER BY active DESC, width_mm ASC, height_mm ASC',
         );
