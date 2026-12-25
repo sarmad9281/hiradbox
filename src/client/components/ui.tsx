@@ -1,5 +1,5 @@
 import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, SelectHTMLAttributes, TextareaHTMLAttributes } from 'react';
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { parseNumericInput, formatInputNumber } from '../lib/format';
 
 /* ------------------------------ Field wrapper ----------------------------- */
@@ -106,15 +106,18 @@ export function NumberField({
 }: NumberFieldProps) {
   const autoId = useId();
   const id = explicitId ?? autoId;
-  // هنگام تایپ، متن دقیق کاربر (با ممیز و جداکننده) نگه داشته می‌شود تا نقطه اعشار
-  // در لحظه تایپ پاک نشود؛ فرمت خوانا فقط خارج از فوکوس نمایش داده می‌شود.
+  // هنگام تایپ، جداکننده هزارگان زنده اعمال می‌شود و جای نشانگر حفظ می‌شود؛
+  // فقط وقتی کاربر در حال تایپ قسمت اعشار است (نقطه/ممیز زده)، متن خام نگه داشته
+  // می‌شود تا نقطه اعشار در لحظه تایپ پاک نشود.
   const [focused, setFocused] = useState(false);
   const [text, setText] = useState('');
+  const inputRef = useRef<HTMLInputElement>(null);
   const shown = focused ? text : value === '' ? '' : formatInputNumber(value);
   return (
     <Field label={label} htmlFor={id} required={required} hint={hint} error={error}>
       <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
         <input
+          ref={inputRef}
           id={id}
           className={`input input--numeric${error ? ' input--error' : ''}`}
           inputMode={integer ? 'numeric' : 'decimal'}
@@ -129,14 +132,45 @@ export function NumberField({
           }}
           onChange={(event) => {
             const raw = event.target.value;
-            setText(raw);
             if (raw.trim() === '') {
+              setText('');
               onChange('');
               return;
             }
             const parsed = parseNumericInput(raw);
-            if (parsed === null) return;
-            onChange(integer ? Math.trunc(parsed) : parsed);
+            if (parsed === null) {
+              setText(raw);
+              return;
+            }
+            const nextValue = integer ? Math.trunc(parsed) : parsed;
+            const typingDecimal = !integer && /[٫.]/.test(raw);
+            if (typingDecimal) {
+              setText(raw);
+              onChange(nextValue);
+              return;
+            }
+            const formatted = formatInputNumber(nextValue);
+            const caret = event.target.selectionStart ?? raw.length;
+            const digitsBefore = (raw.slice(0, caret).match(/[0-9۰-۹٠-٩]/g) ?? []).length;
+            setText(formatted);
+            onChange(nextValue);
+            requestAnimationFrame(() => {
+              const el = inputRef.current;
+              if (!el) return;
+              let seen = 0;
+              let pos = formatted.length;
+              for (let i = 0; i < formatted.length; i += 1) {
+                if (/[0-9۰-۹٠-٩]/.test(formatted[i] ?? '')) {
+                  seen += 1;
+                  if (seen === digitsBefore) {
+                    pos = i + 1;
+                    break;
+                  }
+                }
+              }
+              if (digitsBefore === 0) pos = 0;
+              el.setSelectionRange(pos, pos);
+            });
           }}
           onBlur={() => {
             setFocused(false);
