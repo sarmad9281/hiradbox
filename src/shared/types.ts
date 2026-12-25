@@ -217,8 +217,13 @@ export interface AppSettings {
   contactFooterText: string;
   /** متن معرفی بالای بخش تماس در پایین صفحه اول عمومی */
   landingIntroText: string;
-  /** متن گزینه «ارتباط با ما» در بالای صفحه اول عمومی؛ با کلیک روی آن راه‌های ارتباطی فوتر نمایش داده می‌شود (خالی یعنی پنهان شود) */
-  landingContactButtonText: string;
+  /** متن گزینه سازنده زیر جمله کپی‌رایت (مثل «ساخته شده توسط SARMAD»)؛ فقط مالک ویرایش می‌کند و خالی یعنی پنهان شود */
+  makerCreditText: string;
+  /** راه‌های ارتباطی سازنده سایت (تلگرام، واتساپ، اینستاگرام، وب‌سایت)؛ با کلیک روی متن سازنده در پایین صفحه اول نمایش داده می‌شوند */
+  makerTelegramUrl: string;
+  makerWhatsappUrl: string;
+  makerInstagramUrl: string;
+  makerWebsiteUrl: string;
   /** آدرس مجموعه برای نمایش در پایین صفحه اول */
   contactAddress: string;
   /** شماره‌های تماس برای نمایش در پایین صفحه اول (خالی یعنی نمایش داده نشود) */

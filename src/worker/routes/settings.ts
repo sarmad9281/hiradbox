@@ -176,7 +176,11 @@ settings.put('/', async (c) => {
   };
   const contactFooterText = contactField('contactFooterText', 'جمله بالای راه‌های ارتباطی', previous.contactFooterText, 300);
   const landingIntroText = contactField('landingIntroText', 'متن معرفی پایین صفحه اول', previous.landingIntroText, 600);
-  const landingContactButtonText = contactField('landingContactButtonText', 'متن گزینه ارتباط با ما', previous.landingContactButtonText, 80);
+  const makerCreditText = contactField('makerCreditText', 'متن سازنده (ساخته شده توسط)', previous.makerCreditText, 120);
+  const makerTelegramUrl = contactField('makerTelegramUrl', 'لینک تلگرام سازنده', previous.makerTelegramUrl, 400);
+  const makerWhatsappUrl = contactField('makerWhatsappUrl', 'لینک واتساپ سازنده', previous.makerWhatsappUrl, 400);
+  const makerInstagramUrl = contactField('makerInstagramUrl', 'لینک اینستاگرام سازنده', previous.makerInstagramUrl, 400);
+  const makerWebsiteUrl = contactField('makerWebsiteUrl', 'لینک وب‌سایت سازنده', previous.makerWebsiteUrl, 400);
   const contactAddress = contactField('contactAddress', 'آدرس مجموعه', previous.contactAddress, 400);
   const contactPhone1 = contactField('contactPhone1', 'تلفن ۱', previous.contactPhone1, 40);
   const contactPhone2 = contactField('contactPhone2', 'تلفن ۲', previous.contactPhone2, 40);
@@ -246,7 +250,11 @@ settings.put('/', async (c) => {
     companyNote: companyNote ?? '',
     contactFooterText,
     landingIntroText,
-    landingContactButtonText,
+    makerCreditText,
+    makerTelegramUrl,
+    makerWhatsappUrl,
+    makerInstagramUrl,
+    makerWebsiteUrl,
     contactAddress,
     contactPhone1,
     contactPhone2,

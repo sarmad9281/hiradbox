@@ -1536,20 +1536,6 @@ table.data td.actions {
   box-shadow: 0 10px 26px rgba(240, 154, 46, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.65);
 }
 
-.landing__topbar-actions {
-  display: flex;
-  align-items: center;
-  gap: 1rem;
-}
-
-.landing__topbar-contact {
-  color: #dbeafe;
-  font-weight: 700;
-  text-decoration: none;
-}
-
-.landing__topbar-contact:hover { color: #ffd76a; text-decoration: none; }
-
 .landing__login {
   padding: 0.62rem 1.7rem;
   border-radius: 999px;
@@ -2052,4 +2038,85 @@ a.landing-footer__row:hover { color: #ffd76a; text-decoration: none; }
 
 @media (max-width: 620px) {
   .landing-footer__list { grid-template-columns: 1fr; }
+}
+
+/* گزینه سازنده زیر جمله کپی‌رایت + پنل مات راه‌های ارتباطی سازنده */
+.landing-footer__credit-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin: -6px auto 20px;
+  padding: 0.2rem 0.4rem;
+  border: none;
+  background: transparent;
+  color: #7dd3fc;
+  font: inherit;
+  font-size: 0.9rem;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.landing-footer__credit-btn:hover { color: #ffd76a; }
+.landing-footer__credit-chevron { transition: transform 0.22s ease; }
+.landing-footer__credit-chevron.is-open { transform: rotate(180deg); }
+
+.landing-footer__maker-panel {
+  max-width: 400px;
+  margin: 0 auto 22px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  border-radius: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  /* کاملاً مات: هیچ نوشته‌ای از پشت پنل دیده نمی‌شود */
+  background: #0c2239;
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.4);
+  text-align: start;
+  animation: landing-pop 0.22s ease;
+}
+
+.landing-footer__maker-row {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  padding: 0.5rem 0.6rem;
+  border-radius: 12px;
+  color: #ffffff;
+  text-decoration: none;
+}
+
+.landing-footer__maker-row:hover { background: rgba(255, 255, 255, 0.08); text-decoration: none; }
+
+.landing-footer__maker-icon {
+  width: 40px;
+  height: 40px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 11px;
+  color: #ffffff;
+}
+
+.landing-footer__maker-icon--telegram { background: #229ed9; }
+.landing-footer__maker-icon--whatsapp { background: #25d366; }
+.landing-footer__maker-icon--instagram { background: linear-gradient(45deg, #f09433, #e6683c, #dc2743, #cc2366, #bc1888); }
+.landing-footer__maker-icon--website { background: linear-gradient(145deg, #14b8a6, #0e7490); }
+
+.landing-footer__maker-label { min-width: 76px; font-weight: 800; }
+
+.landing-footer__maker-url {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.8rem;
+  opacity: 0.75;
+}
+
+.landing-footer__maker-empty {
+  margin: 0.4rem;
+  text-align: center;
+  color: #bcd8ea;
+  font-size: 0.9rem;
 }

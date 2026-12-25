@@ -197,11 +197,39 @@ export default function SettingsPage() {
             />
             <div className="grid grid--2">
               <TextField
-                label="متن گزینه ارتباط با ما"
-                value={form.landingContactButtonText}
-                onChange={(value) => update('landingContactButtonText', value)}
-                placeholder="ارتباط با ما"
-                hint="متن گزینه‌ای که بالای صفحه اول دیده می‌شود و با کلیک روی آن راه‌های ارتباطی پایین صفحه نمایش داده می‌شود. خالی‌کردن آن، گزینه را پنهان می‌کند."
+                label="متن سازنده زیر کپی‌رایت (ساخته شده توسط)"
+                value={form.makerCreditText}
+                onChange={(value) => update('makerCreditText', value)}
+                placeholder="ساخته شده توسط SARMAD"
+                hint="این متن زیر جمله کپی‌رایت دیده می‌شود و با کلیک روی آن راه‌های ارتباطی سازنده نمایش داده می‌شود. خالی‌کردن آن، گزینه را پنهان می‌کند."
+              />
+              <TextField
+                label="تلگرام سازنده"
+                value={form.makerTelegramUrl}
+                onChange={(value) => update('makerTelegramUrl', value)}
+                placeholder="https://t.me/…"
+                dir="ltr"
+              />
+              <TextField
+                label="واتساپ سازنده"
+                value={form.makerWhatsappUrl}
+                onChange={(value) => update('makerWhatsappUrl', value)}
+                placeholder="https://wa.me/…"
+                dir="ltr"
+              />
+              <TextField
+                label="اینستاگرام سازنده"
+                value={form.makerInstagramUrl}
+                onChange={(value) => update('makerInstagramUrl', value)}
+                placeholder="https://instagram.com/…"
+                dir="ltr"
+              />
+              <TextField
+                label="وب‌سایت سازنده"
+                value={form.makerWebsiteUrl}
+                onChange={(value) => update('makerWebsiteUrl', value)}
+                placeholder="https://…"
+                dir="ltr"
               />
               <TextField
                 label="جمله کپی‌رایت پایین صفحه اول"
