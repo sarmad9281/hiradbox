@@ -34,6 +34,11 @@ final class SettingsRoutes
         $settings = Settings::load($app->db);
         return Response::json(['ok' => true, 'data' => [
             'footerText' => $settings['contactFooterText'],
+            'introText' => $settings['landingIntroText'],
+            'address' => $settings['contactAddress'],
+            'phone1' => $settings['contactPhone1'],
+            'phone2' => $settings['contactPhone2'],
+            'phone3' => $settings['contactPhone3'],
             'whatsappUrl' => $settings['contactWhatsappUrl'],
             'instagramUrl' => $settings['contactInstagramUrl'],
             'telegramUrl' => $settings['contactTelegramUrl'],
@@ -107,7 +112,12 @@ final class SettingsRoutes
             }
             return $v->string($field, $label, ['max' => $max]) ?? '';
         };
-        $contactFooterText = $contactField('contactFooterText', 'جمله پایین صفحه اول', $previous['contactFooterText'], 120);
+        $contactFooterText = $contactField('contactFooterText', 'جمله بالای راه‌های ارتباطی', $previous['contactFooterText'], 300);
+        $landingIntroText = $contactField('landingIntroText', 'متن معرفی پایین صفحه اول', $previous['landingIntroText'], 600);
+        $contactAddress = $contactField('contactAddress', 'آدرس مجموعه', $previous['contactAddress'], 400);
+        $contactPhone1 = $contactField('contactPhone1', 'تلفن ۱', $previous['contactPhone1'], 40);
+        $contactPhone2 = $contactField('contactPhone2', 'تلفن ۲', $previous['contactPhone2'], 40);
+        $contactPhone3 = $contactField('contactPhone3', 'تلفن ۳', $previous['contactPhone3'], 40);
         $contactWhatsappUrl = $contactField('contactWhatsappUrl', 'لینک واتساپ', $previous['contactWhatsappUrl'], 400);
         $contactInstagramUrl = $contactField('contactInstagramUrl', 'لینک اینستاگرام', $previous['contactInstagramUrl'], 400);
         $contactTelegramUrl = $contactField('contactTelegramUrl', 'لینک تلگرام', $previous['contactTelegramUrl'], 400);
@@ -164,6 +174,11 @@ final class SettingsRoutes
             'companyNationalId' => $companyNationalId ?? '',
             'companyNote' => $companyNote ?? '',
             'contactFooterText' => $contactFooterText,
+            'landingIntroText' => $landingIntroText,
+            'contactAddress' => $contactAddress,
+            'contactPhone1' => $contactPhone1,
+            'contactPhone2' => $contactPhone2,
+            'contactPhone3' => $contactPhone3,
             'contactWhatsappUrl' => $contactWhatsappUrl,
             'contactInstagramUrl' => $contactInstagramUrl,
             'contactTelegramUrl' => $contactTelegramUrl,

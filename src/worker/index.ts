@@ -87,14 +87,19 @@ api.get('/', (c) =>
 api.route('/health', healthRoutes);
 api.route('/auth', authRoutes);
 
-// اطلاعات صفحه اول عمومی (جمله پایین صفحه و راه‌های ارتباطی) بدون ورود خوانده می‌شود؛
-// فقط همین پنج فیلد برمی‌گردد و هیچ داده داخلی دیگری فاش نمی‌شود.
+// اطلاعات صفحه اول عمومی (متن معرفی، جمله بالای راه‌های ارتباطی و خود راه‌های ارتباطی)
+// بدون ورود خوانده می‌شود؛ فقط همین فیلدهای عمومی برمی‌گردند و هیچ داده داخلی دیگری فاش نمی‌شود.
 api.get('/public/site-info', async (c) => {
   const settings = await loadSettings(c.env.DB);
   return c.json({
     ok: true,
     data: {
       footerText: settings.contactFooterText,
+      introText: settings.landingIntroText,
+      address: settings.contactAddress,
+      phone1: settings.contactPhone1,
+      phone2: settings.contactPhone2,
+      phone3: settings.contactPhone3,
       whatsappUrl: settings.contactWhatsappUrl,
       instagramUrl: settings.contactInstagramUrl,
       telegramUrl: settings.contactTelegramUrl,

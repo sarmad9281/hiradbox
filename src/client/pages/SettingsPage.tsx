@@ -5,7 +5,7 @@ import { useApi } from '../lib/useApi';
 import { useAuth } from '../lib/auth-hooks';
 import { useToast } from '../lib/toast-hooks';
 import type { AppSettings, QuantityPercentTier, QuantityRateTier } from '../../shared/types';
-import { Alert, Button, CheckboxField, ErrorState, Loading, NumberField, PageHeader, TextField } from '../components/ui';
+import { Alert, Button, CheckboxField, ErrorState, Loading, NumberField, PageHeader, TextareaField, TextField } from '../components/ui';
 import { formatJalaliDateTime } from '../lib/format';
 
 export default function SettingsPage() {
@@ -185,17 +185,50 @@ export default function SettingsPage() {
           <div className="card">
             <h2 className="card__title">صفحه اول و راه‌های ارتباطی</h2>
             <p className="card__subtitle">
-              این اطلاعات در صفحه اول عمومی سایت (بدون ورود) نمایش داده می‌شود و فقط حساب اصلی می‌تواند
-              تغییرشان دهد. جمله پایین صفحه با کلیک کاربر، راه‌های ارتباطی را باز می‌کند؛ لینک خالی نمایش
-              داده نمی‌شود.
+              این اطلاعات در پایین صفحه اول عمومی سایت (بدون ورود) نمایش داده می‌شود و فقط حساب اصلی می‌تواند
+              تغییرشان دهد. لینک یا شماره خالی نمایش داده نمی‌شود.
             </p>
+            <TextareaField
+              label="متن معرفی بالای راه‌های ارتباطی"
+              value={form.landingIntroText}
+              onChange={(value) => update('landingIntroText', value)}
+              rows={3}
+              hint="پاراگرافی که بالای بخش «راه‌های ارتباطی» در پایین صفحه اول دیده می‌شود."
+            />
             <div className="grid grid--2">
               <TextField
-                label="جمله پایین صفحه اول"
+                label="جمله بالای راه‌های ارتباطی (کپی‌رایت)"
                 value={form.contactFooterText}
                 onChange={(value) => update('contactFooterText', value)}
-                placeholder="ارتباط با هیرادباکس"
-                hint="متن دکمه/جمله‌ای که پایین صفحه اول دیده می‌شود و با کلیک روی آن راه‌های ارتباطی باز می‌شود."
+                placeholder="© ۱۴۰۵ هیراد باکس — تمامی حقوق این وب‌سایت متعلق به … است."
+                hint="این جمله بالای عنوان «راه‌های ارتباطی» در پایین صفحه اول نمایش داده می‌شود."
+              />
+              <TextField
+                label="آدرس مجموعه"
+                value={form.contactAddress}
+                onChange={(value) => update('contactAddress', value)}
+                placeholder="شهر، خیابان، …"
+              />
+              <TextField
+                label="تلفن ۱"
+                value={form.contactPhone1}
+                onChange={(value) => update('contactPhone1', value)}
+                placeholder="09337777987"
+                dir="ltr"
+              />
+              <TextField
+                label="تلفن ۲"
+                value={form.contactPhone2}
+                onChange={(value) => update('contactPhone2', value)}
+                placeholder="02136230270"
+                dir="ltr"
+              />
+              <TextField
+                label="تلفن ۳"
+                value={form.contactPhone3}
+                onChange={(value) => update('contactPhone3', value)}
+                placeholder="09121255793"
+                dir="ltr"
               />
               <TextField
                 label="لینک واتساپ"
