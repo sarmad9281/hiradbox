@@ -96,7 +96,11 @@ api.get('/public/site-info', async (c) => {
     data: {
       footerText: settings.contactFooterText,
       introText: settings.landingIntroText,
-      contactButtonText: settings.landingContactButtonText,
+      makerCreditText: settings.makerCreditText,
+      makerTelegramUrl: settings.makerTelegramUrl,
+      makerWhatsappUrl: settings.makerWhatsappUrl,
+      makerInstagramUrl: settings.makerInstagramUrl,
+      makerWebsiteUrl: settings.makerWebsiteUrl,
       address: settings.contactAddress,
       phone1: settings.contactPhone1,
       phone2: settings.contactPhone2,

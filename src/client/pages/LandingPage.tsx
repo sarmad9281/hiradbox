@@ -1,11 +1,15 @@
-import type { JSX } from 'react';
+import { useState, type JSX } from 'react';
 import { Link } from 'react-router-dom';
 import { useApi } from '../lib/useApi';
 
 interface SiteInfo {
   footerText: string;
   introText: string;
-  contactButtonText: string;
+  makerCreditText: string;
+  makerTelegramUrl: string;
+  makerWhatsappUrl: string;
+  makerInstagramUrl: string;
+  makerWebsiteUrl: string;
   address: string;
   phone1: string;
   phone2: string;
@@ -20,7 +24,11 @@ interface SiteInfo {
 const FALLBACK_INFO: SiteInfo = {
   footerText: '© ۱۴۰۵ هیراد باکس — تمامی حقوق این وب‌سایت متعلق به علی شاهوندی، مدیر فروشگاه هیرادباکس است.',
   introText: 'مجموعه جعبه‌سازی هیراد از سال ۱۳۹۳ با هدف ارائه بسته‌بندی‌های باکیفیت و خلاقانه فعالیت خود را آغاز کرده و همواره در تلاش برای جلب رضایت مشتریان است.',
-  contactButtonText: 'ارتباط با ما',
+  makerCreditText: 'ساخته شده توسط SARMAD',
+  makerTelegramUrl: 'https://t.me/sarmad_fallahzadeh',
+  makerWhatsappUrl: 'https://wa.me/+989167347075',
+  makerInstagramUrl: 'https://instagram.com/sarmad.fallahzadeh',
+  makerWebsiteUrl: 'https://sarmadfallahzadeh.ir/',
   address: 'خیرآباد ورامین، خیابان بهرام مصیری، بعد از خط آهن، بعد از چهارراه سوم، اولین سوله سمت راست',
   phone1: '09337777987',
   phone2: '02136230270',
@@ -151,7 +159,13 @@ export default function LandingPage() {
     { kind: 'website' as ChannelKind, label: 'وب‌سایت', url: info.websiteUrl, Icon: WebsiteIcon },
   ].filter((channel) => channel.url.trim() !== '');
   const phones = [info.phone1, info.phone2, info.phone3].map((phone) => phone.trim()).filter(Boolean);
-  const contactButtonText = info.contactButtonText?.trim() ?? '';
+  const [makerOpen, setMakerOpen] = useState(false);
+  const makerChannels: { kind: ChannelKind; label: string; url: string; Icon: () => JSX.Element }[] = [
+    { kind: 'telegram' as ChannelKind, label: 'تلگرام', url: info.makerTelegramUrl ?? '', Icon: TelegramIcon },
+    { kind: 'whatsapp' as ChannelKind, label: 'واتساپ', url: info.makerWhatsappUrl ?? '', Icon: WhatsAppIcon },
+    { kind: 'instagram' as ChannelKind, label: 'اینستاگرام', url: info.makerInstagramUrl ?? '', Icon: InstagramIcon },
+    { kind: 'website' as ChannelKind, label: 'وب‌سایت', url: info.makerWebsiteUrl ?? '', Icon: WebsiteIcon },
+  ].filter((channel) => channel.url.trim() !== '');
 
   return (
     <div className="landing">
@@ -167,10 +181,7 @@ export default function LandingPage() {
           <span className="landing__logo" aria-hidden="true">هـ</span>
           <span>هیراد باکس</span>
         </div>
-        <div className="landing__topbar-actions">
-          {contactButtonText ? <a href="#landing-contact" className="landing__topbar-contact">{contactButtonText}</a> : null}
-          <Link to="/login" className="landing__login">ورود</Link>
-        </div>
+        <Link to="/login" className="landing__login">ورود</Link>
       </header>
 
       <main className="landing__main">
@@ -184,7 +195,6 @@ export default function LandingPage() {
             </p>
             <div className="landing__cta">
               <Link to="/login" className="landing__btn landing__btn--primary">ورود به سامانه</Link>
-              {contactButtonText ? <a href="#landing-contact" className="landing__btn landing__btn--ghost">{contactButtonText}</a> : null}
               <a href="#landing-features" className="landing__btn landing__btn--ghost">دیدن امکانات</a>
             </div>
           </div>
@@ -231,6 +241,39 @@ export default function LandingPage() {
         <div className="landing-footer__inner">
           {info.introText?.trim() ? <p className="landing-footer__intro">{info.introText}</p> : null}
           {info.footerText?.trim() ? <p className="landing-footer__copyright">{info.footerText}</p> : null}
+          {info.makerCreditText?.trim() ? (
+            <>
+              <button
+                type="button"
+                className="landing-footer__credit-btn"
+                onClick={() => setMakerOpen((open) => !open)}
+                aria-expanded={makerOpen}
+                aria-haspopup="dialog"
+              >
+                <span>{info.makerCreditText}</span>
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className={`landing-footer__credit-chevron${makerOpen ? ' is-open' : ''}`}>
+                  <path d="m6 9 6 6 6-6" />
+                </svg>
+              </button>
+              {makerOpen ? (
+                <div className="landing-footer__maker-panel" role="dialog" aria-label="راه‌های ارتباطی سازنده">
+                  {makerChannels.length > 0 ? makerChannels.map(({ kind, label, url, Icon }) => (
+                    <a
+                      key={kind}
+                      className="landing-footer__maker-row"
+                      href={channelHref(kind, url)}
+                      target="_blank"
+                      rel="noreferrer noopener"
+                    >
+                      <span className={`landing-footer__maker-icon landing-footer__maker-icon--${kind}`} aria-hidden="true"><Icon /></span>
+                      <span className="landing-footer__maker-label">{label}</span>
+                      <span className="landing-footer__maker-url" dir="ltr">{channelDisplay(kind, url)}</span>
+                    </a>
+                  )) : <p className="landing-footer__maker-empty">راه‌های ارتباطی سازنده به‌زودی اعلام می‌شود.</p>}
+                </div>
+              ) : null}
+            </>
+          ) : null}
           <h2 className="landing-footer__heading">راه‌های ارتباطی</h2>
           <ul className="landing-footer__list">
             {info.address?.trim() ? (
